@@ -1,0 +1,14 @@
+-- test: M3-43
+-- expect: compile-fail
+-- error: E0303 at 10:15
+container body Test
+
+   fn f(c: bool) is
+      let mut s := "a"
+      if c then
+         let t := String.new()
+         s := t.as_str()
+      end
+      let z := s == "a"
+   end
+end

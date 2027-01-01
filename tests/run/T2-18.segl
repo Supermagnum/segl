@@ -1,0 +1,12 @@
+-- test: T2-18
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type P is range 0 .. 100
+
+   test "t" is
+      let b := 101
+      let r: [P; 1] := [b]
+   end
+end

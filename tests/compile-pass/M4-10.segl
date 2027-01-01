@@ -1,0 +1,23 @@
+-- test: M4-10
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   type Pair is record
+      a: Rec
+      b: Rec
+   end
+
+   impl Pair
+      fn g(&self, o: &Rec) -> &Rec is
+         return &self.a
+      end
+
+      fn h(a: &i32) -> &i32 is
+         return a
+      end
+   end
+end

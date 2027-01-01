@@ -1,760 +1,527 @@
-use std::collections::BTreeMap;
+//! Runs SIR without producing machine code.
 
-use crate::ast::Pos;
-use crate::check::{IntK, Ty};
 use crate::error::Error;
 use crate::sir::*;
+use crate::sircheck::INTERNAL;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TestResult {
     pub name: String,
     pub ok: bool,
     pub fault: Option<String>,
 }
 
-#[derive(Clone, Debug)]
-enum RVal {
+/// How a run of `main` ended.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum End {
+    Normal,
+    Failed,
+    Fault(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Val {
+    Gone,
     Unit,
     Bool(bool),
     Int(i128),
-    Str(String),
-    Record(Vec<RVal>),
-    Enum { tag: u32, fields: Vec<RVal> },
-    Array(Vec<RVal>),
-    Slice { data: Vec<RVal>, start: usize, len: usize },
-    Option(Option<Box<RVal>>),
-    Result { ok: bool, payload: Box<RVal> },
-    Ref(RefPlace),
-    Tuple(Vec<RVal>),
+    Str(Vec<u8>),
+    List(Vec<Val>),
+    Enum(usize, Vec<Val>),
+    Ref(Addr),
+    Slice(Addr, usize, usize),
 }
 
-#[derive(Clone, Debug)]
-struct RefPlace {
-    slot: u32,
-    path: Vec<PathElem>,
+#[derive(Clone, Debug, PartialEq)]
+struct Addr {
+    frame: usize,
+    slot: usize,
+    path: Vec<usize>,
 }
 
-#[derive(Clone, Debug)]
-enum PathElem {
-    Field(u32),
-    Index(i128),
+enum Stop {
+    Fault(Fault, Pos),
+    Bug(&'static str),
+}
+type R<T> = Result<T, Stop>;
+
+fn bug<T>(m: &'static str) -> R<T> {
+    Err(Stop::Bug(m))
+}
+
+struct Frame {
+    f: usize,
+    slots: Vec<Val>,
+    block: usize,
+    pc: usize,
+    ret: Option<Addr>,
+}
+
+struct M<'a> {
+    prog: &'a Program,
+    frames: Vec<Frame>,
 }
 
 pub fn run_sir(prog: &Program) -> Result<Vec<TestResult>, Vec<Error>> {
     let mut out = Vec::new();
-    for f in &prog.functions {
-        if !f.is_test {
-            continue;
-        }
-        match run_fn(prog, f, &[]) {
-            Ok(_) => out.push(TestResult {
-                name: f.name.clone(),
-                ok: true,
-                fault: None,
-            }),
-            Err(fault) => out.push(TestResult {
-                name: f.name.clone(),
-                ok: false,
-                fault: Some(fault),
-            }),
+    for (i, f) in prog.functions.iter().enumerate() {
+        if f.kind == FnKind::Test {
+            out.push(run_test(prog, i)?);
         }
     }
     Ok(out)
 }
 
 pub fn run_one(prog: &Program, name: &str) -> Result<TestResult, Vec<Error>> {
-    let Some(f) = prog.functions.iter().find(|f| f.name == name && f.is_test) else {
-        return Err(vec![Error::new(
+    match prog
+        .functions
+        .iter()
+        .position(|f| f.kind == FnKind::Test && f.name == name)
+    {
+        Some(i) => run_test(prog, i),
+        None => Err(vec![Error::new(
             "",
             format!("unknown test {name}"),
             prog.path.clone(),
             1,
             1,
-        )]);
-    };
-    match run_fn(prog, f, &[]) {
-        Ok(_) => Ok(TestResult {
-            name: f.name.clone(),
+        )]),
+    }
+}
+
+fn run_test(prog: &Program, i: usize) -> Result<TestResult, Vec<Error>> {
+    let name = prog.functions[i].name.clone();
+    Ok(match run(prog, i)? {
+        Ok(_) => TestResult {
+            name,
             ok: true,
             fault: None,
-        }),
-        Err(fault) => Ok(TestResult {
-            name: f.name.clone(),
+        },
+        Err(f) => TestResult {
+            name,
             ok: false,
-            fault: Some(fault),
-        }),
-    }
-}
-
-fn run_fn(prog: &Program, f: &Function, args: &[RVal]) -> Result<RVal, String> {
-    let mut slots: Vec<RVal> = f.slots.iter().map(|(_, t)| default_val(t)).collect();
-    for (i, a) in args.iter().enumerate() {
-        if i < slots.len() {
-            slots[i] = a.clone();
-        }
-    }
-    let mut temps: BTreeMap<u32, RVal> = BTreeMap::new();
-    let mut block = f.blocks[0].name.clone();
-    loop {
-        let Some(b) = f.blocks.iter().find(|b| b.name == block) else {
-            return Err(format!("missing block {block}"));
-        };
-        let mut jumped = false;
-        for inst in &b.insts {
-            match exec(prog, f, inst, &mut slots, &mut temps)? {
-                Flow::Next => {}
-                Flow::Jump(t) => {
-                    block = t;
-                    jumped = true;
-                    break;
-                }
-                Flow::Return(v) => return Ok(v),
-            }
-        }
-        if !jumped {
-            return Err("block ended without a terminator".into());
-        }
-    }
-}
-
-enum Flow {
-    Next,
-    Jump(String),
-    Return(RVal),
-}
-
-fn exec(
-    prog: &Program,
-    _f: &Function,
-    inst: &Inst,
-    slots: &mut [RVal],
-    temps: &mut BTreeMap<u32, RVal>,
-) -> Result<Flow, String> {
-    let pos = &inst.pos;
-    let set = |temps: &mut BTreeMap<u32, RVal>, v: RVal| {
-        if let Some(d) = inst.dest {
-            temps.insert(d, v);
-        }
-    };
-    match &inst.kind {
-        InstKind::Const { val, .. } | InstKind::CopyVal { val } => {
-            set(temps, eval_val(val, slots, temps)?);
-        }
-        InstKind::Load { place } => {
-            let v = load_place(place, slots, temps)?;
-            set(temps, v);
-        }
-        InstKind::Store { place, val } => {
-            let v = eval_val(val, slots, temps)?;
-            store_place(place, v, slots, temps)?;
-        }
-        InstKind::Add { ty, a, b } => {
-            let x = as_int(&eval_val(a, slots, temps)?)?;
-            let y = as_int(&eval_val(b, slots, temps)?)?;
-            let r = x.checked_add(y).unwrap_or(overflow_sentinel(ty, x, y, true));
-            set(temps, RVal::Int(r));
-        }
-        InstKind::Sub { ty, a, b } => {
-            let x = as_int(&eval_val(a, slots, temps)?)?;
-            let y = as_int(&eval_val(b, slots, temps)?)?;
-            let r = x.checked_sub(y).unwrap_or(overflow_sentinel(ty, x, y, false));
-            set(temps, RVal::Int(r));
-        }
-        InstKind::Mul { ty, a, b } => {
-            let x = as_int(&eval_val(a, slots, temps)?)?;
-            let y = as_int(&eval_val(b, slots, temps)?)?;
-            let r = x.checked_mul(y).unwrap_or(overflow_sentinel(ty, x, y, true));
-            set(temps, RVal::Int(r));
-        }
-        InstKind::Div { ty, a, b } => {
-            let x = as_int(&eval_val(a, slots, temps)?)?;
-            let y = as_int(&eval_val(b, slots, temps)?)?;
-            if y == 0 {
-                set(temps, RVal::Int(0));
-            } else {
-                let r = x.checked_div(y).unwrap_or(overflow_sentinel(ty, x, y, false));
-                set(temps, RVal::Int(r));
-            }
-        }
-        InstKind::Rem { a, b, .. } => {
-            let x = as_int(&eval_val(a, slots, temps)?)?;
-            let y = as_int(&eval_val(b, slots, temps)?)?;
-            if y == 0 {
-                set(temps, RVal::Int(0));
-            } else {
-                set(temps, RVal::Int(x % y));
-            }
-        }
-        InstKind::Neg { ty, a } => {
-            let x = as_int(&eval_val(a, slots, temps)?)?;
-            let r = x.checked_neg().unwrap_or_else(|| {
-                let _ = ty;
-                i128::MAX
-            });
-            set(temps, RVal::Int(r));
-        }
-        InstKind::Not { a } => {
-            let v = eval_val(a, slots, temps)?;
-            match v {
-                RVal::Bool(b) => set(temps, RVal::Bool(!b)),
-                _ => return Err(fault_text(prog, "F-ASSERT", pos)),
-            }
-        }
-        InstKind::Cmp { op, a, b } => {
-            let x = eval_val(a, slots, temps)?;
-            let y = eval_val(b, slots, temps)?;
-            set(temps, RVal::Bool(cmp(*op, &x, &y)));
-        }
-        InstKind::Field { .. } | InstKind::Index { .. } => {}
-        InstKind::Slice { base, start, end } => {
-            let b = eval_val(base, slots, temps)?;
-            let i = as_int(&eval_val(start, slots, temps)?)?;
-            let j = as_int(&eval_val(end, slots, temps)?)?;
-            match slice_of(&b, i, j) {
-                Ok(s) => set(temps, s),
-                Err(_) => return Err(fault_text(prog, "F-BOUNDS", pos)),
-            }
-        }
-        InstKind::Len { base } => {
-            let b = eval_val(base, slots, temps)?;
-            set(temps, RVal::Int(len_of(&b) as i128));
-        }
-        InstKind::Call { name, args } => {
-            let mut vs = Vec::new();
-            for a in args {
-                vs.push(eval_val(a, slots, temps)?);
-            }
-            let Some(callee) = prog.functions.iter().find(|c| c.name == *name) else {
-                return Err(format!("missing function {name}"));
-            };
-            match run_fn(prog, callee, &vs) {
-                Ok(v) => set(temps, v),
-                Err(e) => return Err(e),
-            }
-        }
-        InstKind::Move { place } => {
-            let v = load_place(place, slots, temps)?;
-            set(temps, v);
-        }
-        InstKind::Borrow { place, .. } => {
-            let r = place_to_ref(place, temps)?;
-            set(temps, RVal::Ref(r));
-        }
-        InstKind::Drop { .. } => {}
-        InstKind::Jump { target } => return Ok(Flow::Jump(target.clone())),
-        InstKind::Branch {
-            cond,
-            then_b,
-            else_b,
-        } => {
-            let c = eval_val(cond, slots, temps)?;
-            match c {
-                RVal::Bool(true) => return Ok(Flow::Jump(then_b.clone())),
-                RVal::Bool(false) => return Ok(Flow::Jump(else_b.clone())),
-                _ => return Err(fault_text(prog, "F-ASSERT", pos)),
-            }
-        }
-        InstKind::Return { val } => {
-            let v = if let Some(v) = val {
-                eval_val(v, slots, temps)?
-            } else {
-                RVal::Unit
-            };
-            return Ok(Flow::Return(v));
-        }
-        InstKind::CheckRange { ty, val } => {
-            let v = eval_val(val, slots, temps)?;
-            if !in_range(ty, &v) {
-                return Err(fault_text(prog, "F-RANGE", pos));
-            }
-            set(temps, v);
-        }
-        InstKind::CheckOverflow { ty, val } => {
-            let v = eval_val(val, slots, temps)?;
-            let n = as_int(&v)?;
-            if !int_fits(ty, n) {
-                return Err(fault_text(prog, "F-OVERFLOW", pos));
-            }
-            set(temps, v);
-        }
-        InstKind::CheckDivzero { val } => {
-            let n = as_int(&eval_val(val, slots, temps)?)?;
-            if n == 0 {
-                return Err(fault_text(prog, "F-DIVZERO", pos));
-            }
-        }
-        InstKind::CheckBounds { index, len } => {
-            let i = as_int(&eval_val(index, slots, temps)?)?;
-            let n = as_int(&eval_val(len, slots, temps)?)?;
-            if i < 0 || i >= n {
-                return Err(fault_text(prog, "F-BOUNDS", pos));
-            }
-        }
-        InstKind::CheckPre { val } => {
-            if !as_bool(&eval_val(val, slots, temps)?)? {
-                return Err(fault_text(prog, "F-PRE", pos));
-            }
-        }
-        InstKind::CheckPost { val } => {
-            if !as_bool(&eval_val(val, slots, temps)?)? {
-                return Err(fault_text(prog, "F-POST", pos));
-            }
-        }
-        InstKind::CheckInvariant { val } => {
-            if !as_bool(&eval_val(val, slots, temps)?)? {
-                return Err(fault_text(prog, "F-INVARIANT", pos));
-            }
-        }
-        InstKind::CheckAssert { val } => {
-            if !as_bool(&eval_val(val, slots, temps)?)? {
-                return Err(fault_text(prog, "F-ASSERT", pos));
-            }
-        }
-        InstKind::Fault { code } => return Err(fault_text(prog, code, pos)),
-        InstKind::MakeRecord { fields, .. } => {
-            let mut vs = Vec::new();
-            for x in fields {
-                vs.push(eval_val(x, slots, temps)?);
-            }
-            set(temps, RVal::Record(vs));
-        }
-        InstKind::MakeEnum {
-            variant, fields, ..
-        } => {
-            let mut vs = Vec::new();
-            for x in fields {
-                vs.push(eval_val(x, slots, temps)?);
-            }
-            set(
-                temps,
-                RVal::Enum {
-                    tag: *variant,
-                    fields: vs,
-                },
-            );
-        }
-        InstKind::MakeArray { elems, .. } => {
-            let mut vs = Vec::new();
-            for x in elems {
-                vs.push(eval_val(x, slots, temps)?);
-            }
-            set(temps, RVal::Array(vs));
-        }
-        InstKind::MakeOption { some, .. } => {
-            let v = if let Some(x) = some {
-                Some(Box::new(eval_val(x, slots, temps)?))
-            } else {
-                None
-            };
-            set(temps, RVal::Option(v));
-        }
-        InstKind::MakeResult { ok, payload, .. } => {
-            set(
-                temps,
-                RVal::Result {
-                    ok: *ok,
-                    payload: Box::new(eval_val(payload, slots, temps)?),
-                },
-            );
-        }
-        InstKind::Tag { val } => {
-            let v = eval_val(val, slots, temps)?;
-            let tag = match v {
-                RVal::Enum { tag, .. } => tag as i128,
-                RVal::Option(None) => 0,
-                RVal::Option(Some(_)) => 1,
-                RVal::Result { ok: true, .. } => 0,
-                RVal::Result { ok: false, .. } => 1,
-                _ => 0,
-            };
-            set(temps, RVal::Int(tag));
-        }
-        InstKind::Payload { val, index } => {
-            let v = eval_val(val, slots, temps)?;
-            let p = match v {
-                RVal::Enum { fields, .. } => fields.get(*index as usize).cloned().unwrap_or(RVal::Unit),
-                RVal::Option(Some(x)) => *x,
-                RVal::Result { payload, .. } => *payload,
-                RVal::Tuple(xs) | RVal::Array(xs) | RVal::Record(xs) => {
-                    xs.get(*index as usize).cloned().unwrap_or(RVal::Unit)
-                }
-                other => other,
-            };
-            set(temps, p);
-        }
-        InstKind::TryFrom { dest, src, .. } => {
-            let v = eval_val(src, slots, temps)?;
-            let n = as_int(&v)?;
-            if in_range_int(dest, n) {
-                set(
-                    temps,
-                    RVal::Result {
-                        ok: true,
-                        payload: Box::new(RVal::Int(n)),
-                    },
-                );
-            } else {
-                set(
-                    temps,
-                    RVal::Result {
-                        ok: false,
-                        payload: Box::new(RVal::Unit),
-                    },
-                );
-            }
-        }
-        InstKind::FromConv { src, .. } => {
-            set(temps, eval_val(src, slots, temps)?);
-        }
-    }
-    Ok(Flow::Next)
-}
-
-fn overflow_sentinel(_ty: &Ty, _x: i128, _y: i128, _add: bool) -> i128 {
-    // Outside every integer type used here, so check_overflow faults.
-    i128::MAX
-}
-
-fn fault_text(prog: &Program, code: &str, pos: &Pos) -> String {
-    format!(
-        "{}:{}: {}:{}:{}: {code}",
-        prog.name, prog.version, prog.path, pos.line, pos.column
-    )
-}
-
-fn eval_val(v: &Value, slots: &[RVal], temps: &BTreeMap<u32, RVal>) -> Result<RVal, String> {
-    Ok(match v {
-        Value::Temp(n) => temps.get(n).cloned().unwrap_or(RVal::Unit),
-        Value::Slot(n) => slots.get(*n as usize).cloned().unwrap_or(RVal::Unit),
-        Value::Int(n) => RVal::Int(*n),
-        Value::Bool(b) => RVal::Bool(*b),
-        Value::Unit => RVal::Unit,
-        Value::Str(s) => RVal::Str(s.clone()),
+            fault: Some(f),
+        },
     })
 }
 
-fn load_place(p: &Place, slots: &[RVal], temps: &BTreeMap<u32, RVal>) -> Result<RVal, String> {
-    match p {
-        Place::Slot(n) => Ok(slots.get(*n as usize).cloned().unwrap_or(RVal::Unit)),
-        Place::Field { base, index } => {
-            let b = load_place(base, slots, temps)?;
-            match b {
-                RVal::Record(fs) => Ok(fs.get(*index as usize).cloned().unwrap_or(RVal::Unit)),
-                other => Ok(other),
-            }
-        }
-        Place::Index { base, index } => {
-            let b = load_place(base, slots, temps)?;
-            let i = as_int(&eval_val(index, slots, temps)?)?;
-            index_val(&b, i)
-        }
-        Place::Deref { ptr } => {
-            let r = eval_val(ptr, slots, temps)?;
-            match r {
-                RVal::Ref(rp) => load_ref(&rp, slots),
-                other => Ok(other),
-            }
-        }
-    }
-}
-
-fn store_place(
-    p: &Place,
-    v: RVal,
-    slots: &mut [RVal],
-    temps: &BTreeMap<u32, RVal>,
-) -> Result<(), String> {
-    match p {
-        Place::Slot(n) => {
-            if let Some(s) = slots.get_mut(*n as usize) {
-                *s = v;
-            }
-            Ok(())
-        }
-        Place::Field { base, index } => {
-            let mut b = load_place(base, slots, temps)?;
-            if let RVal::Record(fs) = &mut b {
-                if let Some(f) = fs.get_mut(*index as usize) {
-                    *f = v;
-                }
-            }
-            store_place(base, b, slots, temps)
-        }
-        Place::Index { base, index } => {
-            let mut b = load_place(base, slots, temps)?;
-            let i = as_int(&eval_val(index, slots, temps)?)?;
-            set_index(&mut b, i, v)?;
-            store_place(base, b, slots, temps)
-        }
-        Place::Deref { ptr } => {
-            let r = eval_val(ptr, slots, temps)?;
-            match r {
-                RVal::Ref(rp) => store_ref(&rp, v, slots),
-                _ => Ok(()),
-            }
-        }
-    }
-}
-
-fn place_to_ref(p: &Place, temps: &BTreeMap<u32, RVal>) -> Result<RefPlace, String> {
-    match p {
-        Place::Slot(n) => Ok(RefPlace {
-            slot: *n,
-            path: Vec::new(),
-        }),
-        Place::Field { base, index } => {
-            let mut r = place_to_ref(base, temps)?;
-            r.path.push(PathElem::Field(*index));
-            Ok(r)
-        }
-        Place::Index { base, index } => {
-            let dummy = [RVal::Unit];
-            let i = as_int(&eval_val(index, &dummy, temps)?)?;
-            let mut r = place_to_ref(base, temps)?;
-            r.path.push(PathElem::Index(i));
-            Ok(r)
-        }
-        Place::Deref { ptr } => match eval_val(ptr, &[], temps)? {
-            RVal::Ref(r) => Ok(r),
-            _ => Err("borrow of a non-reference".into()),
-        },
-    }
-}
-
-fn load_ref(r: &RefPlace, slots: &[RVal]) -> Result<RVal, String> {
-    let mut v = slots.get(r.slot as usize).cloned().unwrap_or(RVal::Unit);
-    for p in &r.path {
-        v = match (p, v) {
-            (PathElem::Field(i), RVal::Record(fs)) => {
-                fs.get(*i as usize).cloned().unwrap_or(RVal::Unit)
-            }
-            (PathElem::Index(i), other) => index_val(&other, *i)?,
-            (_, other) => other,
-        };
-    }
-    Ok(v)
-}
-
-fn store_ref(r: &RefPlace, val: RVal, slots: &mut [RVal]) -> Result<(), String> {
-    if r.path.is_empty() {
-        if let Some(s) = slots.get_mut(r.slot as usize) {
-            *s = val;
-        }
-        return Ok(());
-    }
-    let mut cur = slots.get(r.slot as usize).cloned().unwrap_or(RVal::Unit);
-    set_path(&mut cur, &r.path, val)?;
-    if let Some(s) = slots.get_mut(r.slot as usize) {
-        *s = cur;
-    }
-    Ok(())
-}
-
-fn set_path(v: &mut RVal, path: &[PathElem], val: RVal) -> Result<(), String> {
-    if path.is_empty() {
-        *v = val;
-        return Ok(());
-    }
-    match (&path[0], v) {
-        (PathElem::Field(i), RVal::Record(fs)) => {
-            if let Some(f) = fs.get_mut(*i as usize) {
-                set_path(f, &path[1..], val)?;
-            }
-        }
-        (PathElem::Index(i), other) => {
-            if path.len() == 1 {
-                set_index(other, *i, val)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn index_val(b: &RVal, i: i128) -> Result<RVal, String> {
-    match b {
-        RVal::Array(xs) => {
-            if i < 0 || i as usize >= xs.len() {
-                Err("bounds".into())
-            } else {
-                Ok(xs[i as usize].clone())
-            }
-        }
-        RVal::Slice { data, start, len } => {
-            if i < 0 || (i as usize) >= *len {
-                Err("bounds".into())
-            } else {
-                Ok(data[start + i as usize].clone())
-            }
-        }
-        _ => Ok(RVal::Unit),
-    }
-}
-
-fn set_index(b: &mut RVal, i: i128, v: RVal) -> Result<(), String> {
-    match b {
-        RVal::Array(xs) => {
-            if i < 0 || i as usize >= xs.len() {
-                Err("bounds".into())
-            } else {
-                xs[i as usize] = v;
-                Ok(())
-            }
-        }
-        RVal::Slice { data, start, len } => {
-            if i < 0 || (i as usize) >= *len {
-                Err("bounds".into())
-            } else {
-                data[*start + i as usize] = v;
-                Ok(())
-            }
-        }
-        _ => Ok(()),
-    }
-}
-
-fn slice_of(b: &RVal, i: i128, j: i128) -> Result<RVal, String> {
-    let (data, len) = match b {
-        RVal::Array(xs) => (xs.clone(), xs.len()),
-        RVal::Slice { data, start, len } => (data[*start..*start + *len].to_vec(), *len),
-        _ => return Err("slice".into()),
+pub fn run_main(prog: &Program) -> Result<End, Vec<Error>> {
+    let Some(i) = prog.main else {
+        return Err(vec![Error::new(
+            "E0901",
+            "missing main",
+            prog.path.clone(),
+            1,
+            1,
+        )]);
     };
-    if j < i {
-        if i < 0 || j < 0 || i as usize >= len || j as usize >= len {
-            return Err("bounds".into());
+    Ok(match run(prog, i)? {
+        Ok(Val::Enum(1, _)) => End::Failed,
+        Ok(_) => End::Normal,
+        Err(f) => End::Fault(f),
+    })
+}
+
+fn run(prog: &Program, i: usize) -> Result<Result<Val, String>, Vec<Error>> {
+    let mut m = M {
+        prog,
+        frames: vec![],
+    };
+    m.push(i, vec![], None);
+    match m.exec() {
+        Ok(v) => Ok(Ok(v)),
+        Err(Stop::Fault(f, p)) => Ok(Err(prog.fault_text(f, p))),
+        Err(Stop::Bug(b)) => Err(vec![Error::new(INTERNAL, b, prog.path.clone(), 1, 1)]),
+    }
+}
+
+fn int(v: &Val) -> R<i128> {
+    match v {
+        Val::Int(i) => Ok(*i),
+        _ => bug("expected an integer"),
+    }
+}
+fn boolean(v: &Val) -> R<bool> {
+    match v {
+        Val::Bool(b) => Ok(*b),
+        _ => bug("expected a bool"),
+    }
+}
+fn option(v: Option<Val>) -> Val {
+    match v {
+        Some(v) => Val::Enum(0, vec![v]),
+        None => Val::Enum(1, vec![]),
+    }
+}
+
+impl M<'_> {
+    fn push(&mut self, f: usize, args: Vec<Val>, ret: Option<Addr>) {
+        let mut slots = vec![Val::Gone; self.prog.functions[f].slots.len()];
+        for (i, a) in args.into_iter().enumerate() {
+            slots[i] = a;
         }
-        return Ok(RVal::Slice {
-            data,
-            start: 0,
-            len: 0,
+        self.frames.push(Frame {
+            f,
+            slots,
+            block: 0,
+            pc: 0,
+            ret,
         });
     }
-    if i < 0 || j < 0 || i as usize >= len || j as usize >= len {
-        return Err("bounds".into());
-    }
-    let start = i as usize;
-    let n = (j - i + 1) as usize;
-    Ok(RVal::Slice {
-        data,
-        start,
-        len: n,
-    })
-}
 
-fn len_of(b: &RVal) -> usize {
-    match b {
-        RVal::Array(xs) => xs.len(),
-        RVal::Slice { len, .. } => *len,
-        RVal::Str(s) => s.len(),
-        _ => 0,
+    fn get(&self, a: &Addr) -> R<&Val> {
+        let mut v = self
+            .frames
+            .get(a.frame)
+            .and_then(|f| f.slots.get(a.slot))
+            .ok_or(Stop::Bug("dangling reference"))?;
+        for &i in &a.path {
+            v = match v {
+                Val::List(l) | Val::Enum(_, l) => l.get(i).ok_or(Stop::Bug("bad path"))?,
+                _ => return bug("bad path"),
+            };
+        }
+        Ok(v)
     }
-}
+    fn get_mut(&mut self, a: &Addr) -> R<&mut Val> {
+        let mut v = self
+            .frames
+            .get_mut(a.frame)
+            .and_then(|f| f.slots.get_mut(a.slot))
+            .ok_or(Stop::Bug("dangling reference"))?;
+        for &i in &a.path {
+            v = match v {
+                Val::List(l) | Val::Enum(_, l) => l.get_mut(i).ok_or(Stop::Bug("bad path"))?,
+                _ => return bug("bad path"),
+            };
+        }
+        Ok(v)
+    }
 
-fn cmp(op: CmpOp, a: &RVal, b: &RVal) -> bool {
-    match (a, b) {
-        (RVal::Int(x), RVal::Int(y)) => match op {
-            CmpOp::Eq => x == y,
-            CmpOp::Ne => x != y,
-            CmpOp::Lt => x < y,
-            CmpOp::Le => x <= y,
-            CmpOp::Gt => x > y,
-            CmpOp::Ge => x >= y,
-        },
-        (RVal::Bool(x), RVal::Bool(y)) => match op {
-            CmpOp::Eq => x == y,
-            CmpOp::Ne => x != y,
-            _ => false,
-        },
-        (RVal::Str(x), RVal::Str(y)) => match op {
-            CmpOp::Eq => x == y,
-            CmpOp::Ne => x != y,
-            CmpOp::Lt => x < y,
-            CmpOp::Le => x <= y,
-            CmpOp::Gt => x > y,
-            CmpOp::Ge => x >= y,
-        },
-        (RVal::Record(x), RVal::Record(y)) => {
-            let eq = x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| cmp(CmpOp::Eq, p, q));
-            match op {
-                CmpOp::Eq => eq,
-                CmpOp::Ne => !eq,
-                _ => false,
+    fn addr(&self, p: &Place) -> R<Addr> {
+        let fr = self.frames.len() - 1;
+        let mut a = Addr {
+            frame: fr,
+            slot: p.slot,
+            path: vec![],
+        };
+        for x in &p.proj {
+            match x {
+                Proj::Deref => match self.get(&a)? {
+                    Val::Ref(r) => a = r.clone(),
+                    _ => return bug("expected a reference"),
+                },
+                Proj::Field(i) => a.path.push(*i),
+                Proj::Variant(v, i) => match self.get(&a)? {
+                    Val::Enum(t, _) if t == v => a.path.push(*i),
+                    _ => return bug("wrong variant"),
+                },
+                Proj::Index(k) => {
+                    let i = int(&self.frames[fr].slots[*k])? as usize;
+                    match self.get(&a)? {
+                        Val::Slice(b, s, n) => {
+                            if i >= *n {
+                                return bug("index outside slice");
+                            }
+                            let i = s + i;
+                            a = b.clone();
+                            a.path.push(i);
+                        }
+                        _ => a.path.push(i),
+                    }
+                }
             }
         }
-        (RVal::Unit, RVal::Unit) => matches!(op, CmpOp::Eq),
-        _ => false,
+        Ok(a)
     }
-}
 
-fn as_int(v: &RVal) -> Result<i128, String> {
-    match v {
-        RVal::Int(n) => Ok(*n),
-        _ => Err("expected integer".into()),
+    fn read(&self, p: &Place) -> R<&Val> {
+        let v = self.get(&self.addr(p)?)?;
+        if *v == Val::Gone {
+            return bug("read of a moved or unset value");
+        }
+        Ok(v)
     }
-}
-
-fn as_bool(v: &RVal) -> Result<bool, String> {
-    match v {
-        RVal::Bool(b) => Ok(*b),
-        _ => Err("expected bool".into()),
+    fn write(&mut self, p: &Place, v: Val) -> R<()> {
+        let a = self.addr(p)?;
+        *self.get_mut(&a)? = v;
+        Ok(())
     }
-}
-
-fn in_range(ty: &Ty, v: &RVal) -> bool {
-    match v {
-        RVal::Int(n) => in_range_int(ty, *n),
-        _ => true,
+    fn op(&mut self, o: &Op) -> R<Val> {
+        Ok(match o {
+            Op::Const(Const::Unit) => Val::Unit,
+            Op::Const(Const::Bool(b)) => Val::Bool(*b),
+            Op::Const(Const::Int(i, _)) => Val::Int(*i),
+            Op::Const(Const::Str(s)) => Val::Str(s.clone().into_bytes()),
+            Op::Load(p) => self.read(p)?.clone(),
+            Op::Move(p) => {
+                let a = self.addr(p)?;
+                let v = std::mem::replace(self.get_mut(&a)?, Val::Gone);
+                if v == Val::Gone {
+                    return bug("move of a moved or unset value");
+                }
+                v
+            }
+        })
     }
-}
-
-fn in_range_int(ty: &Ty, n: i128) -> bool {
-    match ty {
-        Ty::Range { lo, hi, .. } => n >= *lo && n <= *hi,
-        Ty::New { lo: Some(lo), hi: Some(hi), .. } => n >= *lo && n <= *hi,
-        Ty::New { base, .. } => in_range_int(base, n),
-        Ty::Int(k) => int_fits(&Ty::Int(*k), n),
-        _ => true,
+    fn num(&mut self, o: &Op) -> R<i128> {
+        int(&self.op(o)?)
     }
-}
-
-fn int_fits(ty: &Ty, n: i128) -> bool {
-    match ty {
-        Ty::Int(k) => n >= k.min_val() && n <= k.max_val() || (*k == IntK::U128 && n >= 0),
-        Ty::Range { base, .. } => int_fits(&Ty::Int(*base), n),
-        other => {
-            let _ = other;
-            n != i128::MAX
+    fn len(&self, p: &Place) -> R<usize> {
+        match self.read(p)? {
+            Val::List(l) => Ok(l.len()),
+            Val::Slice(_, _, n) => Ok(*n),
+            Val::Str(s) => Ok(s.len()),
+            _ => bug("len of this value"),
         }
     }
-}
+    fn base(&self, p: &Place) -> R<(Addr, usize, usize)> {
+        match self.read(p)? {
+            Val::Slice(b, s, n) => Ok((b.clone(), *s, *n)),
+            Val::List(l) => Ok((self.addr(p)?, 0, l.len())),
+            _ => bug("expected a collection"),
+        }
+    }
+    fn ty(&self, p: &Place) -> R<Ty> {
+        let f = &self.prog.functions[self.frames[self.frames.len() - 1].f];
+        self.prog.place_ty(f, p).ok_or(Stop::Bug("bad place"))
+    }
+    fn jump(&mut self, b: usize) {
+        let f = self.frames.last_mut().unwrap();
+        f.block = b;
+        f.pc = 0;
+    }
 
-fn default_val(t: &Ty) -> RVal {
-    match t {
-        Ty::Unit => RVal::Unit,
-        Ty::Bool => RVal::Bool(false),
-        Ty::Int(_) | Ty::Range { .. } | Ty::New { .. } => RVal::Int(0),
-        Ty::Str | Ty::String => RVal::Str(String::new()),
-        Ty::Array(inner, n) => RVal::Array((0..*n).map(|_| default_val(inner)).collect()),
-        Ty::Slice(inner) => RVal::Slice {
-            data: vec![default_val(inner)],
-            start: 0,
-            len: 0,
-        },
-        Ty::Record { .. } => RVal::Record(Vec::new()),
-        Ty::Enum { .. } => RVal::Enum {
-            tag: 0,
-            fields: Vec::new(),
-        },
-        Ty::Option(_) => RVal::Option(None),
-        Ty::Result(ok, _) => RVal::Result {
-            ok: true,
-            payload: Box::new(default_val(ok)),
-        },
-        Ty::Tuple(ts) => RVal::Tuple(ts.iter().map(default_val).collect()),
-        Ty::Ref { .. } => RVal::Ref(RefPlace {
-            slot: 0,
-            path: Vec::new(),
-        }),
-        _ => RVal::Unit,
+    fn exec(&mut self) -> R<Val> {
+        let prog = self.prog;
+        loop {
+            let fr = self.frames.last_mut().unwrap();
+            let inst = prog.functions[fr.f].blocks[fr.block]
+                .insts
+                .get(fr.pc)
+                .ok_or(Stop::Bug("ran off a block"))?;
+            fr.pc += 1;
+            let fault = |f: Fault| -> R<Val> { Err(Stop::Fault(f, inst.pos)) };
+            match &inst.kind {
+                InstKind::Assign { dst, src } => {
+                    let v = self.op(src)?;
+                    self.write(dst, v)?;
+                }
+                InstKind::Make {
+                    dst,
+                    variant,
+                    fields,
+                } => {
+                    let mut vs = Vec::with_capacity(fields.len());
+                    for o in fields {
+                        vs.push(self.op(o)?);
+                    }
+                    let v = match variant {
+                        Some(t) => Val::Enum(*t, vs),
+                        None => Val::List(vs),
+                    };
+                    self.write(dst, v)?;
+                }
+                InstKind::Borrow { dst, place, .. } => {
+                    let v = if self.ty(dst)?.is_slice() {
+                        let (b, s, n) = self.base(place)?;
+                        Val::Slice(b, s, n)
+                    } else {
+                        Val::Ref(self.addr(place)?)
+                    };
+                    self.write(dst, v)?;
+                }
+                InstKind::Slice { dst, place, lo, hi } => {
+                    let (lo, hi) = (self.num(lo)? as usize, self.num(hi)? as usize);
+                    let (b, s, _) = self.base(place)?;
+                    let n = if hi < lo { 0 } else { hi - lo + 1 };
+                    self.write(dst, Val::Slice(b, s + lo, n))?;
+                }
+                InstKind::Len { dst, place } => {
+                    let n = self.len(place)?;
+                    self.write(dst, Val::Int(n as i128))?;
+                }
+                InstKind::IsVariant {
+                    dst,
+                    place,
+                    variant,
+                } => {
+                    let Val::Enum(t, _) = self.read(place)? else {
+                        return bug("expected an enum");
+                    };
+                    let v = t == variant;
+                    self.write(dst, Val::Bool(v))?;
+                }
+                InstKind::Arith {
+                    dst,
+                    op,
+                    mode,
+                    kind,
+                    a,
+                    b,
+                } => {
+                    let (x, y) = (self.num(a)?, self.num(b)?);
+                    let (v, o) = arith(*op, *kind, x, y);
+                    let v = match mode {
+                        Mode::Checked => option((!o).then_some(Val::Int(v))),
+                        _ => Val::Int(v),
+                    };
+                    self.write(dst, v)?;
+                }
+                InstKind::Not { dst, a } => {
+                    let v = boolean(&self.op(a)?)?;
+                    self.write(dst, Val::Bool(!v))?;
+                }
+                InstKind::Cmp { dst, op, a, b } => {
+                    let (x, y) = (self.op(a)?, self.op(b)?);
+                    let v = match op {
+                        Cmp::Eq => x == y,
+                        Cmp::Ne => x != y,
+                        _ => {
+                            let o = match (&x, &y) {
+                                (Val::Int(p), Val::Int(q)) => p.cmp(q),
+                                (Val::Bool(p), Val::Bool(q)) => p.cmp(q),
+                                (Val::Str(p), Val::Str(q)) => p.cmp(q),
+                                _ => return bug("cannot order these values"),
+                            };
+                            match op {
+                                Cmp::Lt => o.is_lt(),
+                                Cmp::Le => o.is_le(),
+                                Cmp::Gt => o.is_gt(),
+                                _ => o.is_ge(),
+                            }
+                        }
+                    };
+                    self.write(dst, Val::Bool(v))?;
+                }
+                InstKind::Convert { dst, a, checked } => {
+                    let x = self.num(a)?;
+                    let v = if *checked {
+                        let Ty::Result(t, _) = self.ty(dst)? else {
+                            return bug("bad try_from");
+                        };
+                        let (lo, hi) = prog.bounds(&t).ok_or(Stop::Bug("bad try_from"))?;
+                        if x >= lo && x <= hi {
+                            Val::Enum(0, vec![Val::Int(x)])
+                        } else {
+                            Val::Enum(1, vec![Val::Unit])
+                        }
+                    } else {
+                        Val::Int(x)
+                    };
+                    self.write(dst, v)?;
+                }
+                InstKind::Call { dst, callee, args } => {
+                    let mut vs = Vec::with_capacity(args.len());
+                    for o in args {
+                        vs.push(self.op(o)?);
+                    }
+                    match callee {
+                        Callee::Fn(i) => {
+                            if self.frames.len() >= crate::MAX_CALL_DEPTH {
+                                return fault(Fault::Pool);
+                            }
+                            let a = self.addr(dst)?;
+                            self.push(*i, vs, Some(a));
+                        }
+                        Callee::Builtin(b) => {
+                            let v = self.builtin(*b, vs)?;
+                            self.write(dst, v)?;
+                        }
+                    }
+                }
+                InstKind::Drop { slot } | InstKind::End { slot } => {
+                    self.frames.last_mut().unwrap().slots[*slot] = Val::Gone;
+                }
+                InstKind::CheckRange { val, lo, hi } => {
+                    let x = self.num(val)?;
+                    if x < *lo || x > *hi {
+                        return fault(Fault::Range);
+                    }
+                }
+                InstKind::CheckOverflow { op, kind, a, b } => {
+                    let (x, y) = (self.num(a)?, self.num(b)?);
+                    if arith(*op, *kind, x, y).1 {
+                        return fault(Fault::Overflow);
+                    }
+                }
+                InstKind::CheckDivZero { val } => {
+                    if self.num(val)? == 0 {
+                        return fault(Fault::DivZero);
+                    }
+                }
+                InstKind::CheckBounds { idx, place } => {
+                    let i = self.num(idx)?;
+                    if i < 0 || i >= self.len(place)? as i128 {
+                        return fault(Fault::Bounds);
+                    }
+                }
+                InstKind::Check { fault: f, val } => {
+                    if !boolean(&self.op(val)?)? {
+                        return fault(*f);
+                    }
+                }
+                InstKind::Jump(b) => self.jump(*b),
+                InstKind::Branch { cond, yes, no } => {
+                    let c = boolean(&self.op(cond)?)?;
+                    self.jump(if c { *yes } else { *no });
+                }
+                InstKind::Return(o) => {
+                    let v = self.op(o)?;
+                    match self.frames.pop().and_then(|f| f.ret) {
+                        Some(a) => *self.get_mut(&a)? = v,
+                        None => return Ok(v),
+                    }
+                }
+                InstKind::Fault(f) => return fault(*f),
+            }
+        }
+    }
+
+    fn builtin(&mut self, b: Builtin, mut vs: Vec<Val>) -> R<Val> {
+        match b {
+            Builtin::VecNew => return Ok(Val::List(vec![])),
+            Builtin::StrNew => return Ok(Val::Str(vec![])),
+            _ => {}
+        }
+        let arg = if vs.len() > 1 {
+            vs.pop().unwrap()
+        } else {
+            Val::Unit
+        };
+        let Some(Val::Ref(a)) = vs.pop() else {
+            return bug("expected a reference");
+        };
+        let target = self.get_mut(&a)?;
+        Ok(match (b, target, arg) {
+            (Builtin::VecPush, Val::List(l), x) => {
+                l.push(x);
+                Val::Unit
+            }
+            (Builtin::VecPop, Val::List(l), _) => option(l.pop()),
+            (Builtin::VecGet, Val::List(l), Val::Int(i)) => {
+                if i >= 0 && i < l.len() as i128 {
+                    let mut r = a;
+                    r.path.push(i as usize);
+                    option(Some(Val::Ref(r)))
+                } else {
+                    option(None)
+                }
+            }
+            (Builtin::VecClear, Val::List(l), _) => {
+                l.clear();
+                Val::Unit
+            }
+            (Builtin::StrPush, Val::Str(s), Val::Str(x)) => {
+                s.extend(x);
+                Val::Unit
+            }
+            (Builtin::StrAsStr, Val::Str(s), _) => Val::Str(s.clone()),
+            (Builtin::StrClear, Val::Str(s), _) => {
+                s.clear();
+                Val::Unit
+            }
+            _ => return bug("bad built-in call"),
+        })
     }
 }

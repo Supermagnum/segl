@@ -1,0 +1,11 @@
+-- test: T4-31
+-- expect: fault
+-- fault: F-OVERFLOW
+container body Test
+
+   test "t" is
+      let a := -2147483648
+      let b := -1
+      let c := a / b
+   end
+end

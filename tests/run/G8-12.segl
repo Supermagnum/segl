@@ -1,0 +1,10 @@
+-- test: G8-12
+-- expect: fault
+-- fault: F-OVERFLOW
+container body Test
+
+   test "t" is
+      let a: u8 := 2
+      let c := a << 7
+   end
+end

@@ -1,0 +1,16 @@
+-- test: M28-12
+-- expect: compile-fail
+-- error: E0301 at 14:12
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn take(r: Rec) is
+   end
+
+   fn f(r: &mut Rec) is
+      take(*r)
+   end
+end

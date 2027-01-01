@@ -1,0 +1,9 @@
+-- test: M32-23
+-- expect: compile-fail
+-- error: E0303 at 7:14
+container body Test
+
+   fn f(a: str, b: str) -> str is
+      return a
+   end
+end

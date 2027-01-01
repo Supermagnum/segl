@@ -1,0 +1,10 @@
+-- test: T16-21
+-- expect: compile-fail
+-- error: E0102 at 8:7
+container body Test
+
+   type A is record
+      n: i32
+      n: i32
+   end
+end

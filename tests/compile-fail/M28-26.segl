@@ -1,0 +1,24 @@
+-- test: M28-26
+-- expect: compile-fail
+-- error: E0302 at 20:16
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   type Pair is record
+      a: Rec
+      b: Rec
+   end
+
+   fn look(r: &Rec) is
+   end
+
+   fn f(p: &mut Pair) is
+      let r := &mut p.a
+      let s := &mut p.a.n
+      look(r)
+      let x := *s
+   end
+end

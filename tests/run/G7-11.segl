@@ -1,0 +1,11 @@
+-- test: G7-11
+-- expect: fault
+-- fault: F-BOUNDS
+container body Test
+
+   test "t" is
+      let a := [1, 2, 3]
+      let i := 3
+      let b := a[i]
+   end
+end

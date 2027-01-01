@@ -1,0 +1,25 @@
+-- test: M26-20
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn take(r: Rec) is
+   end
+
+   fn f(c: bool) is
+      let mut a := mk()
+      if c then
+         let r := &mut a
+      else
+         let r := &mut a
+      end
+      take(a)
+   end
+end

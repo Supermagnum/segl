@@ -1,0 +1,29 @@
+-- test: M2-17
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn look(r: &Rec) is
+   end
+
+   fn bump(r: &mut Rec) is
+      r.n += 1
+   end
+
+   fn f() is
+      let mut a := mk()
+      let r := &mut a
+      r.n := 2
+      bump(r)
+      bump(r)
+      look(r)
+      r.n := 3
+   end
+end

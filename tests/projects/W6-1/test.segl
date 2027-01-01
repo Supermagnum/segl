@@ -1,0 +1,13 @@
+-- test: W6-1
+-- expect: run-pass
+-- main: 1
+container body Test
+
+   fn main() -> Result<(), ()> is
+      return Err(())
+   end
+
+   test "t" is
+      assert(true)
+   end
+end

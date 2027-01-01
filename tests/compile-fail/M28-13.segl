@@ -1,0 +1,21 @@
+-- test: M28-13
+-- expect: compile-fail
+-- error: E0301 at 19:13
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   type Pair is record
+      a: Rec
+      b: Rec
+   end
+
+   fn take(r: Rec) is
+   end
+
+   fn f(p: &Pair) is
+      take(p.a)
+   end
+end

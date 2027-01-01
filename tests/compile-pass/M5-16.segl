@@ -1,0 +1,12 @@
+-- test: M5-16
+-- expect: compile-pass
+container body Test
+
+   fn f(c: bool) is
+      let mut s := "a"
+      if c then
+         s := "b"
+      end
+      let z := s == "b"
+   end
+end

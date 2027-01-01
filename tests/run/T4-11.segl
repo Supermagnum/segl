@@ -1,0 +1,10 @@
+-- test: T4-11
+-- expect: fault
+-- fault: F-OVERFLOW
+container body Test
+
+   test "t" is
+      let a: i8 := -128
+      let b := a - 1
+   end
+end

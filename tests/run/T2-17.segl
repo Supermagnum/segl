@@ -1,0 +1,12 @@
+-- test: T2-17
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type P is range 0 .. 100
+
+   test "t" is
+      let b := 101
+      let r: Option<P> := Some(b)
+   end
+end

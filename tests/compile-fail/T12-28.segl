@@ -1,0 +1,14 @@
+-- test: T12-28
+-- expect: compile-fail
+-- error: E0201 at 12:16
+container body Test
+
+   type R is record
+      a: i32
+      b: i32
+   end
+
+   fn f() is
+      let r := R { a: 1 }
+   end
+end

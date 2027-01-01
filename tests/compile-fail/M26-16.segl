@@ -1,0 +1,18 @@
+-- test: M26-16
+-- expect: compile-fail
+-- error: E0302 at 15:7
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn look(r: &Rec) is
+   end
+
+   fn f(r: &mut Rec) is
+      let s := &*r
+      r.n := 2
+      look(s)
+   end
+end

@@ -1,0 +1,12 @@
+-- test: M29-26
+-- expect: compile-fail
+-- error: E0302 at 9:7
+container body Test
+
+   fn f() is
+      let mut s := String.new()
+      let r := s.as_str()
+      s.push_str("a")
+      let b := r == "a"
+   end
+end

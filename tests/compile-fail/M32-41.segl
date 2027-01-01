@@ -1,0 +1,45 @@
+-- test: M32-41
+-- expect: compile-fail
+-- error: E0302 at 39:13
+container body Test
+
+   type Rec is record
+   n: i32
+   end
+   type Pair is record
+   a: Rec
+   b: Rec
+   end
+   fn mk() -> Rec is
+   return Rec { n: 1 }
+   end
+   fn bump(r: &mut Rec) is
+   r.n += 1
+   end
+   fn look(r: &Rec) is
+   end
+   fn two(a: &mut Rec, b: &mut Rec) is
+   end
+   fn sm(r: &mut Rec) -> &mut Rec is
+   return r
+   end
+   fn om(r: &mut Rec) -> Option<&mut Rec> is
+   return Some(r)
+   end
+   fn g(o: Option<&mut Rec>) is
+   end
+   fn f(c: bool) is
+   let mut a := mk()
+   let p := &mut a
+   let mut s := &mut *p
+   while c loop
+   let q := &mut *s
+   let w := &mut *q
+   let v := &mut *w
+   let u := &mut *v
+   bump(w)
+   s := &mut *u
+   end
+   bump(s)
+   end
+end

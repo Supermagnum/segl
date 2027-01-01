@@ -1,0 +1,12 @@
+-- test: M29-20
+-- expect: compile-fail
+-- error: E0302 at 9:10
+container body Test
+
+   fn f() is
+      let mut v: Vec<i32> := Vec.new()
+      for x in v loop
+         v.push(1)
+      end
+   end
+end

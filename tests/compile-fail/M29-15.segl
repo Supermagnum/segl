@@ -1,0 +1,11 @@
+-- test: M29-15
+-- expect: compile-fail
+-- error: E0302 at 8:7
+container body Test
+
+   fn f(xs: &mut [i32]) is
+      let s := xs[0 .. 1]
+      xs[0] := 5
+      let y := s[0]
+   end
+end

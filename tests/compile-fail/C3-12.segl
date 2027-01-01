@@ -1,0 +1,14 @@
+-- test: C3-12
+-- expect: compile-fail
+-- error: E0401 at 7:13
+container body Test
+
+   fn g(s: &mut String)
+      pre h(&mut *s)
+   is
+   end
+
+   fn h(s: &String) -> bool is
+      return true
+   end
+end

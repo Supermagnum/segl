@@ -1,0 +1,16 @@
+-- test: M1-45
+-- expect: compile-fail
+-- error: E0201 at 14:4
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   type C is enum
+      A(r: Rec)
+   end
+
+   impl Copy for C
+   end
+end

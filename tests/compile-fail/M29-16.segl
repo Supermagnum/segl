@@ -1,0 +1,12 @@
+-- test: M29-16
+-- expect: compile-fail
+-- error: E0302 at 9:10
+container body Test
+
+   fn f() is
+      let mut xs := [1, 2, 3]
+      for x in xs loop
+         xs[0] := 5
+      end
+   end
+end

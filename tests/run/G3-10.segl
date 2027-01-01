@@ -1,0 +1,15 @@
+-- test: G3-10
+-- expect: run-pass
+container body Test
+
+   fn boom() -> bool is
+      assert(false)
+      return true
+   end
+
+   test "t" is
+      assert(not (false and boom()))
+      assert(true or boom())
+      assert(true and not false)
+   end
+end

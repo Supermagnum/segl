@@ -1,0 +1,12 @@
+-- test: T5-11
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type M is new u8 range 0 .. 10
+
+   test "t" is
+      let a: M := 6
+      let c := a + a
+   end
+end

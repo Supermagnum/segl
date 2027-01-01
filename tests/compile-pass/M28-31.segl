@@ -1,0 +1,22 @@
+-- test: M28-31
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   type Pair is record
+      a: Rec
+      b: Rec
+   end
+
+   fn look(r: &Rec) is
+   end
+
+   fn f(p: Pair) is
+      let x := p.a.n
+      look(&p.a)
+      let q := p
+   end
+end

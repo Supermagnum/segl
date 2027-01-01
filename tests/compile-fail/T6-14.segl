@@ -1,0 +1,13 @@
+-- test: T6-14
+-- expect: compile-fail
+-- error: E0201 at 11:19
+container body Test
+
+   type P is range 0 .. 100
+
+   type Q is range 0 .. 100
+
+   fn f(a: P) is
+      let c: Q := a
+   end
+end

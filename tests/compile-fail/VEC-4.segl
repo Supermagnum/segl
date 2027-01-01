@@ -1,0 +1,15 @@
+-- test: VEC-4
+-- expect: compile-fail
+-- error: E0303 at 11:15
+container body Test
+
+   fn f() is
+      let mut r: Option<&i32> := None
+      if true then
+         let mut v: Vec<i32> := Vec.new()
+         v.push(1)
+         r := v.get(0)
+      end
+      let s := r
+   end
+end

@@ -1,0 +1,2 @@
+kind = "library"
+targets = ["linux-x86_64"]

@@ -1,0 +1,15 @@
+-- test: M3-42
+-- expect: compile-fail
+-- error: E0303 at 11:15
+container body Test
+
+   fn f(c: bool) is
+      let xs := [1, 2]
+      let mut s := xs[0 .. 1]
+      if c then
+         let ys := [3, 4]
+         s := ys[0 .. 1]
+      end
+      let z := s[0]
+   end
+end

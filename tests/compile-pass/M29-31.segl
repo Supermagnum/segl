@@ -1,0 +1,23 @@
+-- test: M29-31
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn look(r: &Rec) is
+   end
+
+   fn f() is
+      let xs := [mk(), mk()]
+      for x in xs loop
+         look(x)
+      end
+      let ys := xs
+   end
+end

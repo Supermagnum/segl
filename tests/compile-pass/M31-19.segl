@@ -1,0 +1,8 @@
+-- test: M31-19
+-- expect: compile-pass
+container body Test
+
+   fn g(r: &String) -> str is
+      return r.as_str()
+   end
+end

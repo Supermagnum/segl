@@ -1,0 +1,16 @@
+-- test: G7-10
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let mut a := [1, 2, 3]
+      let i := 2
+      assert(a[0] == 1)
+      assert(a[i] == 3)
+      a[i] := 7
+      a[1] += 10
+      assert(a[2] == 7 and a[1] == 12)
+      let m := [[1, 2], [3, 4]]
+      assert(m[1][0] == 3)
+   end
+end

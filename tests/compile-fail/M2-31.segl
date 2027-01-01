@@ -1,0 +1,11 @@
+-- test: M2-31
+-- expect: compile-fail
+-- error: E0302 at 9:7
+container body Test
+
+   fn f() is
+      let mut v: Vec<i32> := Vec.new()
+      let w := &v
+      w.push(1)
+   end
+end

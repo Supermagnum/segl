@@ -1,0 +1,12 @@
+-- test: M31-13
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn g(r: &mut Rec) -> &mut i32 is
+      return &mut r.n
+   end
+end

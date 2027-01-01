@@ -1,0 +1,11 @@
+-- test: M29-32
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let xs := [(1, 2), (3, 4)]
+      for x in xs loop
+         let y := x.0 + x.1
+      end
+   end
+end

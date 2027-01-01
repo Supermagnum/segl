@@ -1,0 +1,13 @@
+-- test: G10-10
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let mut a := 10
+      a += 5
+      a -= 3
+      a *= 4
+      a /= 6
+      assert(a == 8)
+   end
+end

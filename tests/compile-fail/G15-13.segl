@@ -1,0 +1,10 @@
+-- test: G15-13
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn f() is
+      for i in true .. false loop
+      end
+   end
+end

@@ -1,0 +1,25 @@
+-- test: G12-10
+-- expect: run-pass
+container body Test
+
+   fn half(n: i32) -> Result<i32, bool> is
+      if n % 2 == 1 then
+         return Err(true)
+      end
+      return Ok(n / 2)
+   end
+
+   fn q(n: i32) -> Result<bool, bool> is
+      let h := half(half(n)?)?
+      return Ok(h > 1)
+   end
+
+   test "t" is
+      assert(q(8).is_ok())
+      assert(q(6).is_err())
+      match q(8) is
+         when Ok(b) => assert(b)
+         when Err(_) => assert(false)
+      end
+   end
+end

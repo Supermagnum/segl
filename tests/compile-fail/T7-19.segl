@@ -1,0 +1,10 @@
+-- test: T7-19
+-- expect: compile-fail
+-- error: E0203 at 7:7
+container body Test
+
+   fn f(e: bool) is
+      match e is
+      end
+   end
+end

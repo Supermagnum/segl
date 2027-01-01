@@ -1,0 +1,16 @@
+-- test: T2-20
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type P is range 0 .. 100
+
+   type E is enum
+      A(p: P)
+   end
+
+   test "t" is
+      let b := 101
+      let r := A(b)
+   end
+end

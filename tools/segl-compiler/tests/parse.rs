@@ -87,9 +87,11 @@ fn every_complete_spec_example_parses() {
         } else {
             body.clone()
         };
-        parse_bytes(&format!("SPECIFICATION.md:{line}"), source.as_bytes()).unwrap_or_else(|errs| {
-            panic!("SPECIFICATION.md block at line {line} failed to parse: {errs:?}\n{source}");
-        });
+        parse_bytes(&format!("SPECIFICATION.md:{line}"), source.as_bytes()).unwrap_or_else(
+            |errs| {
+                panic!("SPECIFICATION.md block at line {line} failed to parse: {errs:?}\n{source}");
+            },
+        );
     }
 }
 
@@ -157,7 +159,7 @@ fn x3_1_bidi_in_comment_is_e0002() {
 }
 
 #[test]
-fn bom_is_e0002() {
+fn x1_1_bom_is_e0002() {
     let mut bytes = vec![0xEF, 0xBB, 0xBF];
     bytes.extend_from_slice(b"container body Test\nend\n");
     let err = parse_bytes("bom.segl", &bytes).unwrap_err();

@@ -1,0 +1,18 @@
+-- test: G16-11
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let xs := [(1, 2), (3, 4)]
+      let mut s := 0
+      for x in xs loop
+         s += x.0 * x.1
+      end
+      assert(s == 14)
+      let ys := [1, 2, 3]
+      for y in ys[1 .. 2] loop
+         s += *y
+      end
+      assert(s == 19)
+   end
+end

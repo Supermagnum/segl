@@ -1,1277 +1,804 @@
+//! Ownership checking on SIR (`M1` to `M32`).
+
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ast::{Decl, File, TypeDef, TypeKind};
-use crate::check::{check_path, Ty};
 use crate::error::Error;
-use crate::sir::{Function, InstKind, Place, Program, Value};
-use std::path::Path;
+use crate::sir::*;
 
-#[derive(Clone)]
-struct TypeInfo {
-    fields: Vec<Ty>,
-}
-
-struct Types {
-    records: BTreeMap<String, TypeInfo>,
-    copy_types: BTreeSet<String>,
-}
-
-pub fn check_own_path(path: &Path) -> Result<(), Vec<Error>> {
-    let checked = check_path(path)?;
-    let prog = crate::lower::lower_checked(&checked)?;
-    crate::sircheck::check_sir(&prog)?;
-    check_own(&checked.spec, &checked.body, &prog)
-}
-
-pub fn check_own(spec: &Option<File>, body: &Option<File>, prog: &Program) -> Result<(), Vec<Error>> {
-    let types = collect_types(spec, body);
-    let mut errors = Vec::new();
+pub fn check_own(prog: &Program) -> Result<(), Vec<Error>> {
+    let mut errs = Vec::new();
     for f in &prog.functions {
-        check_fn(f, &types, &prog.path, &mut errors);
-        if !errors.is_empty() {
-            break;
+        if let Err((code, msg, pos)) = check_fn(prog, f) {
+            errs.push(Error::new(
+                code,
+                msg,
+                prog.path.clone(),
+                pos.line,
+                pos.column,
+            ));
         }
     }
-    if errors.is_empty() {
+    errs.sort_by_key(|e| (e.line, e.column));
+    if errs.is_empty() {
         Ok(())
     } else {
-        Err(errors)
+        Err(errs)
     }
 }
 
-fn collect_types(spec: &Option<File>, body: &Option<File>) -> Types {
-    let mut records = BTreeMap::new();
-    let mut named = BTreeMap::new();
-    let mut copy_types = BTreeSet::new();
-    for file in [spec.as_ref(), body.as_ref()].into_iter().flatten() {
-        for d in &file.decls {
-            if let Decl::Type(t) = d {
-                match &t.def {
-                    TypeDef::Range(_, _) => {
-                        named.insert(
-                            t.name.clone(),
-                            Ty::Range {
-                                name: t.name.clone(),
-                                lo: 0,
-                                hi: 0,
-                                base: crate::check::IntK::I32,
-                            },
-                        );
-                    }
-                    TypeDef::New { .. } => {
-                        named.insert(
-                            t.name.clone(),
-                            Ty::New {
-                                name: t.name.clone(),
-                                base: Box::new(Ty::Int(crate::check::IntK::I32)),
-                                lo: None,
-                                hi: None,
-                            },
-                        );
-                    }
-                    TypeDef::Enum { .. } => {
-                        named.insert(
-                            t.name.clone(),
-                            Ty::Enum {
-                                name: t.name.clone(),
-                            },
-                        );
-                    }
-                    TypeDef::Record { .. } => {
-                        named.insert(
-                            t.name.clone(),
-                            Ty::Record {
-                                name: t.name.clone(),
-                            },
-                        );
-                    }
-                    _ => {}
-                }
-            }
-        }
+type Fail = (&'static str, String, Pos);
+
+/// A borrowed place. The path stops at the first index (`M29`).
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+enum Root {
+    Slot(usize),
+    /// What parameter `i` points to.
+    Param(usize),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+struct Loc {
+    root: Root,
+    path: Vec<(usize, usize)>,
+}
+
+impl Loc {
+    fn overlaps(&self, o: &Loc) -> bool {
+        self.root == o.root && self.path.iter().zip(&o.path).all(|(a, b)| a == b)
     }
-    for file in [spec.as_ref(), body.as_ref()].into_iter().flatten() {
-        for d in &file.decls {
-            match d {
-                Decl::Type(t) => {
-                    if let TypeDef::Record { fields, .. } = &t.def {
-                        records.insert(
-                            t.name.clone(),
-                            TypeInfo {
-                                fields: fields
-                                    .iter()
-                                    .map(|f| resolve_ty(&f.ty, &named))
-                                    .collect(),
-                            },
-                        );
-                    }
-                }
-                Decl::Impl(i) => {
-                    if i.trait_ty.as_ref().is_some_and(|t| match &t.kind {
-                        TypeKind::Name { parts, .. } => {
-                            parts.last().map(|s| s.as_str()) == Some("Copy")
-                        }
-                        _ => false,
-                    }) {
-                        if let TypeKind::Name { parts, .. } = &i.ty.kind {
-                            if let Some(n) = parts.last() {
-                                copy_types.insert(n.clone());
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
+    fn then(&self, rest: &[(usize, usize)]) -> Loc {
+        let mut l = self.clone();
+        l.path.extend_from_slice(rest);
+        l
     }
-    Types {
-        records,
-        copy_types,
-    }
-}
-
-fn resolve_ty(ty: &crate::ast::Type, named: &BTreeMap<String, Ty>) -> Ty {
-    match &ty.kind {
-        TypeKind::Bool => Ty::Bool,
-        TypeKind::Ref { mutable, inner } => Ty::Ref {
-            mutable: *mutable,
-            inner: Box::new(resolve_ty(inner, named)),
-        },
-        TypeKind::Array { inner, len } => {
-            let inner = resolve_ty(inner, named);
-            if let Some(len) = len {
-                let n = array_len(len);
-                Ty::Array(Box::new(inner), n)
-            } else {
-                Ty::Slice(Box::new(inner))
-            }
-        }
-        TypeKind::Tuple(ts) => {
-            if ts.is_empty() {
-                Ty::Unit
-            } else {
-                Ty::Tuple(ts.iter().map(|t| resolve_ty(t, named)).collect())
-            }
-        }
-        TypeKind::Name { parts, args } => {
-            let name = parts.last().cloned().unwrap_or_default();
-            if let Some(k) = parse_intk(&name) {
-                return Ty::Int(k);
-            }
-            match name.as_str() {
-                "bool" => Ty::Bool,
-                "str" => Ty::Str,
-                "String" => Ty::String,
-                "f32" => Ty::F32,
-                "f64" => Ty::F64,
-                "Option" if args.len() == 1 => Ty::Option(Box::new(resolve_ty(&args[0], named))),
-                "Result" if args.len() == 2 => Ty::Result(
-                    Box::new(resolve_ty(&args[0], named)),
-                    Box::new(resolve_ty(&args[1], named)),
-                ),
-                "Vec" if args.len() == 1 => Ty::Vec(Box::new(resolve_ty(&args[0], named))),
-                other => named.get(other).cloned().unwrap_or(Ty::Record {
-                    name: other.to_string(),
-                }),
-            }
-        }
-    }
-}
-
-fn array_len(e: &crate::ast::Expr) -> u64 {
-    match &e.kind {
-        crate::ast::ExprKind::Literal(crate::ast::Literal::Int(s)) => {
-            s.chars()
-                .filter(|c| *c != '_')
-                .collect::<String>()
-                .parse()
-                .unwrap_or(0)
-        }
-        _ => 0,
-    }
-}
-
-fn parse_intk(name: &str) -> Option<crate::check::IntK> {
-    use crate::check::IntK::*;
-    Some(match name {
-        "i8" => I8,
-        "i16" => I16,
-        "i32" => I32,
-        "i64" => I64,
-        "i128" => I128,
-        "u8" => U8,
-        "u16" => U16,
-        "u32" => U32,
-        "u64" => U64,
-        "u128" => U128,
-        "usize" => Usize,
-        _ => return None,
-    })
-}
-
-fn is_copy(ty: &Ty, types: &Types) -> bool {
-    match ty {
-        Ty::Int(_)
-        | Ty::F32
-        | Ty::F64
-        | Ty::Bool
-        | Ty::Duration
-        | Ty::Instant
-        | Ty::Unit
-        | Ty::RangeError
-        | Ty::ChannelError => true,
-        Ty::Ref { mutable: false, .. } => true,
-        Ty::Range { .. } | Ty::New { .. } => true,
-        Ty::Record { name } | Ty::Enum { name } => {
-            if !types.copy_types.contains(name) {
-                return false;
-            }
-            if let Some(info) = types.records.get(name) {
-                info.fields.iter().all(|f| is_copy(f, types))
-            } else {
-                true
-            }
-        }
-        _ => false,
-    }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SlotOwn {
-    Uninit,
-    Live,
-    Moved,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum Origin {
-    Param(u32),
-    Local,
-    Unknown,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct Canon {
-    slot: u32,
-    path: Vec<PathBit>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-enum PathBit {
-    Field(u32),
-    Index,
 }
 
 #[derive(Clone, Debug)]
-struct Borrow {
-    place: Canon,
+struct Loan {
+    loc: Loc,
     mutable: bool,
+    /// Loans this one may have been borrowed through.
+    parents: BTreeSet<usize>,
+    /// Loans this one was borrowed through on every path.
+    sure: BTreeSet<usize>,
+    /// Loans that may stand both above and below this one, because of a loop.
+    tangled: BTreeSet<usize>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Default, PartialEq)]
 struct State {
-    slots: Vec<SlotOwn>,
-    borrows: BTreeMap<u32, Borrow>,
-    next_borrow: u32,
-    temp_holds: BTreeMap<u32, BTreeSet<u32>>,
-    slot_holds: Vec<BTreeSet<u32>>,
-    slot_fresh: Vec<bool>,
-    temp_origin: BTreeMap<u32, Origin>,
-    slot_origin: Vec<Origin>,
-    temp_ty: BTreeMap<u32, Ty>,
-    borrow_src: BTreeMap<u32, (u32, u32)>,
+    moved: BTreeSet<usize>,
+    /// Loans each slot may hold.
+    holds: BTreeMap<usize, BTreeSet<usize>>,
+    /// Where the value in each slot was last stored.
+    stored: BTreeMap<usize, BTreeSet<Pos>>,
 }
 
 impl State {
-    fn new(f: &Function) -> Self {
-        let n = f.slots.len();
-        let mut slots = vec![SlotOwn::Uninit; n];
-        let mut slot_origin = vec![Origin::Unknown; n];
-        for i in 0..f.params.len().min(n) {
-            slots[i] = SlotOwn::Live;
-            if matches!(f.slots[i].1, Ty::Ref { .. }) {
-                slot_origin[i] = Origin::Param(i as u32);
+    fn merge(&mut self, o: &State) -> bool {
+        let mut ch = false;
+        for m in &o.moved {
+            ch |= self.moved.insert(*m);
+        }
+        for (k, v) in &o.holds {
+            let e = self.holds.entry(*k).or_default();
+            for x in v {
+                ch |= e.insert(*x);
             }
         }
-        Self {
-            slots,
-            borrows: BTreeMap::new(),
-            next_borrow: 0,
-            temp_holds: BTreeMap::new(),
-            slot_holds: vec![BTreeSet::new(); n],
-            slot_fresh: vec![false; n],
-            temp_origin: BTreeMap::new(),
-            slot_origin,
-            temp_ty: BTreeMap::new(),
-            borrow_src: BTreeMap::new(),
+        for (k, v) in &o.stored {
+            let e = self.stored.entry(*k).or_default();
+            for x in v {
+                ch |= e.insert(*x);
+            }
         }
+        ch
     }
-
-    fn merge_from(&mut self, other: &State) -> bool {
-        let mut changed = false;
-        for i in 0..self.slots.len() {
-            let m = match (self.slots[i], other.slots[i]) {
-                (SlotOwn::Moved, _) | (_, SlotOwn::Moved) => SlotOwn::Moved,
-                (SlotOwn::Uninit, _) | (_, SlotOwn::Uninit) => SlotOwn::Uninit,
-                _ => SlotOwn::Live,
-            };
-            if m != self.slots[i] {
-                self.slots[i] = m;
-                changed = true;
-            }
-            let h = self.slot_holds[i]
-                .union(&other.slot_holds[i])
-                .copied()
-                .collect::<BTreeSet<_>>();
-            if h != self.slot_holds[i] {
-                self.slot_holds[i] = h;
-                changed = true;
-            }
-            if other.slot_fresh[i] && !self.slot_fresh[i] {
-                self.slot_fresh[i] = true;
-                changed = true;
-            }
-            if self.slot_origin[i] != other.slot_origin[i] && other.slot_origin[i] != Origin::Unknown
-            {
-                if self.slot_origin[i] == Origin::Unknown {
-                    self.slot_origin[i] = other.slot_origin[i].clone();
-                    changed = true;
-                } else if self.slot_origin[i] != other.slot_origin[i] {
-                    self.slot_origin[i] = Origin::Unknown;
-                    changed = true;
-                }
-            }
-        }
-        for (id, b) in &other.borrows {
-            if !self.borrows.contains_key(id) {
-                self.borrows.insert(*id, b.clone());
-                changed = true;
-            }
-        }
-        if other.next_borrow > self.next_borrow {
-            self.next_borrow = other.next_borrow;
-            changed = true;
-        }
-        for (t, h) in &other.temp_holds {
-            let e = self.temp_holds.entry(*t).or_default();
-            let before = e.len();
-            e.extend(h.iter().copied());
-            if e.len() != before {
-                changed = true;
-            }
-        }
-        for (t, o) in &other.temp_origin {
-            self.temp_origin.entry(*t).or_insert_with(|| o.clone());
-        }
-        for (t, ty) in &other.temp_ty {
-            self.temp_ty.entry(*t).or_insert_with(|| ty.clone());
-        }
-        for (id, p) in &other.borrow_src {
-            self.borrow_src.entry(*id).or_insert(*p);
-        }
-        changed
+    fn of(&self, s: usize) -> BTreeSet<usize> {
+        self.holds.get(&s).cloned().unwrap_or_default()
     }
 }
 
-fn check_fn(f: &Function, types: &Types, path: &str, errors: &mut Vec<Error>) {
-    if f.blocks.is_empty() {
-        return;
+/// Splits a place into the slot, whether it goes through a reference, and the path.
+fn split(f: &Function, p: &Place, whole: bool) -> (bool, Vec<(usize, usize)>) {
+    let mut through = false;
+    let mut rest: &[Proj] = &p.proj;
+    if f.slots[p.slot].ty.is_slice() && !whole {
+        through = true;
+    } else if let Some(i) = rest.iter().position(|x| *x == Proj::Deref) {
+        through = true;
+        rest = &rest[i + 1..];
     }
-    let live = liveness(f);
-    let mut in_state: Vec<Option<State>> = vec![None; f.blocks.len()];
-    in_state[0] = Some(State::new(f));
-    let mut iter = 0;
+    let mut path = Vec::new();
+    for x in rest {
+        match x {
+            Proj::Field(i) => path.push((0, *i)),
+            Proj::Variant(v, i) => path.push((v + 1, *i)),
+            _ => break,
+        }
+    }
+    (through, path)
+}
+
+fn uses(k: &InstKind) -> Vec<usize> {
+    let mut u = Vec::new();
+    for o in k.ops() {
+        if let Some(p) = o.place() {
+            u.push(p.slot);
+        }
+    }
+    if let Some(p) = k.inspected() {
+        u.push(p.slot);
+    }
+    if let Some(d) = k.dst() {
+        if !d.proj.is_empty() {
+            u.push(d.slot);
+        }
+    }
+    u
+}
+
+fn defines(k: &InstKind) -> Option<usize> {
+    k.dst().filter(|d| d.proj.is_empty()).map(|d| d.slot)
+}
+
+struct C<'a> {
+    prog: &'a Program,
+    f: &'a Function,
+    loans: Vec<Loan>,
+    ids: BTreeMap<(usize, usize, Loc, bool), usize>,
+    /// Named slots that hold references and are never used.
+    unused: BTreeSet<usize>,
+    internal: BTreeSet<usize>,
+    grew: bool,
+    errs: Vec<Fail>,
+    report: bool,
+}
+
+fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
+    let nb = f.blocks.len();
+    // Reachable blocks in reverse postorder.
+    let mut order = Vec::new();
+    let mut seen = vec![false; nb];
+    let mut stack = vec![(0usize, 0usize)];
+    seen[0] = true;
+    while let Some((b, i)) = stack.pop() {
+        let succ = f.blocks[b]
+            .insts
+            .last()
+            .map(|x| x.kind.succ())
+            .unwrap_or_default();
+        if i < succ.len() {
+            stack.push((b, i + 1));
+            let s = succ[i];
+            if !seen[s] {
+                seen[s] = true;
+                stack.push((s, 0));
+            }
+        } else {
+            order.push(b);
+        }
+    }
+    order.reverse();
+
+    let mut used = BTreeSet::new();
+    for &b in &order {
+        for i in &f.blocks[b].insts {
+            used.extend(uses(&i.kind));
+        }
+    }
+    let unused: BTreeSet<usize> = (f.params..f.slots.len())
+        .filter(|s| !f.slots[*s].temp && f.slots[*s].ty.has_ref() && !used.contains(s))
+        .collect();
+
+    // Liveness.
+    let step = |k: &InstKind, live: &mut BTreeSet<usize>| {
+        if let Some(d) = defines(k) {
+            live.remove(&d);
+        }
+        if let InstKind::End { slot } | InstKind::Drop { slot } = k {
+            if unused.contains(slot) {
+                live.insert(*slot);
+            }
+        }
+        for u in uses(k) {
+            if f.slots[u].ty.tracks() {
+                live.insert(u);
+            }
+        }
+    };
+    let mut live_in: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); nb];
+    let out_of = |b: usize, live_in: &Vec<BTreeSet<usize>>| -> BTreeSet<usize> {
+        let mut l = BTreeSet::new();
+        if let Some(t) = f.blocks[b].insts.last() {
+            for s in t.kind.succ() {
+                l.extend(live_in[s].iter().copied());
+            }
+        }
+        l
+    };
     loop {
-        iter += 1;
-        if iter > f.blocks.len() * 8 + 16 {
-            errors.push(Error::new(
+        let mut changed = false;
+        for &b in order.iter().rev() {
+            let mut l = out_of(b, &live_in);
+            for i in f.blocks[b].insts.iter().rev() {
+                step(&i.kind, &mut l);
+            }
+            if l != live_in[b] {
+                live_in[b] = l;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
+    let mut internal = BTreeSet::new();
+    for b in &f.blocks {
+        for i in &b.insts {
+            if let InstKind::Call {
+                callee: Callee::Fn(n),
+                args,
+                ..
+            } = &i.kind
+            {
+                if prog.functions[*n].kind == FnKind::Invariant {
+                    internal.extend(args.iter().filter_map(|a| a.place()).map(|p| p.slot));
+                }
+            }
+        }
+    }
+    let mut c = C {
+        prog,
+        f,
+        loans: vec![],
+        ids: BTreeMap::new(),
+        unused: unused.clone(),
+        internal,
+        grew: false,
+        errs: vec![],
+        report: false,
+    };
+    let mut start = State::default();
+    for i in 0..f.params {
+        let t = &f.slots[i].ty;
+        if t.tracks() {
+            let id = c.loan(
+                (usize::MAX, i),
+                Loc {
+                    root: Root::Param(i),
+                    path: vec![],
+                },
+                t.has_mut_ref(),
+            );
+            start.holds.insert(i, BTreeSet::from([id]));
+        }
+    }
+    let mut entry: Vec<Option<State>> = vec![None; nb];
+    entry[0] = Some(start);
+    let mut rounds = 0;
+    loop {
+        rounds += 1;
+        if rounds > 1000 {
+            return Err((
                 "E0302",
-                "ownership could not be proved",
-                path.to_string(),
-                1,
-                1,
+                "ownership in this function cannot be proved".into(),
+                f.pos,
             ));
-            return;
         }
         let mut changed = false;
-        for bi in 0..f.blocks.len() {
-            let Some(mut st) = in_state[bi].clone() else {
+        for &b in &order {
+            let Some(mut st) = entry[b].clone() else {
                 continue;
             };
-            let b = &f.blocks[bi];
-            for (ii, inst) in b.insts.iter().enumerate() {
-                let borrow_id = (bi as u32) * 10_000 + (ii as u32);
-                if let Err(e) = step(f, types, path, &mut st, inst, &live[bi][ii], borrow_id) {
-                    errors.push(e);
-                    return;
+            for (n, i) in f.blocks[b].insts.iter().enumerate() {
+                c.inst((b, n), i, &mut st, &BTreeSet::new());
+            }
+            for s in f.blocks[b]
+                .insts
+                .last()
+                .map(|x| x.kind.succ())
+                .unwrap_or_default()
+            {
+                match &mut entry[s] {
+                    Some(e) => changed |= e.merge(&st),
+                    e @ None => {
+                        *e = Some(st.clone());
+                        changed = true;
+                    }
                 }
             }
-            for succ in succs(f, b) {
-                if let Some(si) = f.blocks.iter().position(|x| x.name == succ) {
-                    match &mut in_state[si] {
-                        None => {
-                            in_state[si] = Some(st.clone());
-                            changed = true;
+        }
+        if !changed && !std::mem::take(&mut c.grew) {
+            break;
+        }
+        c.grew = false;
+    }
+    c.settle();
+    // First look for errors that need no second turn of a loop.
+    let mut rank = vec![0; nb];
+    for (r, &b) in order.iter().enumerate() {
+        rank[b] = r;
+    }
+    let mut first: Vec<Option<State>> = vec![None; nb];
+    first[0] = entry[0].clone();
+    for &b in &order {
+        let Some(mut st) = first[b].clone() else {
+            continue;
+        };
+        for (n, i) in f.blocks[b].insts.iter().enumerate() {
+            c.inst((b, n), i, &mut st, &BTreeSet::new());
+        }
+        for s in f.blocks[b]
+            .insts
+            .last()
+            .map(|x| x.kind.succ())
+            .unwrap_or_default()
+        {
+            if rank[s] > rank[b] {
+                match &mut first[s] {
+                    Some(e) => {
+                        e.merge(&st);
+                    }
+                    e @ None => *e = Some(st.clone()),
+                }
+            }
+        }
+    }
+    c.report = true;
+    for states in [&first, &entry] {
+        if !c.errs.is_empty() {
+            break;
+        }
+        for &b in &order {
+            let Some(mut st) = states[b].clone() else {
+                continue;
+            };
+            let insts = &f.blocks[b].insts;
+            let mut after = vec![BTreeSet::new(); insts.len()];
+            let mut l = out_of(b, &live_in);
+            for (n, i) in insts.iter().enumerate().rev() {
+                after[n] = l.clone();
+                step(&i.kind, &mut l);
+            }
+            for (n, i) in insts.iter().enumerate() {
+                c.inst((b, n), i, &mut st, &after[n]);
+            }
+        }
+    }
+    // The first error met along the paths is reported. Later ones often follow from it.
+    match c.errs.into_iter().next() {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Acc {
+    Read,
+    Write,
+    Move,
+}
+
+impl C<'_> {
+    fn fail(&mut self, code: &'static str, msg: &str, pos: Pos) {
+        if self.report {
+            self.errs.push((code, msg.into(), pos));
+        }
+    }
+
+    fn loan(&mut self, at: (usize, usize), loc: Loc, mutable: bool) -> usize {
+        let key = (at.0, at.1, loc.clone(), mutable);
+        if let Some(i) = self.ids.get(&key) {
+            return *i;
+        }
+        self.loans.push(Loan {
+            loc,
+            mutable,
+            parents: BTreeSet::new(),
+            sure: BTreeSet::new(),
+            tangled: BTreeSet::new(),
+        });
+        self.ids.insert(key, self.loans.len() - 1);
+        self.loans.len() - 1
+    }
+
+    /// Finds reborrows that a loop puts above and below each other.
+    fn settle(&mut self) {
+        let n = self.loans.len();
+        loop {
+            let mut ch = false;
+            for i in 0..n {
+                let up: Vec<usize> = self.loans[i]
+                    .parents
+                    .iter()
+                    .flat_map(|p| self.loans[*p].parents.iter().copied())
+                    .collect();
+                for u in up {
+                    ch |= self.loans[i].parents.insert(u);
+                }
+            }
+            if !ch {
+                break;
+            }
+        }
+        for i in 0..n {
+            let t: BTreeSet<usize> = self.loans[i]
+                .parents
+                .iter()
+                .copied()
+                .filter(|j| *j != i && self.loans[*j].parents.contains(&i))
+                .collect();
+            self.loans[i].sure.retain(|j| *j != i && !t.contains(j));
+            self.loans[i].tangled = t;
+        }
+    }
+
+    fn name(&self, s: usize) -> String {
+        let sl = &self.f.slots[s];
+        if sl.temp {
+            "this value".into()
+        } else {
+            format!("{}", sl.name)
+        }
+    }
+
+    /// Loans that are in use after the current instruction, except those held by `skip`.
+    fn active(
+        &self,
+        st: &State,
+        live: &BTreeSet<usize>,
+        skip: Option<usize>,
+        extra: &BTreeSet<usize>,
+    ) -> BTreeSet<usize> {
+        let mut a = extra.clone();
+        for s in live {
+            if Some(*s) != skip {
+                if let Some(h) = st.holds.get(s) {
+                    a.extend(h.iter().copied());
+                }
+            }
+        }
+        a
+    }
+
+    fn access(&mut self, st: &State, p: &Place, acc: Acc, act: &BTreeSet<usize>, pos: Pos) {
+        self.access_as(st, p, acc, act, pos, false)
+    }
+
+    fn access_as(
+        &mut self,
+        st: &State,
+        p: &Place,
+        acc: Acc,
+        act: &BTreeSet<usize>,
+        pos: Pos,
+        whole: bool,
+    ) {
+        if !self.report {
+            return;
+        }
+        if st.moved.contains(&p.slot) {
+            let m = format!("{} is used after it was moved", self.name(p.slot));
+            self.fail("E0301", &m, pos);
+            return;
+        }
+        let (through, path) = split(self.f, p, whole);
+        let (locs, mine): (Vec<Loc>, BTreeSet<usize>) = if through {
+            let mine = st.of(p.slot);
+            let locs = mine
+                .iter()
+                .map(|l| self.loans[*l].loc.then(&path))
+                .collect();
+            let mut ok = mine.clone();
+            let mut sure: Option<BTreeSet<usize>> = None;
+            for l in &mine {
+                let s = &self.loans[*l].sure;
+                sure = Some(match sure {
+                    Some(x) => x.intersection(s).copied().collect(),
+                    None => s.clone(),
+                });
+            }
+            ok.extend(sure.unwrap_or_default());
+            (locs, ok)
+        } else {
+            (
+                vec![Loc {
+                    root: Root::Slot(p.slot),
+                    path,
+                }],
+                BTreeSet::new(),
+            )
+        };
+        for l in act {
+            if mine.contains(l) {
+                continue;
+            }
+            let loan = &self.loans[*l];
+            if mine.iter().any(|m| self.loans[*m].tangled.contains(l)) {
+                let m = format!(
+                    "the order of reborrows of {} in a loop cannot be proved",
+                    self.name(p.slot)
+                );
+                self.fail("E0302", &m, pos);
+                return;
+            }
+            if (acc != Acc::Read || loan.mutable) && locs.iter().any(|x| x.overlaps(&loan.loc)) {
+                let m = format!("{} is used while it is borrowed", self.name(p.slot));
+                self.fail("E0302", &m, pos);
+                return;
+            }
+        }
+    }
+
+    /// Loans that a new reference to `p` carries.
+    fn borrow(
+        &mut self,
+        at: (usize, usize),
+        st: &State,
+        p: &Place,
+        mutable: bool,
+    ) -> BTreeSet<usize> {
+        let (through, path) = split(self.f, p, false);
+        if !through {
+            let id = self.loan(
+                at,
+                Loc {
+                    root: Root::Slot(p.slot),
+                    path,
+                },
+                mutable,
+            );
+            return BTreeSet::from([id]);
+        }
+        let mut out = BTreeSet::new();
+        for l in st.of(p.slot) {
+            let parent = self.loans[l].clone();
+            if !parent.mutable {
+                out.insert(l);
+            } else {
+                let fresh = self.loans.len();
+                let id = self.loan(at, parent.loc.then(&path), mutable);
+                let mut may = parent.parents.clone();
+                may.insert(l);
+                let mut sure = parent.sure.clone();
+                sure.insert(l);
+                let me = &mut self.loans[id];
+                let before = (me.parents.len(), me.sure.len());
+                me.parents.extend(may);
+                if id == fresh {
+                    me.sure = sure;
+                } else {
+                    me.sure.retain(|x| sure.contains(x));
+                }
+                self.grew |= before != (me.parents.len(), me.sure.len());
+                out.insert(id);
+            }
+        }
+        out
+    }
+
+    fn carried(&self, st: &State, o: &Op) -> BTreeSet<usize> {
+        match o.place() {
+            Some(p) if self.prog.place_ty(self.f, p).is_some_and(|t| t.tracks()) => st.of(p.slot),
+            _ => BTreeSet::new(),
+        }
+    }
+
+    fn read_op(&mut self, st: &mut State, o: &Op, act: &BTreeSet<usize>, pos: Pos) {
+        match o {
+            Op::Load(p) => self.access_as(st, p, Acc::Read, act, pos, p.proj.is_empty()),
+            Op::Move(p) => {
+                let partial = p
+                    .proj
+                    .iter()
+                    .any(|x| !matches!(x, Proj::Variant(..) | Proj::Field(_)))
+                    || (!p.proj.is_empty() && !self.f.slots[p.slot].temp);
+                if partial {
+                    self.fail(
+                        "E0301",
+                        "cannot move a value out of a field, an element or a reference",
+                        pos,
+                    );
+                    return;
+                }
+                self.access_as(st, p, Acc::Move, act, pos, p.proj.is_empty());
+                if p.proj.is_empty() {
+                    st.moved.insert(p.slot);
+                    st.holds.remove(&p.slot);
+                }
+            }
+            Op::Const(_) => {}
+        }
+    }
+
+    fn inst(&mut self, at: (usize, usize), i: &Inst, st: &mut State, live: &BTreeSet<usize>) {
+        let pos = i.pos;
+        let none = BTreeSet::new();
+        let act = if self.report {
+            self.active(st, live, None, &none)
+        } else {
+            BTreeSet::new()
+        };
+        let mut new: BTreeSet<usize> = BTreeSet::new();
+        let internal =
+            |p: &Place| self.f.slots[p.slot].temp && self.f.slots[p.slot].name == "invariant";
+        if i.kind.dst().is_some_and(internal) || i.kind.inspected().is_some_and(internal) {
+            return;
+        }
+        match &i.kind {
+            // Invariant checks are made by the compiler and only read.
+            InstKind::Borrow { dst, .. } if self.internal.contains(&dst.slot) => {}
+            InstKind::Call {
+                callee: Callee::Fn(n),
+                ..
+            } if self.prog.functions[*n].kind == FnKind::Invariant => {}
+            InstKind::Assign { dst, src } => {
+                new = self.carried(st, src);
+                // Overwriting a whole slot ends what that slot held.
+                let a = if self.report && dst.proj.is_empty() {
+                    let mut a = self.active(st, live, Some(dst.slot), &new);
+                    if src.place().is_some_and(|p| p.slot == dst.slot) {
+                        a.extend(st.of(dst.slot));
+                    }
+                    a
+                } else {
+                    act.clone()
+                };
+                self.read_op(st, src, &a, pos);
+                if dst.proj.is_empty() {
+                    st.moved.remove(&dst.slot);
+                    self.access_as(st, dst, Acc::Write, &a, pos, true);
+                } else {
+                    self.access(st, dst, Acc::Write, &act, pos);
+                }
+            }
+            InstKind::Make { fields, .. } => {
+                let mut a = act.clone();
+                for o in fields {
+                    let c = self.carried(st, o);
+                    self.read_op(st, o, &a, pos);
+                    a.extend(c.iter().copied());
+                    new.extend(c);
+                }
+            }
+            InstKind::Call { dst, callee, args } => {
+                let mut a = act.clone();
+                let mut all = Vec::new();
+                for o in args {
+                    let c = self.carried(st, o);
+                    self.read_op(st, o, &a, pos);
+                    // Two arguments must not share a `&mut` loan.
+                    if self.report
+                        && c.iter().any(|l| {
+                            self.loans[*l].mutable
+                                && all.iter().any(|x: &BTreeSet<usize>| x.contains(l))
+                        })
+                    {
+                        self.fail("E0302", "the same &mut reference is passed twice", pos);
+                    }
+                    a.extend(c.iter().copied());
+                    all.push(c);
+                }
+                let tracks = self.f.slots[dst.slot].ty.tracks();
+                let from = match callee {
+                    Callee::Fn(n) => {
+                        let g = &self.prog.functions[*n];
+                        if g.ret.has_ref() && g.ret_from.is_none() {
+                            self.fail("E0303", "the source of this reference is unknown", pos);
                         }
-                        Some(cur) => {
-                            if cur.merge_from(&st) {
-                                changed = true;
+                        g.ret_from
+                    }
+                    Callee::Builtin(b) => b.returns_ref().then_some(0),
+                };
+                if tracks {
+                    if let Some(c) = from.and_then(|n| all.get(n)) {
+                        new = c.clone();
+                    }
+                }
+            }
+            InstKind::Borrow { place, mutable, .. } => {
+                self.access(
+                    st,
+                    place,
+                    if *mutable { Acc::Write } else { Acc::Read },
+                    &act,
+                    pos,
+                );
+                new = self.borrow(at, st, place, *mutable);
+                // The same instruction may have made a loan on an earlier turn of a loop.
+                if self.report && *mutable {
+                    if new
+                        .iter()
+                        .any(|l| self.loans[*l].mutable && act.contains(l))
+                    {
+                        self.fail(
+                            "E0302",
+                            "a &mut reference from an earlier turn of the loop is still in use",
+                            pos,
+                        );
+                    }
+                }
+            }
+            InstKind::Slice { place, .. } => {
+                self.access(st, place, Acc::Read, &act, pos);
+                new = self.borrow(at, st, place, false);
+            }
+            InstKind::Len { place, .. }
+            | InstKind::IsVariant { place, .. }
+            | InstKind::CheckBounds { place, .. } => {
+                self.access(st, place, Acc::Read, &act, pos);
+            }
+            InstKind::Drop { slot } | InstKind::End { slot } => {
+                if self.report {
+                    for h in live {
+                        if h == slot {
+                            continue;
+                        }
+                        for l in st.of(*h) {
+                            if self.loans[l].loc.root == Root::Slot(*slot) {
+                                let where_ = st
+                                    .stored
+                                    .get(h)
+                                    .and_then(|s| s.iter().next_back().copied())
+                                    .unwrap_or(pos);
+                                if self.unused.contains(h) {
+                                    continue;
+                                }
+                                let m = format!("a reference outlives {}", self.name(*slot));
+                                self.fail("E0303", &m, where_);
                             }
                         }
                     }
                 }
+                st.holds.remove(slot);
+                st.moved.remove(slot);
+                st.stored.remove(slot);
+                return;
             }
-        }
-        if !changed {
-            break;
-        }
-    }
-}
-
-#[derive(Clone)]
-struct LiveAfter {
-    temps: BTreeSet<u32>,
-    slots: BTreeSet<u32>,
-}
-
-fn liveness(f: &Function) -> Vec<Vec<LiveAfter>> {
-    let n = f.blocks.len();
-    let mut live_in_t: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); n];
-    let mut live_in_s: Vec<BTreeSet<u32>> = vec![BTreeSet::new(); n];
-    loop {
-        let mut changed = false;
-        for bi in (0..n).rev() {
-            let b = &f.blocks[bi];
-            let mut t = BTreeSet::new();
-            let mut s = BTreeSet::new();
-            for succ in succs(f, b) {
-                if let Some(si) = f.blocks.iter().position(|x| x.name == succ) {
-                    t.extend(live_in_t[si].iter().copied());
-                    s.extend(live_in_s[si].iter().copied());
-                }
-            }
-            for inst in b.insts.iter().rev() {
-                kill_def(inst, &mut t, &mut s);
-                gen_use(inst, &mut t, &mut s);
-            }
-            if t != live_in_t[bi] || s != live_in_s[bi] {
-                live_in_t[bi] = t;
-                live_in_s[bi] = s;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    let mut out = Vec::new();
-    for bi in 0..n {
-        let b = &f.blocks[bi];
-        let mut after = vec![
-            LiveAfter {
-                temps: BTreeSet::new(),
-                slots: BTreeSet::new(),
-            };
-            b.insts.len()
-        ];
-        let mut t = BTreeSet::new();
-        let mut s = BTreeSet::new();
-        for succ in succs(f, b) {
-            if let Some(si) = f.blocks.iter().position(|x| x.name == succ) {
-                t.extend(live_in_t[si].iter().copied());
-                s.extend(live_in_s[si].iter().copied());
-            }
-        }
-        for ii in (0..b.insts.len()).rev() {
-            after[ii] = LiveAfter {
-                temps: t.clone(),
-                slots: s.clone(),
-            };
-            kill_def(&b.insts[ii], &mut t, &mut s);
-            gen_use(&b.insts[ii], &mut t, &mut s);
-        }
-        out.push(after);
-    }
-    out
-}
-
-fn succs(f: &Function, b: &crate::sir::Block) -> Vec<String> {
-    let _ = f;
-    match b.insts.last().map(|i| &i.kind) {
-        Some(InstKind::Jump { target }) => vec![target.clone()],
-        Some(InstKind::Branch { then_b, else_b, .. }) => vec![then_b.clone(), else_b.clone()],
-        _ => Vec::new(),
-    }
-}
-
-fn kill_def(inst: &crate::sir::Inst, temps: &mut BTreeSet<u32>, slots: &mut BTreeSet<u32>) {
-    if let Some(d) = inst.dest {
-        temps.remove(&d);
-    }
-    if let InstKind::Store { place, .. } = &inst.kind {
-        if let Place::Slot(s) = place {
-            slots.remove(s);
-        }
-    }
-}
-
-fn gen_use(inst: &crate::sir::Inst, temps: &mut BTreeSet<u32>, slots: &mut BTreeSet<u32>) {
-    let mut vals = Vec::new();
-    collect_vals(&inst.kind, &mut vals);
-    for v in vals {
-        match v {
-            Value::Temp(n) => {
-                temps.insert(*n);
-            }
-            Value::Slot(n) => {
-                slots.insert(*n);
-            }
-            _ => {}
-        }
-    }
-    match &inst.kind {
-        InstKind::Load { place }
-        | InstKind::Move { place }
-        | InstKind::Borrow { place, .. }
-        | InstKind::Drop { place }
-        | InstKind::Field { base: place, .. }
-        | InstKind::Index { base: place, .. } => place_use(place, temps, slots),
-        InstKind::Store { place, .. } => {
-            if !matches!(place, Place::Slot(_)) {
-                place_use(place, temps, slots);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn place_use(p: &Place, temps: &mut BTreeSet<u32>, slots: &mut BTreeSet<u32>) {
-    match p {
-        Place::Slot(s) => {
-            slots.insert(*s);
-        }
-        Place::Field { base, .. } => place_use(base, temps, slots),
-        Place::Index { base, index } => {
-            place_use(base, temps, slots);
-            match index {
-                Value::Temp(n) => {
-                    temps.insert(*n);
-                }
-                Value::Slot(n) => {
-                    slots.insert(*n);
-                }
-                _ => {}
-            }
-        }
-        Place::Deref { ptr } => match ptr {
-            Value::Temp(n) => {
-                temps.insert(*n);
-            }
-            Value::Slot(n) => {
-                slots.insert(*n);
-            }
-            _ => {}
-        },
-    }
-}
-
-fn collect_vals<'a>(k: &'a InstKind, out: &mut Vec<&'a Value>) {
-    match k {
-        InstKind::Const { val, .. } | InstKind::CopyVal { val } => out.push(val),
-        InstKind::Store { val, .. } => out.push(val),
-        InstKind::Add { a, b, .. }
-        | InstKind::Sub { a, b, .. }
-        | InstKind::Mul { a, b, .. }
-        | InstKind::Div { a, b, .. }
-        | InstKind::Rem { a, b, .. }
-        | InstKind::Cmp { a, b, .. } => {
-            out.push(a);
-            out.push(b);
-        }
-        InstKind::Neg { a, .. } | InstKind::Not { a } => out.push(a),
-        InstKind::Index { index, .. } => out.push(index),
-        InstKind::Slice { base, start, end } => {
-            out.push(base);
-            out.push(start);
-            out.push(end);
-        }
-        InstKind::Len { base } => out.push(base),
-        InstKind::Call { args, .. } => {
-            for a in args {
-                out.push(a);
-            }
-        }
-        InstKind::Branch { cond, .. } => out.push(cond),
-        InstKind::Return { val: Some(v) } => out.push(v),
-        InstKind::CheckRange { val, .. }
-        | InstKind::CheckOverflow { val, .. }
-        | InstKind::CheckDivzero { val }
-        | InstKind::CheckPre { val }
-        | InstKind::CheckPost { val }
-        | InstKind::CheckInvariant { val }
-        | InstKind::CheckAssert { val } => out.push(val),
-        InstKind::CheckBounds { index, len } => {
-            out.push(index);
-            out.push(len);
-        }
-        InstKind::MakeRecord { fields, .. }
-        | InstKind::MakeArray { elems: fields, .. }
-        | InstKind::MakeEnum { fields, .. } => {
-            for f in fields {
-                out.push(f);
-            }
-        }
-        InstKind::MakeOption { some: Some(v), .. } => out.push(v),
-        InstKind::MakeResult { payload, .. } => out.push(payload),
-        InstKind::Tag { val } | InstKind::Payload { val, .. } => out.push(val),
-        InstKind::TryFrom { src, .. } | InstKind::FromConv { src, .. } => out.push(src),
-        _ => {}
-    }
-}
-
-fn step(
-    f: &Function,
-    types: &Types,
-    path: &str,
-    st: &mut State,
-    inst: &crate::sir::Inst,
-    live: &LiveAfter,
-    borrow_id: u32,
-) -> Result<(), Error> {
-    match &inst.kind {
-        InstKind::Borrow { place, mutable } => {
-            let canon = canon_place(f, st, place)?;
-            check_not_moved(st, &canon, path, inst)?;
-            check_borrow_conflict(st, &canon, *mutable, path, inst)?;
-            let id = borrow_id;
-            if id + 1 > st.next_borrow {
-                st.next_borrow = id + 1;
-            }
-            st.borrows.insert(
-                id,
-                Borrow {
-                    place: canon.clone(),
-                    mutable: *mutable,
-                },
-            );
-            st.borrow_src
-                .insert(id, (inst.pos.line, inst.pos.column));
-            if let Some(d) = inst.dest {
-                st.temp_holds.insert(d, BTreeSet::from([id]));
-                let origin = origin_of_place(f, st, &canon);
-                st.temp_origin.insert(d, origin);
-                st.temp_ty.insert(
-                    d,
-                    Ty::Ref {
-                        mutable: *mutable,
-                        inner: Box::new(place_ty(f, types, st, place)),
-                    },
-                );
-            }
-        }
-        InstKind::Load { place } => {
-            let ty = place_ty(f, types, st, place);
-            check_read(f, st, place, path, inst)?;
-            if let Place::Slot(s) = place {
-                if (*s as usize) < st.slot_fresh.len() {
-                    st.slot_fresh[*s as usize] = false;
-                }
-            }
-            if let Some(d) = inst.dest {
-                if matches!(ty, Ty::Ref { .. }) {
-                    copy_holds_from_place(st, place, d);
-                }
-                st.temp_ty.insert(d, ty);
-                st.temp_origin
-                    .insert(d, origin_of_value_place(f, st, place));
-            }
-        }
-        InstKind::Move { place } => {
-            let ty = place_ty(f, types, st, place);
-            let held = if matches!(ty, Ty::Ref { .. }) {
-                match place {
-                    Place::Slot(s) => st
-                        .slot_holds
-                        .get(*s as usize)
-                        .cloned()
-                        .unwrap_or_default(),
-                    Place::Deref { ptr } => holds_of(st, ptr),
-                    _ => BTreeSet::new(),
-                }
-            } else {
-                BTreeSet::new()
-            };
-            let origin = origin_of_value_place(f, st, place);
-            check_move(f, types, st, place, path, inst)?;
-            if let Place::Slot(s) = place {
-                if (*s as usize) < st.slot_fresh.len() {
-                    st.slot_fresh[*s as usize] = false;
-                }
-            }
-            if let Some(d) = inst.dest {
-                if matches!(ty, Ty::Ref { .. }) {
-                    st.temp_holds.insert(d, held);
-                }
-                st.temp_ty.insert(d, ty);
-                st.temp_origin.insert(d, origin);
-            }
-        }
-        InstKind::Store { place, val } => {
-            if let Place::Slot(s) = place {
-                let i = *s as usize;
-                if i < st.slots.len() && st.slots[i] == SlotOwn::Live {
-                    check_write(f, st, place, path, inst)?;
-                } else if i < st.slots.len() && st.slots[i] == SlotOwn::Moved {
-                    // Reassignment after a move restores ownership.
-                }
-                if i < st.slots.len() {
-                    st.slots[i] = SlotOwn::Live;
-                    st.slot_holds[i] = holds_of(st, val);
-                    st.slot_origin[i] = origin_of_val(st, val);
-                    st.slot_fresh[i] = !st.slot_holds[i].is_empty();
-                }
-            } else {
-                check_write(f, st, place, path, inst)?;
-            }
-        }
-        InstKind::Drop { place } => {
-            let canon = canon_place(f, st, place)?;
-            match slot_own(st, canon.slot) {
-                SlotOwn::Moved | SlotOwn::Uninit => {
-                    // M18: a moved value is not dropped again. An uninitialised
-                    // slot owns nothing.
-                }
-                SlotOwn::Live => {
-                    check_write(f, st, place, path, inst)?;
-                    if canon.path.is_empty() {
-                        let i = canon.slot as usize;
-                        if i < st.slots.len() {
-                            st.slots[i] = SlotOwn::Moved;
-                            st.slot_holds[i].clear();
-                            st.slot_fresh[i] = false;
+            InstKind::Return(o) => {
+                if self.report {
+                    for l in self.carried(st, o) {
+                        let ok = match (&self.loans[l].loc.root, self.f.ret_from) {
+                            (Root::Param(p), Some(q)) => *p == q,
+                            _ => false,
+                        };
+                        if !ok {
+                            let w = o
+                                .place()
+                                .and_then(|p| st.stored.get(&p.slot))
+                                .and_then(|s| s.iter().next_back().copied())
+                                .unwrap_or(pos);
+                            self.fail("E0303", "this reference cannot be returned", w);
                         }
                     }
                 }
-            }
-        }
-        InstKind::Return { val } => {
-            if matches!(f.ret, Ty::Ref { .. }) {
-                check_return_ref(f, st, val.as_ref(), path, inst)?;
-            }
-        }
-        InstKind::Call { args, .. } => {
-            for a in args {
-                use_val(st, a, types, path, inst)?;
-            }
-        }
-        _ => {
-            let mut vals = Vec::new();
-            collect_vals(&inst.kind, &mut vals);
-            for v in vals {
-                use_val(st, v, types, path, inst)?;
-            }
-            if let Some(d) = inst.dest {
-                transfer_holds(st, &inst.kind, d);
-            }
-        }
-    }
-    if let Some(d) = inst.dest {
-        if !st.temp_ty.contains_key(&d) {
-            if let Some(ty) = dest_ty(f, types, inst) {
-                st.temp_ty.insert(d, ty);
-            }
-        }
-    }
-    expire(st, live);
-    Ok(())
-}
-
-fn expire(st: &mut State, live: &LiveAfter) {
-    let mut live_ids = BTreeSet::new();
-    for (t, hs) in &st.temp_holds {
-        if live.temps.contains(t) {
-            live_ids.extend(hs.iter().copied());
-        }
-    }
-    for (i, hs) in st.slot_holds.iter().enumerate() {
-        if live.slots.contains(&(i as u32)) || st.slot_fresh.get(i).copied().unwrap_or(false) {
-            live_ids.extend(hs.iter().copied());
-        }
-    }
-    st.borrows.retain(|id, _| live_ids.contains(id));
-}
-
-fn dest_ty(f: &Function, types: &Types, inst: &crate::sir::Inst) -> Option<Ty> {
-    match &inst.kind {
-        InstKind::Const { ty, .. } => Some(ty.clone()),
-        InstKind::Load { place } | InstKind::Move { place } => {
-            Some(place_ty(f, types, &State::new(f), place))
-        }
-        InstKind::Borrow { place, mutable } => Some(Ty::Ref {
-            mutable: *mutable,
-            inner: Box::new(place_ty(f, types, &State::new(f), place)),
-        }),
-        InstKind::MakeRecord { ty, .. }
-        | InstKind::MakeEnum { ty, .. }
-        | InstKind::MakeArray { ty, .. }
-        | InstKind::MakeOption { ty, .. }
-        | InstKind::MakeResult { ty, .. } => Some(ty.clone()),
-        InstKind::Add { ty, .. }
-        | InstKind::Sub { ty, .. }
-        | InstKind::Mul { ty, .. }
-        | InstKind::Div { ty, .. }
-        | InstKind::Rem { ty, .. }
-        | InstKind::Neg { ty, .. }
-        | InstKind::CheckRange { ty, .. }
-        | InstKind::CheckOverflow { ty, .. } => Some(ty.clone()),
-        InstKind::Cmp { .. } | InstKind::Not { .. } | InstKind::Tag { .. } => Some(Ty::Bool),
-        InstKind::Len { .. } => Some(Ty::Int(crate::check::IntK::Usize)),
-        InstKind::Call { name, .. } => {
-            let _ = name;
-            None
-        }
-        _ => None,
-    }
-}
-
-fn transfer_holds(st: &mut State, kind: &InstKind, dest: u32) {
-    match kind {
-        InstKind::CopyVal { val } => {
-            st.temp_holds.insert(dest, holds_of(st, val));
-            st.temp_origin.insert(dest, origin_of_val(st, val));
-        }
-        InstKind::Const { .. } => {
-            st.temp_holds.insert(dest, BTreeSet::new());
-            st.temp_origin.insert(dest, Origin::Unknown);
-        }
-        _ => {}
-    }
-}
-
-fn use_val(
-    st: &State,
-    v: &Value,
-    types: &Types,
-    path: &str,
-    inst: &crate::sir::Inst,
-) -> Result<(), Error> {
-    match v {
-        Value::Temp(t) => {
-            if let Some(ty) = st.temp_ty.get(t) {
-                if matches!(ty, Ty::Ref { .. }) {
-                    return Ok(());
+                if let Some(p) = o.place() {
+                    self.access_as(st, p, Acc::Read, &none, pos, true);
                 }
-                let _ = types;
+                return;
             }
-            Ok(())
-        }
-        Value::Slot(s) => {
-            if slot_own(st, *s) == SlotOwn::Moved {
-                return Err(err("E0301", "use of a moved value", path, inst));
+            k => {
+                for o in k.ops() {
+                    self.read_op(st, o, &act, pos);
+                }
             }
-            Ok(())
         }
-        _ => Ok(()),
-    }
-}
-
-fn check_return_ref(
-    f: &Function,
-    st: &State,
-    val: Option<&Value>,
-    path: &str,
-    inst: &crate::sir::Inst,
-) -> Result<(), Error> {
-    let Some(v) = val else {
-        return Err(err("E0303", "returned reference is missing", path, inst));
-    };
-    let origin = origin_of_val(st, v);
-    let ref_params: Vec<u32> = f
-        .params
-        .iter()
-        .enumerate()
-        .filter(|(_, (_, t))| matches!(t, Ty::Ref { .. }))
-        .map(|(i, _)| i as u32)
-        .collect();
-    let src = match v {
-        Value::Temp(t) => st.borrow_src_of_temp(*t),
-        Value::Slot(s) => st.borrow_src_of_slot(*s),
-        _ => None,
-    };
-    match origin {
-        Origin::Local | Origin::Unknown => {
-            let (line, col) = src.unwrap_or((inst.pos.line, inst.pos.column));
-            Err(Error::new(
-                "E0303",
-                "reference outlives the value it points to",
-                path.to_string(),
-                line,
-                col,
-            ))
-        }
-        Origin::Param(_) => {
-            if ref_params.len() != 1 {
-                Err(err(
-                    "E0303",
-                    "returned reference does not follow M4",
-                    path,
-                    inst,
-                ))
-            } else {
-                Ok(())
+        if let Some(d) = i.kind.dst() {
+            if d.proj.is_empty() {
+                st.moved.remove(&d.slot);
+                if new.is_empty() {
+                    st.holds.remove(&d.slot);
+                    st.stored.remove(&d.slot);
+                } else {
+                    st.holds.insert(d.slot, new);
+                    st.stored.insert(d.slot, BTreeSet::from([pos]));
+                }
+            } else if !new.is_empty() {
+                st.holds.entry(d.slot).or_default().extend(new);
+                st.stored.insert(d.slot, BTreeSet::from([pos]));
             }
         }
     }
-}
-
-impl State {
-    fn borrow_src_of_temp(&self, t: u32) -> Option<(u32, u32)> {
-        let hs = self.temp_holds.get(&t)?;
-        let id = hs.iter().next()?;
-        self.borrow_src.get(id).copied()
-    }
-
-    fn borrow_src_of_slot(&self, s: u32) -> Option<(u32, u32)> {
-        let hs = self.slot_holds.get(s as usize)?;
-        let id = hs.iter().next()?;
-        self.borrow_src.get(id).copied()
-    }
-}
-
-fn check_read(
-    f: &Function,
-    st: &State,
-    place: &Place,
-    path: &str,
-    inst: &crate::sir::Inst,
-) -> Result<(), Error> {
-    let canon = canon_place(f, st, place)?;
-    check_not_moved(st, &canon, path, inst)?;
-    if through_own_borrow(st, place) {
-        return Ok(());
-    }
-    for b in st.borrows.values() {
-        if overlap(&b.place, &canon) && b.mutable {
-            return Err(err(
-                "E0302",
-                "value is borrowed as mutable",
-                path,
-                inst,
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn check_write(
-    f: &Function,
-    st: &State,
-    place: &Place,
-    path: &str,
-    inst: &crate::sir::Inst,
-) -> Result<(), Error> {
-    let canon = canon_place(f, st, place)?;
-    check_not_moved(st, &canon, path, inst)?;
-    if through_own_borrow(st, place) {
-        return Ok(());
-    }
-    for b in st.borrows.values() {
-        if overlap(&b.place, &canon) {
-            return Err(err("E0302", "value is borrowed", path, inst));
-        }
-    }
-    Ok(())
-}
-
-fn check_move(
-    f: &Function,
-    types: &Types,
-    st: &mut State,
-    place: &Place,
-    path: &str,
-    inst: &crate::sir::Inst,
-) -> Result<(), Error> {
-    match place {
-        Place::Field { .. } => {
-            let ty = place_ty(f, types, st, place);
-            if !is_copy(&ty, types) {
-                return Err(err(
-                    "E0301",
-                    "moving a field out of a record is not allowed",
-                    path,
-                    inst,
-                ));
-            }
-        }
-        Place::Index { .. } => {
-            let ty = place_ty(f, types, st, place);
-            if !is_copy(&ty, types) {
-                return Err(err(
-                    "E0301",
-                    "moving an element out of a collection is not allowed",
-                    path,
-                    inst,
-                ));
-            }
-        }
-        Place::Deref { .. } => {
-            let ty = place_ty(f, types, st, place);
-            if !is_copy(&ty, types) {
-                return Err(err(
-                    "E0302",
-                    "cannot move a value through a reference",
-                    path,
-                    inst,
-                ));
-            }
-        }
-        Place::Slot(_) => {}
-    }
-    let ty = place_ty(f, types, st, place);
-    if is_copy(&ty, types) {
-        return check_read(f, st, place, path, inst);
-    }
-    check_write(f, st, place, path, inst)?;
-    if let Place::Slot(s) = place {
-        let i = *s as usize;
-        if i < st.slots.len() {
-            st.slots[i] = SlotOwn::Moved;
-            st.slot_holds[i].clear();
-        }
-    }
-    Ok(())
-}
-
-fn check_borrow_conflict(
-    st: &State,
-    canon: &Canon,
-    mutable: bool,
-    path: &str,
-    inst: &crate::sir::Inst,
-) -> Result<(), Error> {
-    for b in st.borrows.values() {
-        if overlap(&b.place, canon) && (mutable || b.mutable) {
-            return Err(err("E0302", "conflicting borrows", path, inst));
-        }
-    }
-    Ok(())
-}
-
-fn check_not_moved(
-    st: &State,
-    canon: &Canon,
-    path: &str,
-    inst: &crate::sir::Inst,
-) -> Result<(), Error> {
-    match slot_own(st, canon.slot) {
-        SlotOwn::Moved => Err(err("E0301", "use of a moved value", path, inst)),
-        SlotOwn::Uninit => Err(err("E0301", "use of an uninitialised value", path, inst)),
-        SlotOwn::Live => Ok(()),
-    }
-}
-
-fn through_own_borrow(st: &State, place: &Place) -> bool {
-    match place {
-        Place::Deref { ptr } => {
-            let hs = holds_of(st, ptr);
-            hs.iter().any(|id| st.borrows.contains_key(id))
-        }
-        Place::Field { base, .. } | Place::Index { base, .. } => through_own_borrow(st, base),
-        Place::Slot(_) => false,
-    }
-}
-
-fn overlap(a: &Canon, b: &Canon) -> bool {
-    if a.slot != b.slot {
-        return false;
-    }
-    let n = a.path.len().min(b.path.len());
-    for i in 0..n {
-        match (&a.path[i], &b.path[i]) {
-            (PathBit::Field(x), PathBit::Field(y)) if x != y => return false,
-            (PathBit::Index, _) | (_, PathBit::Index) => return true,
-            _ => {}
-        }
-    }
-    true
-}
-
-fn canon_place(f: &Function, st: &State, place: &Place) -> Result<Canon, Error> {
-    match place {
-        Place::Slot(s) => Ok(Canon {
-            slot: *s,
-            path: Vec::new(),
-        }),
-        Place::Field { base, index } => {
-            let mut c = canon_place(f, st, base)?;
-            c.path.push(PathBit::Field(*index));
-            Ok(c)
-        }
-        Place::Index { base, .. } => {
-            let mut c = canon_place(f, st, base)?;
-            c.path.push(PathBit::Index);
-            Ok(c)
-        }
-        Place::Deref { ptr } => {
-            if let Some(c) = place_of_ref(st, ptr) {
-                Ok(c)
-            } else if let Value::Slot(s) = ptr {
-                Ok(Canon {
-                    slot: *s,
-                    path: Vec::new(),
-                })
-            } else {
-                Ok(Canon {
-                    slot: 0,
-                    path: Vec::new(),
-                })
-            }
-        }
-    }
-}
-
-fn place_of_ref(st: &State, ptr: &Value) -> Option<Canon> {
-    let hs = holds_of(st, ptr);
-    let id = *hs.iter().next()?;
-    st.borrows.get(&id).map(|b| b.place.clone())
-}
-
-fn holds_of(st: &State, v: &Value) -> BTreeSet<u32> {
-    match v {
-        Value::Temp(t) => st.temp_holds.get(t).cloned().unwrap_or_default(),
-        Value::Slot(s) => st
-            .slot_holds
-            .get(*s as usize)
-            .cloned()
-            .unwrap_or_default(),
-        _ => BTreeSet::new(),
-    }
-}
-
-fn origin_of_val(st: &State, v: &Value) -> Origin {
-    match v {
-        Value::Temp(t) => st.temp_origin.get(t).cloned().unwrap_or(Origin::Unknown),
-        Value::Slot(s) => st
-            .slot_origin
-            .get(*s as usize)
-            .cloned()
-            .unwrap_or(Origin::Unknown),
-        _ => Origin::Unknown,
-    }
-}
-
-fn origin_of_place(f: &Function, st: &State, canon: &Canon) -> Origin {
-    if (canon.slot as usize) < f.params.len() {
-        Origin::Param(canon.slot)
-    } else if let Some(o) = st.slot_origin.get(canon.slot as usize) {
-        if matches!(o, Origin::Param(_)) {
-            o.clone()
-        } else {
-            Origin::Local
-        }
-    } else {
-        Origin::Local
-    }
-}
-
-fn origin_of_value_place(f: &Function, st: &State, place: &Place) -> Origin {
-    match place {
-        Place::Slot(s) => st
-            .slot_origin
-            .get(*s as usize)
-            .cloned()
-            .unwrap_or(Origin::Unknown),
-        Place::Deref { ptr } => origin_of_val(st, ptr),
-        _ => {
-            let _ = f;
-            Origin::Unknown
-        }
-    }
-}
-
-fn copy_holds_from_place(st: &mut State, place: &Place, dest: u32) {
-    match place {
-        Place::Slot(s) => {
-            let h = st
-                .slot_holds
-                .get(*s as usize)
-                .cloned()
-                .unwrap_or_default();
-            st.temp_holds.insert(dest, h);
-        }
-        Place::Deref { ptr } => {
-            st.temp_holds.insert(dest, holds_of(st, ptr));
-        }
-        _ => {
-            st.temp_holds.insert(dest, BTreeSet::new());
-        }
-    }
-}
-
-fn slot_own(st: &State, s: u32) -> SlotOwn {
-    st.slots
-        .get(s as usize)
-        .copied()
-        .unwrap_or(SlotOwn::Uninit)
-}
-
-fn place_ty(f: &Function, types: &Types, st: &State, place: &Place) -> Ty {
-    match place {
-        Place::Slot(s) => f
-            .slots
-            .get(*s as usize)
-            .map(|(_, t)| t.clone())
-            .unwrap_or(Ty::Unit),
-        Place::Field { base, index } => {
-            let bt = place_ty(f, types, st, base);
-            let core = deref_all(&bt);
-            if let Ty::Record { name } = core {
-                types
-                    .records
-                    .get(name)
-                    .and_then(|r| r.fields.get(*index as usize).cloned())
-                    .unwrap_or(Ty::Unit)
-            } else if let Ty::Enum { name } = core {
-                let _ = name;
-                Ty::Unit
-            } else {
-                Ty::Unit
-            }
-        }
-        Place::Index { base, .. } => {
-            let bt = place_ty(f, types, st, base);
-            match deref_all(&bt) {
-                Ty::Array(i, _) | Ty::Slice(i) | Ty::Vec(i) => *i.clone(),
-                _ => Ty::Unit,
-            }
-        }
-        Place::Deref { ptr } => match ptr {
-            Value::Slot(s) => match f.slots.get(*s as usize).map(|(_, t)| t) {
-                Some(Ty::Ref { inner, .. }) => *inner.clone(),
-                _ => Ty::Unit,
-            },
-            Value::Temp(t) => match st.temp_ty.get(t) {
-                Some(Ty::Ref { inner, .. }) => *inner.clone(),
-                _ => Ty::Unit,
-            },
-            _ => Ty::Unit,
-        },
-    }
-}
-
-fn deref_all(t: &Ty) -> &Ty {
-    match t {
-        Ty::Ref { inner, .. } => deref_all(inner),
-        other => other,
-    }
-}
-
-fn err(code: &'static str, msg: &str, path: &str, inst: &crate::sir::Inst) -> Error {
-    Error::new(
-        code,
-        msg,
-        path.to_string(),
-        inst.pos.line,
-        inst.pos.column,
-    )
 }

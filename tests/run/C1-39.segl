@@ -1,0 +1,15 @@
+-- test: C1-39
+-- expect: fault
+-- fault: F-PRE
+container body Test
+
+   fn g(x: i32)
+      pre x > 0
+      pre x < 10
+   is
+   end
+
+   test "t" is
+      g(10)
+   end
+end

@@ -1,0 +1,25 @@
+-- test: M3-17
+-- expect: compile-fail
+-- error: E0303 at 21:33
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn opt(r: &Rec) -> Option<&Rec> is
+      return Some(r)
+   end
+
+   fn g(r: &Rec) -> &Rec is
+      let a := mk()
+      match opt(&a) is
+         when Some(s) => return s
+         when None => return r
+      end
+   end
+end

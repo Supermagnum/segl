@@ -1,0 +1,12 @@
+-- test: W7-10
+-- expect: run-pass
+-- main: 0
+container body Test
+
+   fn main() is
+   end
+
+   test "t" is
+      assert(true)
+   end
+end

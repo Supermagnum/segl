@@ -1,0 +1,16 @@
+-- test: M25-29
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn f(r: &mut Rec, c: bool) is
+      if c then
+         let s := &mut *r
+         s.n := 2
+      end
+      r.n := 3
+   end
+end

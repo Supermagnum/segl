@@ -1,0 +1,10 @@
+-- test: T4-36
+-- expect: fault
+-- fault: F-DIVZERO
+container body Test
+
+   test "t" is
+      let a := 1
+      let c := checked_div(a, 0)
+   end
+end

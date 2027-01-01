@@ -1,0 +1,19 @@
+-- test: T16-27
+-- expect: compile-fail
+-- error: E0402 at 15:7
+container body Test
+
+   trait Q
+      fn g(&self)
+   end
+
+   type A is record
+      n: i32
+   end
+
+   impl Q for A
+      fn g(&self) -> i32 is
+         return 1
+      end
+   end
+end

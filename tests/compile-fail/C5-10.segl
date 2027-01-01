@@ -1,0 +1,8 @@
+-- test: C5-10
+-- expect: compile-fail
+-- error: E0402 at 6:4
+container body Test
+
+   fn g(x: i32) is
+   end
+end

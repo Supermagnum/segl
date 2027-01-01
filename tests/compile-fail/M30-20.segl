@@ -1,0 +1,11 @@
+-- test: M30-20
+-- expect: compile-fail
+-- error: E0201 at 9:7
+container body Test
+
+   fn f() is
+      let x := 1
+      let mut v := Vec.new()
+      v.push(&x)
+   end
+end

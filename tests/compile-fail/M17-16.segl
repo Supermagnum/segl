@@ -1,0 +1,10 @@
+-- test: M17-16
+-- expect: compile-fail
+-- error: E0303 at 6:4
+container body Test
+
+   fn g() -> (i32, &i32) is
+      loop
+      end
+   end
+end

@@ -1,0 +1,16 @@
+-- test: G15-11
+-- expect: run-pass
+container body Test
+
+   type P is range 0 .. 100
+
+   test "t" is
+      let a: P := 98
+      let mut c := 0
+      for i in a .. 100 loop
+         let q: P := i
+         c += 1
+      end
+      assert(c == 3)
+   end
+end

@@ -1,0 +1,11 @@
+-- test: M1-21
+-- expect: compile-fail
+-- error: E0301 at 9:16
+container body Test
+
+   fn f() is
+      let a := [1, 2]
+      let b := a
+      let c := a
+   end
+end

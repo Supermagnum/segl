@@ -1,0 +1,12 @@
+-- test: T13-11
+-- expect: compile-pass
+container body Test
+
+   fn g() -> Result<i32, i32> is
+      return Ok(1)
+   end
+
+   fn f() is
+      let _ := g()
+   end
+end

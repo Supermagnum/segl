@@ -1,0 +1,37 @@
+-- test: T15-10
+-- expect: run-pass
+container body Test
+
+   const N: usize := 3
+
+   const K: i32 := 2 * 4 + 1
+
+   const S: str := "hi"
+
+   type R is record
+      a: [i32; N]
+      b: (bool, i32)
+   end
+
+   impl R
+      fn make() -> R is
+         return R { b: (true, K), a: [1, 2, 3] }
+      end
+      fn total(&self) -> i32 is
+         return self.a[0] + self.a[1] + self.a[2] + self.b.1
+      end
+      fn bump(&mut self) is
+         self.b.1 += 1
+      end
+   end
+
+   test "t" is
+      let mut r := R.make()
+      r.bump()
+      assert(r.total() == 16)
+      assert(S == "hi")
+      let u := ()
+      let (x, (y, z)) := (1, (2, 3))
+      assert(x + y + z == 6)
+   end
+end

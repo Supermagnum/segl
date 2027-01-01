@@ -1,0 +1,18 @@
+-- test: C1-28
+-- expect: fault
+-- fault: F-INVARIANT
+container body Test
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   fn g() -> C is
+      return C { n: -1 }
+   end
+
+   test "t" is
+      let x := g()
+   end
+end

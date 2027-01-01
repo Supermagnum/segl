@@ -1,6 +1,6 @@
 # Porting Objective-C++ to Segl
 
-This guide uses the example in `examples/porting/objective-cpp/`. No Segl compiler exists. The Segl files were checked only by reading.
+This guide uses the example in `examples/porting/objective-cpp/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
 
 Objective-C++ mixes C++ and Objective-C in one file. Port the parts in this order:
 
@@ -105,4 +105,4 @@ The C++ add, the C bridge and the Objective-C wrapper became one function. Overf
 - Cocoa and UIKit.
 - A mixed C++, Objective-C and Segl build.
 - C++ or Objective-C exceptions as a control path.
-- Any claim that this port compiles. No compiler exists.
+- Any claim that this port compiles. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.

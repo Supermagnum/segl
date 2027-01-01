@@ -63,7 +63,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | ID | Decision | Sections | Status |
 |---|---|---|---|
 | A1 | `segl verify-source` checks the container, then compares an unpacked source tree with `source_hash`. A difference is `L-SOURCE`. | 8, 9 `N14`, 10.4 `L24`, 14.5, 16.4 | Used in the draft. Tested with test keys. |
-| A2 | `segl build` compiles library source from the verified container, never from an unpacked copy. | 8.2 `D9` | Specified. No compiler exists. |
+| A2 | `segl build` compiles library source from the verified container, never from an unpacked copy. | 8.2 `D9` | Specified. `seglc` does not support dependencies. |
 | C1 | `for` bounds and the loop variable share one type. | 4.4 `G15` | Used in the draft |
 | C2 | `for x in v` over an array, slice or `Vec` gives a shared reference. | 4.4 `G16` | Used in the draft |
 | C3 | A `&self` method may be called through `&mut`. | 6.1 `M22` | Used in the draft |
@@ -81,8 +81,10 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B11 | Packing programs and services waits until the compiler can build them. | 8, tool | Waiting |
 | B12 | Segl has its own compiler. It checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust and does not need `rustc` to build a Segl program. The first compiler is written in Rust. Cranelift is the first machine-code generator, behind a small interface. The first target is `linux-x86_64`. | 1, 6.1 `M6`, 9 `N15`, 13, 14, 17 | Used in the draft. The old design is replaced. |
 | B13 | `toolchain.rustc` is replaced by `toolchain.backend`, which holds the name and version of the machine-code generator. A library pack writes `none`. | 9.3 `N15` | Used in the draft. Sections 9 to 12 stay drafts (`Z3`). |
-| B14 | Ownership is checked on SIR along every path. The new rules `M23` to `M32` do not conflict with `M1` to `M22` or with the current examples. `M28` uses `E0301`. `M30` uses `E0201`. | 6.1 | Used in the draft |
+| B14 | Ownership is checked on SIR along every path. The new rules `M23` to `M32` do not conflict with `M1` to `M22` or with the current examples. `M30` and `Vec.get` need a reading, see `Q37`. `M28` uses `E0301`. `M30` uses `E0201`. | 6.1 | Used in the draft |
 | B15 | The compiler program is `seglc` in `tools/segl-compiler`. Section 14.5 still names `segl` for check and build. | 14.5 | Used. The owner asked for `seglc`. |
+| B16 | Section 14.2 said that a check follows the operation it guards. A check now comes before the operation. `T2` forbids storing a value outside its range, and an access outside an array or a division by zero cannot be undone afterwards. | 14.2 | Smallest correction |
+| B17 | `tools/segl-compiler` uses Cranelift 0.134.4, because newer versions need a newer `rustc` than 1.94.0. | 14.1 | Approved by the owner |
 
 ## Open questions
 
@@ -105,6 +107,11 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
 | Q34 | Own linker or included linker | Use a linker already on the computer, or ship a linker with the compiler | Record the linker that is used. Leave the choice open | 14.1 | Waiting for the owner |
+| Q35 | Where `C6` gets the previous version of a contract, and how "stricter" and "weaker" are decided | A new option, a stored copy, or a registry lookup | Define the input and the comparison. Until then `seglc` does not check `C6`, and `C6-1` is not stored | 6.2 `C6`, 14.5, 16.3 | Waiting for the owner |
+| Q36 | `Y1-1` expects `let r := Ok(1)` to run, but section 5.5 says `Ok` without context is `E0201` | Give `Y1-1` a written type, or define a default error type | Write `let r: Result<i32, i32> := Ok(1)` in `Y1-1`. Until then `seglc` follows section 5.5 and `Y1-1` is not stored. `Y1-10` holds the typed form | 5.5, 16.3 | Waiting for the owner |
+| Q37 | `M30` and section 14.2 forbid references in enums, while `Vec.get` returns `Option<&T>` | Read `M30` as covering only declared enums, or change `get` | Say that `M30` covers declared records and enums. `seglc` uses that reading (`V44`) | 5.5, 6.1 `M30`, 14.2 | Waiting for the owner |
+| Q38 | `STR-1` calls `len()` after `as_str()`, but section 5.5 defines `len` only for arrays, slices, `Vec` and `String` | Define `len` on `str`, or change `STR-1` | Define `len` on `str` as a byte count. Until then `STR-1` is not stored | 5.5, 16.3 | Waiting for the owner |
+| Q39 | Whether `str`, `[T]` and `()` are `Copy`, and whether a returned `str` follows `M4` | Add them to `M12`, or keep them moved | Decide together with a rule for `str` lifetimes. See `V46` and `V47` | 5.5, 6.1 `M4`, `M12` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -127,6 +134,8 @@ Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13,
 - Packing programs and services waits until the compiler can build them (`B11`).
 - Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8` and `N15` are in section 9.
 - The old design, which translated Segl to Rust and used `rustc` to produce native code, is replaced. The owner decided that Segl must have its own compiler. Rules `V1` to `V3` are withdrawn and must not be reused.
+- `T26-2` was stored with a `new i64` type, which `T5` refuses anyway. It now uses a range type whose base is `i64`. The expected result is unchanged.
+- `C6`, `Y1-1`, `M30` and `STR-1` are gaps or conflicts in the specification. See `Q35` to `Q38`.
 
 ## Owner's answers on test signing
 
@@ -146,7 +155,7 @@ These answers close every open point in `docs/proposals/test-signing.md`. The pr
 
 ## Provisional choices
 
-These choices were easy to change later and did not weaken a security rule. Each one is the strictest simple option used in this draft.
+These choices were easy to change later and did not weaken a security rule. Each one is the strictest simple option used in this draft. `V33` onward come from the compiler. Where one of them is not the strictest, the row says why.
 
 | ID | Choice | Status |
 |---|---|---|
@@ -177,6 +186,51 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V25 | `segl pack` refuses an extra top-level `.segl` file with a usage error. | Provisional |
 | V26 | A library pack writes `toolchain.backend` as `none`, because this draft packs no machine code. | Provisional |
 | V29 | If the compiler cannot prove a use is safe, it refuses with the code of the rule that would be broken: `E0301`, `E0302` or `E0303`. `M32` itself names no new code. | Provisional |
-| V30 | A source file may be at most 1 MiB. Nesting of `(`, `[`, `{` and `<` may be at most 256. A larger file or deeper nesting is refused. The specification names no error code for these limits. | Provisional |
-| V31 | After `.`, a keyword such as `new` is accepted as a name, because section 5.5 uses `String.new` and `Vec.new` while `new` is a keyword. | Provisional |
+| V30 | A source file may be at most 1 MiB. Nesting may be at most 256. Blocks, brackets, patterns, types, unary operators, each operator in a chain and each postfix step count. A larger file or deeper nesting is refused. The specification names no error code for these limits. | Provisional |
+| V31 | After `.`, the keyword `new` is accepted as a name, because section 5.5 uses `String.new` and `Vec.new`. Other keywords after `.` are `E0001`. | Provisional |
 | V32 | A column counts Unicode scalar values, starting from 1. | Provisional |
+| V33 | `T25-1` and `T27-1` put the unknown type in a function parameter. `T25-1` writes `Map<str, i32>`. | Provisional |
+| V34 | A file given to `seglc` that sits beside `segl.toml` loads the whole folder. Without `segl.toml`, `x.segl` and `x.spec.segl` are paired and `W1` to `W3` do not apply (`W8`). | Provisional |
+| V35 | A missing path is exit code 2. Errors with no code in section 14.3, such as a bad `segl.toml`, `break` outside a loop and compiler limits, have a position and exit code 1. Faulty SIR is exit code 5. | Provisional |
+| V36 | `segl.toml` is read in a small subset: one key per line, double-quoted text, and `targets` on one line. A missing specification or body file in a folder is `E0405`. | Provisional |
+| V37 | Built-in type names and the names of section 5.5 that stand alone cannot be declared. Methods cannot be named `from` or `try_from`. A second `profile`, a repeated test name, and the same local name twice in one block are `E0102`. An inner block may reuse an outer name. | Provisional |
+| V38 | A fully defined type or a trait in the specification needs no copy in the body. A copy must be identical. Constants and `impl` blocks must be repeated in the body. Signatures must match exactly, parameter names included. | Provisional |
+| V39 | `C5` compares syntax trees and ignores positions, comments and spacing. | Provisional |
+| V40 | A range whose low bound is above its high bound, an empty enum, a negative array length, and a type that contains itself are `E0201`. | Provisional |
+| V41 | A `record layout` uses `u8`, `u16`, `u32` or `u64`. Each field is an unsigned integer at least as wide as its bits. Bit positions include both ends. A bit position outside a layout is `E0205`. A valid layout and a valid delta are not supported yet. | Provisional |
+| V42 | Constants may be integers, `bool` or `str`, built from literals, other constants and `+ - * / %`. Overflow in a constant is `E0202` and division by zero is `E0201`. | Provisional |
+| V43 | A value may be at most 1 MiB, counting 8 bytes per scalar, and a type may nest at most 64 levels. | Provisional |
+| V44 | `Option`, `Result`, tuples and arrays may hold references. This is not the strictest reading of `M30`, but `Vec.get` returns `Option<&T>` (`Q37`). | Provisional |
+| V45 | References in a `Vec`, slices of references, and references to a value that holds references are `E0201`. | Provisional |
+| V46 | Only the types in `M12` to `M14` are `Copy`. `()`, `str`, `[T]`, tuples, arrays, `Option`, `Result` and `Range_Error` are moved. | Provisional |
+| V47 | A `str` is followed like a shared reference. A returned `str` that borrows must come from `self`, the only reference parameter, or, with no reference parameter, the only `str` parameter. A returned literal is allowed. Storing `str` in records, enums, `Vec` or slices, and references to it, are not supported yet. | Provisional |
+| V48 | A named reference that is never used stays in use until the end of its block. The stored test `M2-1` needs this. | Provisional |
+| V49 | A reference that outlives its value is `E0303`, also when the value is dropped at the end of a block. | Provisional |
+| V50 | Changing a value that is not `mut`, or using `&` as `&mut`, is `E0302`. Parameters and loop variables cannot be reassigned. | Provisional |
+| V51 | A `&mut` value used where a reference type is expected is reborrowed, and may become `&`. Elsewhere it is moved. This lets one `&mut` be passed to several calls in turn. | Provisional |
+| V52 | `let r := &f()` keeps the temporary value until the end of the block. Other temporaries end with their statement. | Provisional |
+| V53 | Assigning to a moved variable makes it usable again. Moving a part out of a tuple, an element or a reference is `E0301`, as `M28` says for fields. A pattern may take the parts of a whole owned value. | Provisional |
+| V54 | The checker reports the first ownership error in each function, preferring one that needs no second turn of a loop. After 1000 rounds it refuses with `E0302`. | Provisional |
+| V55 | A reborrow may be used beside its ancestors only when they are its ancestors on every path. When a loop puts two reborrows both above and below each other, using one while the other is in use is `E0302`. | Provisional |
+| V56 | A `for` loop borrows its collection for the whole loop. A `match` guard borrows the matched value. In a comparison, a left operand that is not `Copy` is borrowed while the right one runs (`G4`). | Provisional |
+| V57 | `match` on a reference matches the referenced value and can bind only `Copy` parts. Arms with guards do not count for coverage. Integers and `str` need a catch-all arm. A `let` pattern that can fail is `E0203`. | Provisional |
+| V58 | A function that can reach its end without a value is `E0201`. An `if` with `else` or a `match` that returns everywhere, and a `loop` without `break`, count as returning. | Provisional |
+| V59 | `for i in a .. b` with `a > b` runs zero times. | Provisional |
+| V60 | Integer division truncates toward zero and `%` has the sign of the left side. `%` on a range type has the base type, like `T14`. The smallest signed value divided or taken modulo `-1` is `F-OVERFLOW`. Negating an unsigned value is `E0201`. | Provisional |
+| V61 | A shift by a negative count or by the width or more is `F-OVERFLOW`. So is a left shift that loses bits. A right shift keeps the sign. Bit operators take only plain integers. | Provisional |
+| V62 | Arithmetic on a `new` type gives the same `new` type, and a result outside its range is `F-RANGE` at once. `T14` would give the base type, which could not be stored back under `T5`. | Provisional |
+| V63 | A value of the base type may be stored in a range type with a check. A comparison needs the same type on both sides. | Provisional |
+| V64 | `T.from` exists when every value of the source type fits `T`. `from` and `try_from` work between all integer, range and `new` types. A literal argument is `i32`. | Provisional |
+| V65 | A literal or literal-only operand takes its type from the other operand. `None` and `[]` need an expected type. `?` passes the function return type on as context, which `G12-2` needs. | Provisional |
+| V66 | `Vec.new()` without an expected type takes its element type from a later `push` or use. Otherwise it is `E0201`. `VEC-1` needs this. | Provisional |
+| V67 | `[T]` and `&[T]` are shared slices and `&mut [T]` is a mutable one. `&array` is accepted as `[T]` and `&mut array` as `&mut [T]`. `a[i .. j]` is a shared slice. Indexes start at 0. | Provisional |
+| V68 | `impl` is allowed only for types declared in the container. A missing, extra or different trait method is `E0402`. `self` must come first. | Provisional |
+| V69 | In a file without a specification, every function counts as public for `C1`. Methods of a public trait are public. | Provisional |
+| V70 | For `C1`, a function can change a record when it returns one or reaches one through `&mut`, directly or nested. Invariants are checked before `post`, inner records first. An invariant names fields directly. | Provisional |
+| V71 | `&mut`, a call of a `&mut` method, and `?` in a contract are `E0401`. Moving a value in a contract is `E0301`. `old` inside `old` is `E0201`. | Provisional |
+| V72 | A fault report is one line: `code container version file:line:column`. A file without a specification reports version `0.0.0`. | Provisional |
+| V73 | More than 10000 nested calls is `F-POOL`. | Provisional |
+| V74 | `fn main() -> ()` is `E0903`, because `W1` says `main` returns nothing. | Provisional |
+| V75 | Tests that need `segl.toml` or two files live in `tests/projects/<ID>/`. The line `-- main: 0`, `1` or a fault code gives the result of `main`. | Provisional |
+| V76 | `seglc test` starts one child process per test and selects it with the variable `SEGLC_TEST`. A file without tests is exit code 1. | Provisional |
+| V77 | SIR adds `make`, `slice`, `len`, `is_variant`, `convert`, `end` and the bit operations. `and` and `or` become branches (`G3`). | Provisional |

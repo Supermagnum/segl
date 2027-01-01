@@ -1,0 +1,9 @@
+-- test: G6-12
+-- expect: compile-fail
+-- error: E0102 at 7:21
+container body Test
+
+   fn f() is
+      let result := 1
+   end
+end

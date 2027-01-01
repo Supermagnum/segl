@@ -1,80 +1,70 @@
 #![forbid(unsafe_code)]
 
 use std::env;
-use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
-use segl_compiler::{check_own, check_path, check_sir, lower_path, parse_bytes, run_one};
+use segl_compiler::sir::FnKind;
+use segl_compiler::{lower_path, run_one, runnable, Error, Program, INTERNAL};
+
+fn usage(m: &str) -> ExitCode {
+    eprintln!("{m}");
+    eprintln!("usage: seglc check|emit-sir|test|build <folder or file>");
+    ExitCode::from(2)
+}
 
 fn main() -> ExitCode {
-    let mut args = env::args().skip(1);
-    let Some(cmd) = args.next() else {
-        eprintln!("usage: seglc check|emit-sir|test|build <file.segl>");
-        return ExitCode::from(2);
+    let args: Vec<String> = match env::args_os().skip(1).map(|a| a.into_string()).collect() {
+        Ok(a) => a,
+        Err(_) => return usage("argument is not UTF-8"),
+    };
+    let [cmd, path] = args.as_slice() else {
+        return usage("expected a command and a path");
     };
     if !matches!(cmd.as_str(), "check" | "emit-sir" | "test" | "build") {
-        eprintln!("unknown command");
+        return usage("unknown command");
+    }
+    if !Path::new(path).exists() {
+        eprintln!("{path}: no such file or folder");
         return ExitCode::from(2);
     }
-    let Some(path) = args.next() else {
-        eprintln!("missing source file");
-        return ExitCode::from(2);
-    };
-    if args.next().is_some() {
-        eprintln!("unexpected argument");
-        return ExitCode::from(2);
-    }
-    match cmd.as_str() {
-        "check" => cmd_check(&path),
-        "emit-sir" => cmd_emit_sir(&path),
-        "test" => cmd_test(&path),
-        "build" => cmd_later(&path, "build"),
-        _ => ExitCode::from(2),
-    }
-}
-
-fn cmd_check(path: &str) -> ExitCode {
-    match check_path(Path::new(path)) {
-        Ok(checked) => match lower_path(Path::new(path)) {
-            Ok(prog) => {
-                if let Err(errs) = check_sir(&prog) {
-                    return print_errs(&errs);
-                }
-                if let Err(errs) = check_own(&checked.spec, &checked.body, &prog) {
-                    return print_errs(&errs);
-                }
-                ExitCode::from(0)
-            }
-            Err(errs) => print_errs(&errs),
-        },
-        Err(errs) => print_errs(&errs),
-    }
-}
-
-fn cmd_emit_sir(path: &str) -> ExitCode {
-    match checked_sir(path) {
-        Ok(prog) => {
-            print!("{}", prog.display());
-            ExitCode::from(0)
-        }
-        Err(code) => code,
-    }
-}
-
-fn cmd_test(path: &str) -> ExitCode {
-    if let Ok(name) = env::var("SEGLC_TEST") {
-        return run_named_test(path, &name);
-    }
-    let prog = match checked_sir(path) {
+    let prog = match lower_path(Path::new(path)) {
         Ok(p) => p,
-        Err(code) => return code,
+        Err(e) => return print_errs(&e),
     };
-    let tests: Vec<String> = prog
+    if cmd == "check" {
+        return ExitCode::SUCCESS;
+    }
+    if cmd == "build" {
+        eprintln!("{path}:1:1: not supported yet: build");
+        return ExitCode::from(1);
+    }
+    if let Err(e) = runnable(&prog) {
+        return print_errs(&e);
+    }
+    if cmd == "emit-sir" {
+        print!("{}", prog.display());
+        return ExitCode::SUCCESS;
+    }
+    cmd_test(path, &prog)
+}
+
+fn cmd_test(path: &str, prog: &Program) -> ExitCode {
+    if let Ok(name) = env::var("SEGLC_TEST") {
+        return match run_one(prog, &name) {
+            Ok(r) if r.ok => ExitCode::SUCCESS,
+            Ok(r) => {
+                eprintln!("{}", r.fault.unwrap_or_default());
+                ExitCode::from(1)
+            }
+            Err(e) => print_errs(&e),
+        };
+    }
+    let tests: Vec<&str> = prog
         .functions
         .iter()
-        .filter(|f| f.is_test)
-        .map(|f| f.name.clone())
+        .filter(|f| f.kind == FnKind::Test)
+        .map(|f| f.name.as_str())
         .collect();
     if tests.is_empty() {
         eprintln!("{path}:1:1: no test blocks");
@@ -84,93 +74,51 @@ fn cmd_test(path: &str) -> ExitCode {
         Ok(p) => p,
         Err(e) => {
             eprintln!("{e}");
-            return ExitCode::from(2);
+            return ExitCode::from(5);
         }
     };
-    let mut failed = false;
+    let mut code = 0;
     for name in tests {
-        let out = Command::new(&exe)
+        match Command::new(&exe)
             .args(["test", path])
-            .env("SEGLC_TEST", &name)
-            .output();
-        match out {
+            .env("SEGLC_TEST", name)
+            .output()
+        {
             Ok(o) => {
-                let err = String::from_utf8_lossy(&o.stderr);
-                if !err.is_empty() {
-                    eprint!("{err}");
-                }
-                if o.status.code() != Some(0) {
-                    failed = true;
+                eprint!("{}", String::from_utf8_lossy(&o.stderr));
+                match o.status.code() {
+                    Some(0) => println!("ok: {name}"),
+                    Some(1) => {
+                        println!("failed: {name}");
+                        code = code.max(1);
+                    }
+                    _ => {
+                        eprintln!("internal error while running test {name}");
+                        code = 5;
+                    }
                 }
             }
             Err(e) => {
                 eprintln!("{e}");
-                return ExitCode::from(2);
+                return ExitCode::from(5);
             }
         }
     }
-    if failed {
-        ExitCode::from(1)
-    } else {
-        ExitCode::from(0)
-    }
+    ExitCode::from(code)
 }
 
-fn run_named_test(path: &str, name: &str) -> ExitCode {
-    let prog = match checked_sir(path) {
-        Ok(p) => p,
-        Err(code) => return code,
-    };
-    match run_one(&prog, name) {
-        Ok(r) if r.ok => ExitCode::from(0),
-        Ok(r) => {
-            if let Some(f) = r.fault {
-                eprintln!("{f}");
-            }
-            ExitCode::from(1)
-        }
-        Err(errs) => print_errs(&errs),
-    }
-}
-
-fn cmd_later(path: &str, cmd: &str) -> ExitCode {
-    let bytes = match fs::read(path) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("{path}: {e}");
-            return ExitCode::from(2);
-        }
-    };
-    match parse_bytes(path, &bytes) {
-        Ok(_) => {
-            eprintln!("{path}:1:1: not supported yet: {cmd}");
-            ExitCode::from(1)
-        }
-        Err(errs) => print_errs(&errs),
-    }
-}
-
-fn checked_sir(path: &str) -> Result<segl_compiler::Program, ExitCode> {
-    let checked = match check_path(Path::new(path)) {
-        Ok(c) => c,
-        Err(errs) => return Err(print_errs(&errs)),
-    };
-    let prog = match lower_path(Path::new(path)) {
-        Ok(p) => p,
-        Err(errs) => return Err(print_errs(&errs)),
-    };
-    if let Err(errs) = check_sir(&prog) {
-        return Err(print_errs(&errs));
-    }
-    if let Err(errs) = check_own(&checked.spec, &checked.body, &prog) {
-        return Err(print_errs(&errs));
-    }
-    Ok(prog)
-}
-
-fn print_errs(errs: &[segl_compiler::Error]) -> ExitCode {
+fn print_errs(errs: &[Error]) -> ExitCode {
+    let mut code = 1;
     for e in errs {
-        eprintln!("{}", e.display_line());
+        if e.code == INTERNAL {
+            code = 5;
+            eprintln!(
+                "{}:{}:{}: internal error: {}",
+                e.path, e.line, e.column, e.message
+            );
+        } else {
+            eprintln!("{}", e.display_line());
+        }
     }
-    ExitCode::from(1)
+    ExitCode::from(code)
 }

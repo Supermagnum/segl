@@ -1,0 +1,12 @@
+-- test: T2-26
+-- expect: compile-fail
+-- error: E0202 at 10:12
+container body Test
+
+   type P is range 0 .. 100
+
+   fn f() is
+      let mut a: P := 1
+      a := 101
+   end
+end

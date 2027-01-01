@@ -1,0 +1,24 @@
+-- test: M2-14
+-- expect: compile-fail
+-- error: E0302 at 20:17
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn look(r: &Rec) is
+   end
+
+   fn f() is
+      let mut a := mk()
+      let r := &mut a
+      let s := (&mut a, 1)
+      look(r)
+      let u := s
+   end
+end

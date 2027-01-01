@@ -1,0 +1,15 @@
+-- test: C1-40
+-- expect: run-pass
+container body Test
+
+   fn g(x: i32)
+      pre x > 0
+      pre x < 10
+   is
+   end
+
+   test "t" is
+      g(1)
+      g(9)
+   end
+end

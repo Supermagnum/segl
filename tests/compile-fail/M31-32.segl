@@ -1,0 +1,42 @@
+-- test: M31-32
+-- expect: compile-fail
+-- error: E0302 at 39:7
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   impl Rec
+      fn get(&self) -> i32 is
+         return self.n
+      end
+
+      fn inc(&mut self) is
+         self.n += 1
+      end
+
+      fn me(&self) -> &Rec is
+         return self
+      end
+
+      fn me_mut(&mut self) -> &mut Rec is
+         return self
+      end
+
+      fn inner(&self) -> &i32 is
+         return &self.n
+      end
+   end
+
+   fn f() is
+      let mut a := mk()
+      let r := a.inner()
+      a.n := 2
+      let z := r
+   end
+end

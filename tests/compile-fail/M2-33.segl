@@ -1,0 +1,14 @@
+-- test: M2-33
+-- expect: compile-fail
+-- error: E0302 at 12:7
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn f(a: &Rec) is
+      let mut r := a
+      r.n := 2
+   end
+end

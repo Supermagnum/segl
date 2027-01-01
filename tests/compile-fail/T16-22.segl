@@ -1,0 +1,10 @@
+-- test: T16-22
+-- expect: compile-fail
+-- error: E0102 at 6:4
+container body Test
+
+   type A is enum
+      B
+      B
+   end
+end

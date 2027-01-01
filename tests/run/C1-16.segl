@@ -1,0 +1,24 @@
+-- test: C1-16
+-- expect: fault
+-- fault: F-INVARIANT
+container body Test
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   type W is record
+      c: C
+   end
+
+   fn g() -> W is
+      let mut c := C { n: 1 }
+      c.n := -1
+      return W { c: c }
+   end
+
+   test "t" is
+      let x := g()
+   end
+end

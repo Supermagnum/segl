@@ -1,0 +1,8 @@
+-- test: W2-12
+-- expect: compile-fail
+-- error: E0901 at 4:1
+container body Test
+
+   fn f() is
+   end
+end

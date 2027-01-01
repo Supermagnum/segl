@@ -1,0 +1,61 @@
+-- test: T4-28
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let a0: i8 := 126
+      assert(a0 + 1 == 127)
+      let b0: i8 := -127
+      assert(b0 - 1 == -128)
+      assert(wrapping_add(a0 + 1, 1) == -128)
+      assert(wrapping_sub(b0 - 1, 1) == 127)
+      let a1: u8 := 254
+      assert(a1 + 1 == 255)
+      let b1: u8 := 1
+      assert(b1 - 1 == 0)
+      assert(wrapping_add(a1 + 1, 1) == 0)
+      assert(wrapping_sub(b1 - 1, 1) == 255)
+      let a2: i16 := 32766
+      assert(a2 + 1 == 32767)
+      let b2: i16 := -32767
+      assert(b2 - 1 == -32768)
+      assert(wrapping_add(a2 + 1, 1) == -32768)
+      assert(wrapping_sub(b2 - 1, 1) == 32767)
+      let a3: u16 := 65534
+      assert(a3 + 1 == 65535)
+      let b3: u16 := 1
+      assert(b3 - 1 == 0)
+      assert(wrapping_add(a3 + 1, 1) == 0)
+      assert(wrapping_sub(b3 - 1, 1) == 65535)
+      let a4: i32 := 2147483646
+      assert(a4 + 1 == 2147483647)
+      let b4: i32 := -2147483647
+      assert(b4 - 1 == -2147483648)
+      assert(wrapping_add(a4 + 1, 1) == -2147483648)
+      assert(wrapping_sub(b4 - 1, 1) == 2147483647)
+      let a5: u32 := 4294967294
+      assert(a5 + 1 == 4294967295)
+      let b5: u32 := 1
+      assert(b5 - 1 == 0)
+      assert(wrapping_add(a5 + 1, 1) == 0)
+      assert(wrapping_sub(b5 - 1, 1) == 4294967295)
+      let a6: i64 := 9223372036854775806
+      assert(a6 + 1 == 9223372036854775807)
+      let b6: i64 := -9223372036854775807
+      assert(b6 - 1 == -9223372036854775808)
+      assert(wrapping_add(a6 + 1, 1) == -9223372036854775808)
+      assert(wrapping_sub(b6 - 1, 1) == 9223372036854775807)
+      let a7: u64 := 18446744073709551614
+      assert(a7 + 1 == 18446744073709551615)
+      let b7: u64 := 1
+      assert(b7 - 1 == 0)
+      assert(wrapping_add(a7 + 1, 1) == 0)
+      assert(wrapping_sub(b7 - 1, 1) == 18446744073709551615)
+      let a8: usize := 18446744073709551614
+      assert(a8 + 1 == 18446744073709551615)
+      let b8: usize := 1
+      assert(b8 - 1 == 0)
+      assert(wrapping_add(a8 + 1, 1) == 0)
+      assert(wrapping_sub(b8 - 1, 1) == 18446744073709551615)
+   end
+end

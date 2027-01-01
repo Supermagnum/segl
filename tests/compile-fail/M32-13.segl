@@ -1,0 +1,12 @@
+-- test: M32-13
+-- expect: compile-fail
+-- error: E0201 at 9:16
+container body Test
+
+   fn f() is
+      let x := 1
+      let xs := [&x]
+      for y in xs loop
+      end
+   end
+end

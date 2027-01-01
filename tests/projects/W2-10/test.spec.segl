@@ -1,0 +1,7 @@
+-- test: W2-10
+-- expect: compile-fail
+-- error: E0903 at 6:4
+container Test version 1.0.0
+   profile server
+
+end

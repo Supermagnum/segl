@@ -1,0 +1,11 @@
+-- test: T5-12
+-- expect: compile-fail
+-- error: E0201 at 9:18
+container body Test
+
+   type M is new u8
+
+   fn f(a: M, b: u8) is
+      let c := a + b
+   end
+end

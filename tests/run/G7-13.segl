@@ -1,0 +1,10 @@
+-- test: G7-13
+-- expect: fault
+-- fault: F-BOUNDS
+container body Test
+
+   test "t" is
+      let a: [i32; 0] := []
+      let b := a[0]
+   end
+end

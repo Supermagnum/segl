@@ -1,0 +1,15 @@
+-- test: M15-11
+-- expect: compile-fail
+-- error: E0201 at 13:18
+container body Test
+
+   type E is enum
+      A
+      B(n: i32)
+      C(x: bool, y: i32)
+   end
+
+   fn f(a: E, b: E) is
+      let c := a < b
+   end
+end

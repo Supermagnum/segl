@@ -1,0 +1,13 @@
+-- test: M3-28
+-- expect: compile-fail
+-- error: E0303 at 11:14
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn g(r: &Rec, a: Rec) -> &Rec is
+      return &a
+   end
+end

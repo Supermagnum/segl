@@ -1,221 +1,448 @@
-use crate::ast::Pos;
-use crate::check::Ty;
+//! SIR, the Segl intermediate representation (section 14.2).
+
+use std::fmt::Write;
+
+pub use crate::ast::Pos;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum IntK {
+    I8,
+    I16,
+    I32,
+    I64,
+    U8,
+    U16,
+    U32,
+    U64,
+    Usize,
+}
+
+impl IntK {
+    pub const ALL: [IntK; 9] = [
+        IntK::I8,
+        IntK::I16,
+        IntK::I32,
+        IntK::I64,
+        IntK::U8,
+        IntK::U16,
+        IntK::U32,
+        IntK::U64,
+        IntK::Usize,
+    ];
+    pub fn name(self) -> &'static str {
+        [
+            "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize",
+        ][self as usize]
+    }
+    pub fn parse(s: &str) -> Option<IntK> {
+        IntK::ALL.into_iter().find(|k| k.name() == s)
+    }
+    pub fn signed(self) -> bool {
+        (self as usize) < 4
+    }
+    pub fn bits(self) -> u32 {
+        [8, 16, 32, 64, 8, 16, 32, 64, 64][self as usize]
+    }
+    pub fn min(self) -> i128 {
+        if self.signed() {
+            -(1i128 << (self.bits() - 1))
+        } else {
+            0
+        }
+    }
+    pub fn max(self) -> i128 {
+        if self.signed() {
+            (1i128 << (self.bits() - 1)) - 1
+        } else {
+            (1i128 << self.bits()) - 1
+        }
+    }
+    pub fn fits(self, v: i128) -> bool {
+        v >= self.min() && v <= self.max()
+    }
+    pub fn wrap(self, v: i128) -> i128 {
+        let m = 1i128 << self.bits();
+        let x = v.rem_euclid(m);
+        if x > self.max() {
+            x - m
+        } else {
+            x
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+pub enum Ty {
+    Unit,
+    Bool,
+    Int(IntK),
+    /// Index into `Program::defs`.
+    Def(usize),
+    Tuple(Vec<Ty>),
+    Array(Box<Ty>, u64),
+    /// Shared slice `[T]`.
+    Slice(Box<Ty>),
+    /// `&mut [T]`.
+    SliceMut(Box<Ty>),
+    Option(Box<Ty>),
+    Result(Box<Ty>, Box<Ty>),
+    Ref(bool, Box<Ty>),
+    Vec(Box<Ty>),
+    Str,
+    String,
+    RangeError,
+    /// Only used while inferring the element type of `Vec.new()`.
+    Unknown,
+}
+
+impl Ty {
+    pub fn has_ref(&self) -> bool {
+        match self {
+            Ty::Ref(..) | Ty::Slice(_) | Ty::SliceMut(_) => true,
+            _ => self.parts().iter().any(|t| t.has_ref()),
+        }
+    }
+    pub fn has_mut_ref(&self) -> bool {
+        match self {
+            Ty::Ref(m, _) => *m,
+            Ty::SliceMut(_) => true,
+            _ => self.parts().iter().any(|t| t.has_mut_ref()),
+        }
+    }
+    /// True when the value may borrow from something, `str` included.
+    pub fn tracks(&self) -> bool {
+        match self {
+            Ty::Ref(..) | Ty::Slice(_) | Ty::SliceMut(_) | Ty::Str => true,
+            _ => self.parts().iter().any(|t| t.tracks()),
+        }
+    }
+    pub fn parts(&self) -> Vec<&Ty> {
+        match self {
+            Ty::Tuple(ts) => ts.iter().collect(),
+            Ty::Array(t, _) | Ty::Option(t) => vec![t],
+            Ty::Result(a, b) => vec![a, b],
+            _ => vec![],
+        }
+    }
+    pub fn has_unknown(&self) -> bool {
+        match self {
+            Ty::Unknown => true,
+            Ty::Vec(t) | Ty::Ref(_, t) | Ty::Slice(t) | Ty::SliceMut(t) => t.has_unknown(),
+            _ => self.parts().iter().any(|t| t.has_unknown()),
+        }
+    }
+    pub fn is_slice(&self) -> bool {
+        matches!(self, Ty::Slice(_) | Ty::SliceMut(_))
+    }
+    pub fn reference(m: bool, t: Ty) -> Ty {
+        match t {
+            Ty::Slice(i) | Ty::SliceMut(i) => {
+                if m {
+                    Ty::SliceMut(i)
+                } else {
+                    Ty::Slice(i)
+                }
+            }
+            t => Ty::Ref(m, Box::new(t)),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DefKind {
+    Range {
+        base: IntK,
+        lo: i128,
+        hi: i128,
+    },
+    New {
+        base: IntK,
+        lo: i128,
+        hi: i128,
+    },
+    Record {
+        fields: Vec<(String, Ty)>,
+        invariant: Option<usize>,
+    },
+    Enum {
+        variants: Vec<(String, Vec<Ty>)>,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Def {
+    pub name: String,
+    pub kind: DefKind,
+    pub copy: bool,
+    pub pos: Pos,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Kind {
+    Program,
+    Service,
+    Library,
+    /// A single test file without `segl.toml` (`W8`).
+    TestFile,
+}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Program {
-    pub path: String,
     pub name: String,
     pub version: String,
+    /// File name used in fault reports.
+    pub file: String,
+    /// Path used in compile errors.
+    pub path: String,
+    pub kind: Kind,
+    pub defs: Vec<Def>,
     pub functions: Vec<Function>,
+    pub main: Option<usize>,
+    /// First use of `Vec` or `String` methods.
+    pub heap_use: Option<Pos>,
+}
+
+impl Program {
+    pub fn int_kind(&self, t: &Ty) -> Option<IntK> {
+        match t {
+            Ty::Int(k) => Some(*k),
+            Ty::Def(d) => match self.defs.get(*d)?.kind {
+                DefKind::Range { base, .. } | DefKind::New { base, .. } => Some(base),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    pub fn bounds(&self, t: &Ty) -> Option<(i128, i128)> {
+        match t {
+            Ty::Int(k) => Some((k.min(), k.max())),
+            Ty::Def(d) => match self.defs.get(*d)?.kind {
+                DefKind::Range { lo, hi, .. } | DefKind::New { lo, hi, .. } => Some((lo, hi)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    pub fn is_copy(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Bool | Ty::Int(_) | Ty::Ref(false, _) => true,
+            Ty::Def(d) => self.defs.get(*d).is_some_and(|d| d.copy),
+            _ => false,
+        }
+    }
+    pub fn needs_drop(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Vec(_) | Ty::String => true,
+            Ty::Def(d) => match self.defs.get(*d).map(|d| &d.kind) {
+                Some(DefKind::Record { fields, .. }) => {
+                    fields.iter().any(|f| self.needs_drop(&f.1))
+                }
+                Some(DefKind::Enum { variants }) => variants
+                    .iter()
+                    .any(|v| v.1.iter().any(|f| self.needs_drop(f))),
+                _ => false,
+            },
+            _ => t.parts().iter().any(|t| self.needs_drop(t)),
+        }
+    }
+    /// Variants of an enum-like type. `Some` and `Ok` are variant 0.
+    pub fn variants(&self, t: &Ty) -> Option<Vec<(String, Vec<Ty>)>> {
+        match t {
+            Ty::Option(i) => Some(vec![
+                ("Some".into(), vec![(**i).clone()]),
+                ("None".into(), vec![]),
+            ]),
+            Ty::Result(a, b) => Some(vec![
+                ("Ok".into(), vec![(**a).clone()]),
+                ("Err".into(), vec![(**b).clone()]),
+            ]),
+            Ty::Def(d) => match &self.defs.get(*d)?.kind {
+                DefKind::Enum { variants } => Some(variants.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    pub fn fields(&self, t: &Ty) -> Option<Vec<Ty>> {
+        match t {
+            Ty::Tuple(ts) => Some(ts.clone()),
+            Ty::Def(d) => match &self.defs.get(*d)?.kind {
+                DefKind::Record { fields, .. } => {
+                    Some(fields.iter().map(|f| f.1.clone()).collect())
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    pub fn elem(&self, t: &Ty) -> Option<Ty> {
+        match t {
+            Ty::Array(e, _) | Ty::Slice(e) | Ty::SliceMut(e) | Ty::Vec(e) => Some((**e).clone()),
+            _ => None,
+        }
+    }
+    pub fn place_ty(&self, f: &Function, p: &Place) -> Option<Ty> {
+        let mut t = f.slots.get(p.slot)?.ty.clone();
+        for pr in &p.proj {
+            t = match pr {
+                Proj::Deref => match t {
+                    Ty::Ref(_, i) => *i,
+                    _ => return None,
+                },
+                Proj::Field(i) => self.fields(&t)?.get(*i)?.clone(),
+                Proj::Variant(v, i) => self.variants(&t)?.get(*v)?.1.get(*i)?.clone(),
+                Proj::Index(s) => {
+                    if !matches!(f.slots.get(*s)?.ty, Ty::Int(_)) {
+                        return None;
+                    }
+                    self.elem(&t)?
+                }
+            };
+        }
+        Some(t)
+    }
+    pub fn fault_text(&self, code: Fault, pos: Pos) -> String {
+        format!(
+            "{} {} {} {}:{}:{}",
+            code.name(),
+            self.name,
+            self.version,
+            self.file,
+            pos.line,
+            pos.column
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FnKind {
+    User,
+    Test,
+    /// Checks the invariants of one type, reached through `&T`.
+    Invariant,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Function {
     pub name: String,
-    pub params: Vec<(String, Ty)>,
+    pub kind: FnKind,
+    pub params: usize,
     pub ret: Ty,
-    pub slots: Vec<(String, Ty)>,
+    /// Parameter that a returned reference comes from (`M4`).
+    pub ret_from: Option<usize>,
+    pub slots: Vec<Slot>,
     pub blocks: Vec<Block>,
-    pub is_test: bool,
+    pub pos: Pos,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Slot {
+    pub name: String,
+    pub ty: Ty,
+    pub mutable: bool,
+    pub temp: bool,
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Block {
-    pub name: String,
     pub insts: Vec<Inst>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Inst {
-    pub pos: Pos,
-    pub dest: Option<u32>,
     pub kind: InstKind,
+    pub pos: Pos,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Hash)]
+pub struct Place {
+    pub slot: usize,
+    pub proj: Vec<Proj>,
+}
+
+impl Place {
+    pub fn new(slot: usize) -> Place {
+        Place { slot, proj: vec![] }
+    }
+    pub fn with(&self, p: Proj) -> Place {
+        let mut q = self.clone();
+        q.proj.push(p);
+        q
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum Proj {
+    Deref,
+    Field(usize),
+    Variant(usize, usize),
+    Index(usize),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Value {
-    Temp(u32),
-    Slot(u32),
-    Int(i128),
-    Bool(bool),
+pub enum Op {
+    Const(Const),
+    Load(Place),
+    Move(Place),
+}
+
+impl Op {
+    pub fn place(&self) -> Option<&Place> {
+        match self {
+            Op::Load(p) | Op::Move(p) => Some(p),
+            Op::Const(_) => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Const {
     Unit,
+    Bool(bool),
+    Int(i128, Ty),
     Str(String),
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Place {
-    Slot(u32),
-    Field { base: Box<Place>, index: u32 },
-    Index { base: Box<Place>, index: Value },
-    Deref { ptr: Value },
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Arith {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Shl,
+    Shr,
+    And,
+    Or,
+    Xor,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum InstKind {
-    Const {
-        ty: Ty,
-        val: Value,
-    },
-    Load {
-        place: Place,
-    },
-    Store {
-        place: Place,
-        val: Value,
-    },
-    Add {
-        ty: Ty,
-        a: Value,
-        b: Value,
-    },
-    Sub {
-        ty: Ty,
-        a: Value,
-        b: Value,
-    },
-    Mul {
-        ty: Ty,
-        a: Value,
-        b: Value,
-    },
-    Div {
-        ty: Ty,
-        a: Value,
-        b: Value,
-    },
-    Rem {
-        ty: Ty,
-        a: Value,
-        b: Value,
-    },
-    Neg {
-        ty: Ty,
-        a: Value,
-    },
-    Not {
-        a: Value,
-    },
-    Cmp {
-        op: CmpOp,
-        a: Value,
-        b: Value,
-    },
-    Field {
-        base: Place,
-        index: u32,
-    },
-    Index {
-        base: Place,
-        index: Value,
-    },
-    Slice {
-        base: Value,
-        start: Value,
-        end: Value,
-    },
-    Len {
-        base: Value,
-    },
-    Call {
-        name: String,
-        args: Vec<Value>,
-    },
-    Move {
-        place: Place,
-    },
-    Borrow {
-        place: Place,
-        mutable: bool,
-    },
-    Drop {
-        place: Place,
-    },
-    Jump {
-        target: String,
-    },
-    Branch {
-        cond: Value,
-        then_b: String,
-        else_b: String,
-    },
-    Return {
-        val: Option<Value>,
-    },
-    CheckRange {
-        ty: Ty,
-        val: Value,
-    },
-    CheckOverflow {
-        ty: Ty,
-        val: Value,
-    },
-    CheckDivzero {
-        val: Value,
-    },
-    CheckBounds {
-        index: Value,
-        len: Value,
-    },
-    CheckPre {
-        val: Value,
-    },
-    CheckPost {
-        val: Value,
-    },
-    CheckInvariant {
-        val: Value,
-    },
-    CheckAssert {
-        val: Value,
-    },
-    Fault {
-        code: &'static str,
-    },
-    MakeRecord {
-        ty: Ty,
-        fields: Vec<Value>,
-    },
-    MakeEnum {
-        ty: Ty,
-        variant: u32,
-        fields: Vec<Value>,
-    },
-    MakeArray {
-        ty: Ty,
-        elems: Vec<Value>,
-    },
-    MakeOption {
-        ty: Ty,
-        some: Option<Value>,
-    },
-    MakeResult {
-        ty: Ty,
-        ok: bool,
-        payload: Value,
-    },
-    Tag {
-        val: Value,
-    },
-    Payload {
-        val: Value,
-        index: u32,
-    },
-    TryFrom {
-        dest: Ty,
-        src: Value,
-        src_ty: Ty,
-    },
-    FromConv {
-        dest: Ty,
-        src: Value,
-    },
-    CopyVal {
-        val: Value,
-    },
+impl Arith {
+    pub fn can_overflow(self) -> bool {
+        !matches!(self, Arith::And | Arith::Or | Arith::Xor)
+    }
+    pub fn divides(self) -> bool {
+        matches!(self, Arith::Div | Arith::Rem)
+    }
+    pub fn name(self) -> &'static str {
+        [
+            "add", "sub", "mul", "div", "rem", "shl", "shr", "and", "or", "xor",
+        ][self as usize]
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CmpOp {
+pub enum Mode {
+    /// The result wraps. A `check_overflow` must come before it.
+    Trap,
+    Wrap,
+    /// The result is an `Option`.
+    Checked,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Cmp {
     Eq,
     Ne,
     Lt,
@@ -224,200 +451,517 @@ pub enum CmpOp {
     Ge,
 }
 
-impl Program {
-    pub fn display(&self) -> String {
-        let mut out = String::new();
-        out.push_str(&format!(
-            "program {} version {} file {}\n",
-            self.name, self.version, self.path
-        ));
-        for f in &self.functions {
-            out.push_str(&format!("fn {} -> {}\n", f.name, ty_name(&f.ret)));
-            for (n, t) in &f.params {
-                out.push_str(&format!("  param {n}: {}\n", ty_name(t)));
-            }
-            for (i, (n, t)) in f.slots.iter().enumerate() {
-                out.push_str(&format!("  slot {i} {n}: {}\n", ty_name(t)));
-            }
-            for b in &f.blocks {
-                out.push_str(&format!("  block {}\n", b.name));
-                for inst in &b.insts {
-                    out.push_str(&format!(
-                        "    {}:{} {}\n",
-                        inst.pos.line,
-                        inst.pos.column,
-                        inst_text(inst)
-                    ));
-                }
-            }
-        }
-        out
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Fault {
+    Range,
+    Overflow,
+    DivZero,
+    Bounds,
+    Pre,
+    Post,
+    Invariant,
+    Assert,
+    Pool,
+}
+
+impl Fault {
+    pub const ALL: [Fault; 9] = [
+        Fault::Range,
+        Fault::Overflow,
+        Fault::DivZero,
+        Fault::Bounds,
+        Fault::Pre,
+        Fault::Post,
+        Fault::Invariant,
+        Fault::Assert,
+        Fault::Pool,
+    ];
+    pub fn name(self) -> &'static str {
+        [
+            "F-RANGE",
+            "F-OVERFLOW",
+            "F-DIVZERO",
+            "F-BOUNDS",
+            "F-PRE",
+            "F-POST",
+            "F-INVARIANT",
+            "F-ASSERT",
+            "F-POOL",
+        ][self as usize]
     }
 }
 
-fn inst_text(inst: &Inst) -> String {
-    let d = inst
-        .dest
-        .map(|n| format!("%{n} = "))
-        .unwrap_or_default();
-    let k = match &inst.kind {
-        InstKind::Const { ty, val } => format!("const {} {}", ty_name(ty), val_text(val)),
-        InstKind::Load { place } => format!("load {}", place_text(place)),
-        InstKind::Store { place, val } => format!("store {} {}", place_text(place), val_text(val)),
-        InstKind::Add { ty, a, b } => format!("add {} {} {}", ty_name(ty), val_text(a), val_text(b)),
-        InstKind::Sub { ty, a, b } => format!("sub {} {} {}", ty_name(ty), val_text(a), val_text(b)),
-        InstKind::Mul { ty, a, b } => format!("mul {} {} {}", ty_name(ty), val_text(a), val_text(b)),
-        InstKind::Div { ty, a, b } => format!("div {} {} {}", ty_name(ty), val_text(a), val_text(b)),
-        InstKind::Rem { ty, a, b } => format!("rem {} {} {}", ty_name(ty), val_text(a), val_text(b)),
-        InstKind::Neg { ty, a } => format!("neg {} {}", ty_name(ty), val_text(a)),
-        InstKind::Not { a } => format!("not {}", val_text(a)),
-        InstKind::Cmp { op, a, b } => format!("cmp {op:?} {} {}", val_text(a), val_text(b)),
-        InstKind::Field { base, index } => format!("field {} {index}", place_text(base)),
-        InstKind::Index { base, index } => {
-            format!("index {} {}", place_text(base), val_text(index))
-        }
-        InstKind::Slice { base, start, end } => {
-            format!("slice {} {} {}", val_text(base), val_text(start), val_text(end))
-        }
-        InstKind::Len { base } => format!("len {}", val_text(base)),
-        InstKind::Call { name, args } => {
-            let a: Vec<String> = args.iter().map(val_text).collect();
-            format!("call {name} {}", a.join(" "))
-        }
-        InstKind::Move { place } => format!("move {}", place_text(place)),
-        InstKind::Borrow { place, mutable } => {
-            format!("borrow{} {}", if *mutable { "_mut" } else { "" }, place_text(place))
-        }
-        InstKind::Drop { place } => format!("drop {}", place_text(place)),
-        InstKind::Jump { target } => format!("jump {target}"),
-        InstKind::Branch {
-            cond,
-            then_b,
-            else_b,
-        } => format!("branch {} {then_b} {else_b}", val_text(cond)),
-        InstKind::Return { val } => match val {
-            Some(v) => format!("return {}", val_text(v)),
-            None => "return".into(),
-        },
-        InstKind::CheckRange { ty, val } => format!("check_range {} {}", ty_name(ty), val_text(val)),
-        InstKind::CheckOverflow { ty, val } => {
-            format!("check_overflow {} {}", ty_name(ty), val_text(val))
-        }
-        InstKind::CheckDivzero { val } => format!("check_divzero {}", val_text(val)),
-        InstKind::CheckBounds { index, len } => {
-            format!("check_bounds {} {}", val_text(index), val_text(len))
-        }
-        InstKind::CheckPre { val } => format!("check_pre {}", val_text(val)),
-        InstKind::CheckPost { val } => format!("check_post {}", val_text(val)),
-        InstKind::CheckInvariant { val } => format!("check_invariant {}", val_text(val)),
-        InstKind::CheckAssert { val } => format!("check_assert {}", val_text(val)),
-        InstKind::Fault { code } => format!("fault {code}"),
-        InstKind::MakeRecord { ty, fields } => {
-            let a: Vec<String> = fields.iter().map(val_text).collect();
-            format!("record {} {}", ty_name(ty), a.join(" "))
-        }
-        InstKind::MakeEnum {
-            ty,
-            variant,
-            fields,
-        } => {
-            let a: Vec<String> = fields.iter().map(val_text).collect();
-            format!("enum {} {variant} {}", ty_name(ty), a.join(" "))
-        }
-        InstKind::MakeArray { ty, elems } => {
-            let a: Vec<String> = elems.iter().map(val_text).collect();
-            format!("array {} {}", ty_name(ty), a.join(" "))
-        }
-        InstKind::MakeOption { ty, some } => match some {
-            Some(v) => format!("some {} {}", ty_name(ty), val_text(v)),
-            None => format!("none {}", ty_name(ty)),
-        },
-        InstKind::MakeResult { ty, ok, payload } => {
-            format!(
-                "{} {} {}",
-                if *ok { "ok" } else { "err" },
-                ty_name(ty),
-                val_text(payload)
-            )
-        }
-        InstKind::Tag { val } => format!("tag {}", val_text(val)),
-        InstKind::Payload { val, index } => format!("payload {} {index}", val_text(val)),
-        InstKind::TryFrom { dest, src, src_ty } => {
-            format!(
-                "try_from {} {} {}",
-                ty_name(dest),
-                ty_name(src_ty),
-                val_text(src)
-            )
-        }
-        InstKind::FromConv { dest, src } => format!("from {} {}", ty_name(dest), val_text(src)),
-        InstKind::CopyVal { val } => format!("copy {}", val_text(val)),
-    };
-    format!("{d}{k}")
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Builtin {
+    VecNew,
+    VecPush,
+    VecPop,
+    VecGet,
+    VecClear,
+    StrNew,
+    StrPush,
+    StrAsStr,
+    StrClear,
 }
 
-fn val_text(v: &Value) -> String {
-    match v {
-        Value::Temp(n) => format!("%{n}"),
-        Value::Slot(n) => format!("s{n}"),
-        Value::Int(n) => n.to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Unit => "()".into(),
-        Value::Str(s) => format!("{s:?}"),
+impl Builtin {
+    pub fn name(self) -> &'static str {
+        [
+            "Vec.new",
+            "Vec.push",
+            "Vec.pop",
+            "Vec.get",
+            "Vec.clear",
+            "String.new",
+            "String.push_str",
+            "String.as_str",
+            "String.clear",
+        ][self as usize]
+    }
+    pub fn returns_ref(self) -> bool {
+        matches!(self, Builtin::VecGet | Builtin::StrAsStr)
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Callee {
+    Fn(usize),
+    Builtin(Builtin),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum InstKind {
+    /// `const`, `load`, `move` or `store`, depending on the operands.
+    Assign {
+        dst: Place,
+        src: Op,
+    },
+    /// Builds a record, tuple, array or enum variant.
+    Make {
+        dst: Place,
+        variant: Option<usize>,
+        fields: Vec<Op>,
+    },
+    Borrow {
+        dst: Place,
+        place: Place,
+        mutable: bool,
+    },
+    Slice {
+        dst: Place,
+        place: Place,
+        lo: Op,
+        hi: Op,
+    },
+    Len {
+        dst: Place,
+        place: Place,
+    },
+    IsVariant {
+        dst: Place,
+        place: Place,
+        variant: usize,
+    },
+    Arith {
+        dst: Place,
+        op: Arith,
+        mode: Mode,
+        kind: IntK,
+        a: Op,
+        b: Op,
+    },
+    Not {
+        dst: Place,
+        a: Op,
+    },
+    Cmp {
+        dst: Place,
+        op: Cmp,
+        a: Op,
+        b: Op,
+    },
+    /// Changes the integer type. `checked` gives a `Result`.
+    Convert {
+        dst: Place,
+        a: Op,
+        checked: bool,
+    },
+    Call {
+        dst: Place,
+        callee: Callee,
+        args: Vec<Op>,
+    },
+    Drop {
+        slot: usize,
+    },
+    /// Ends the life of a slot that owns no heap memory.
+    End {
+        slot: usize,
+    },
+    CheckRange {
+        val: Op,
+        lo: i128,
+        hi: i128,
+    },
+    CheckOverflow {
+        op: Arith,
+        kind: IntK,
+        a: Op,
+        b: Op,
+    },
+    CheckDivZero {
+        val: Op,
+    },
+    CheckBounds {
+        idx: Op,
+        place: Place,
+    },
+    Check {
+        fault: Fault,
+        val: Op,
+    },
+    Jump(usize),
+    Branch {
+        cond: Op,
+        yes: usize,
+        no: usize,
+    },
+    Return(Op),
+    Fault(Fault),
+}
+
+impl InstKind {
+    pub fn dst(&self) -> Option<&Place> {
+        use InstKind::*;
+        match self {
+            Assign { dst, .. }
+            | Make { dst, .. }
+            | Borrow { dst, .. }
+            | Slice { dst, .. }
+            | Len { dst, .. }
+            | IsVariant { dst, .. }
+            | Arith { dst, .. }
+            | Not { dst, .. }
+            | Cmp { dst, .. }
+            | Convert { dst, .. }
+            | Call { dst, .. } => Some(dst),
+            _ => None,
+        }
+    }
+    pub fn ops(&self) -> Vec<&Op> {
+        use InstKind::*;
+        match self {
+            Assign { src, .. } => vec![src],
+            Make { fields, .. } => fields.iter().collect(),
+            Call { args, .. } => args.iter().collect(),
+            Slice { lo, hi, .. } => vec![lo, hi],
+            Arith { a, b, .. } | Cmp { a, b, .. } | CheckOverflow { a, b, .. } => vec![a, b],
+            Not { a, .. } | Convert { a, .. } => vec![a],
+            CheckRange { val, .. } | CheckDivZero { val } | Check { val, .. } => vec![val],
+            CheckBounds { idx, .. } => vec![idx],
+            Branch { cond, .. } => vec![cond],
+            Return(o) => vec![o],
+            _ => vec![],
+        }
+    }
+    pub fn inspected(&self) -> Option<&Place> {
+        use InstKind::*;
+        match self {
+            Borrow { place, .. }
+            | Slice { place, .. }
+            | Len { place, .. }
+            | IsVariant { place, .. }
+            | CheckBounds { place, .. } => Some(place),
+            _ => None,
+        }
+    }
+    pub fn succ(&self) -> Vec<usize> {
+        match self {
+            InstKind::Jump(b) => vec![*b],
+            InstKind::Branch { yes, no, .. } => vec![*yes, *no],
+            _ => vec![],
+        }
+    }
+    pub fn is_term(&self) -> bool {
+        matches!(
+            self,
+            InstKind::Jump(_) | InstKind::Branch { .. } | InstKind::Return(_) | InstKind::Fault(_)
+        )
+    }
+}
+
+impl Program {
+    pub fn ty_name(&self, t: &Ty) -> String {
+        let list = |ts: &[Ty]| {
+            ts.iter()
+                .map(|t| self.ty_name(t))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match t {
+            Ty::Unit => "()".into(),
+            Ty::Bool => "bool".into(),
+            Ty::Int(k) => k.name().into(),
+            Ty::Def(d) => self
+                .defs
+                .get(*d)
+                .map(|d| d.name.clone())
+                .unwrap_or_default(),
+            Ty::Tuple(ts) => format!("({})", list(ts)),
+            Ty::Array(e, n) => format!("[{}; {n}]", self.ty_name(e)),
+            Ty::Slice(e) => format!("[{}]", self.ty_name(e)),
+            Ty::SliceMut(e) => format!("&mut [{}]", self.ty_name(e)),
+            Ty::Option(e) => format!("Option<{}>", self.ty_name(e)),
+            Ty::Result(a, b) => format!("Result<{}, {}>", self.ty_name(a), self.ty_name(b)),
+            Ty::Ref(m, e) => format!("&{}{}", if *m { "mut " } else { "" }, self.ty_name(e)),
+            Ty::Vec(e) => format!("Vec<{}>", self.ty_name(e)),
+            Ty::Str => "str".into(),
+            Ty::String => "String".into(),
+            Ty::RangeError => "Range_Error".into(),
+            Ty::Unknown => "_".into(),
+        }
+    }
+
+    pub fn display(&self) -> String {
+        let mut o = String::new();
+        let _ = writeln!(o, "container {} {}", self.name, self.version);
+        for d in &self.defs {
+            let body = match &d.kind {
+                DefKind::Range { base, lo, hi } => format!("range {lo} .. {hi} in {}", base.name()),
+                DefKind::New { base, lo, hi } => format!("new {} range {lo} .. {hi}", base.name()),
+                DefKind::Record { fields, .. } => fields
+                    .iter()
+                    .map(|f| format!("{}: {}", f.0, self.ty_name(&f.1)))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                DefKind::Enum { variants } => variants
+                    .iter()
+                    .map(|v| {
+                        let fs: Vec<String> = v.1.iter().map(|t| self.ty_name(t)).collect();
+                        format!("{}({})", v.0, fs.join(", "))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" | "),
+            };
+            let _ = writeln!(
+                o,
+                "type {} = {body}  -- {}:{}",
+                d.name, d.pos.line, d.pos.column
+            );
+        }
+        for (i, f) in self.functions.iter().enumerate() {
+            let ps: Vec<String> = f.slots[..f.params]
+                .iter()
+                .enumerate()
+                .map(|(n, s)| format!("_{n}: {}", self.ty_name(&s.ty)))
+                .collect();
+            let _ = writeln!(
+                o,
+                "\nfn @{i} {:?}({}) -> {}  -- {}:{}:{}",
+                f.name,
+                ps.join(", "),
+                self.ty_name(&f.ret),
+                self.file,
+                f.pos.line,
+                f.pos.column
+            );
+            for (n, s) in f.slots.iter().enumerate().skip(f.params) {
+                let _ = writeln!(
+                    o,
+                    "  _{n}: {}  -- {} {}:{}",
+                    self.ty_name(&s.ty),
+                    s.name,
+                    s.pos.line,
+                    s.pos.column
+                );
+            }
+            for (b, blk) in f.blocks.iter().enumerate() {
+                let _ = writeln!(o, " b{b}:");
+                for ins in &blk.insts {
+                    let _ = writeln!(
+                        o,
+                        "    {}  -- {}:{}",
+                        self.inst_text(ins),
+                        ins.pos.line,
+                        ins.pos.column
+                    );
+                }
+            }
+        }
+        o
+    }
+
+    fn inst_text(&self, i: &Inst) -> String {
+        use InstKind::*;
+        let ops = |v: &[Op]| {
+            v.iter()
+                .map(|o| self.op_text(o))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let op = |o: &Op| self.op_text(o);
+        let pl = place_text;
+        match &i.kind {
+            Assign { dst, src } => {
+                let name = if !dst.proj.is_empty() {
+                    "store"
+                } else {
+                    match src {
+                        Op::Const(_) => "const",
+                        Op::Load(_) => "load",
+                        Op::Move(_) => "move",
+                    }
+                };
+                format!("{name} {} = {}", pl(dst), op(src))
+            }
+            Make {
+                dst,
+                variant,
+                fields,
+            } => match variant {
+                Some(v) => format!("make {} = variant {v}({})", pl(dst), ops(fields)),
+                None => format!("make {} = ({})", pl(dst), ops(fields)),
+            },
+            Borrow {
+                dst,
+                place,
+                mutable,
+            } => {
+                format!(
+                    "{} {} = {}",
+                    if *mutable { "borrow_mut" } else { "borrow" },
+                    pl(dst),
+                    pl(place)
+                )
+            }
+            Slice { dst, place, lo, hi } => format!(
+                "slice {} = {}[{} .. {}]",
+                pl(dst),
+                pl(place),
+                op(lo),
+                op(hi)
+            ),
+            Len { dst, place } => format!("len {} = {}", pl(dst), pl(place)),
+            IsVariant {
+                dst,
+                place,
+                variant,
+            } => format!("is_variant {} = {} {variant}", pl(dst), pl(place)),
+            Arith {
+                dst,
+                op: a_op,
+                mode,
+                a,
+                b,
+                ..
+            } => {
+                let m = match mode {
+                    Mode::Trap => "",
+                    Mode::Wrap => "wrapping_",
+                    Mode::Checked => "checked_",
+                };
+                format!("{m}{} {} = {}, {}", a_op.name(), pl(dst), op(a), op(b))
+            }
+            Not { dst, a } => format!("not {} = {}", pl(dst), op(a)),
+            Cmp { dst, op: c, a, b } => format!("cmp.{c:?} {} = {}, {}", pl(dst), op(a), op(b))
+                .replacen(&format!("{c:?}"), &format!("{c:?}").to_lowercase(), 1),
+            Convert { dst, a, checked } => {
+                format!(
+                    "{} {} = {}",
+                    if *checked { "try_convert" } else { "convert" },
+                    pl(dst),
+                    op(a)
+                )
+            }
+            Call { dst, callee, args } => {
+                let c = match callee {
+                    Callee::Fn(n) => format!("@{n}"),
+                    Callee::Builtin(b) => b.name().to_string(),
+                };
+                format!("call {} = {c}({})", pl(dst), ops(args))
+            }
+            Drop { slot } => format!("drop _{slot}"),
+            End { slot } => format!("end _{slot}"),
+            CheckRange { val, lo, hi } => format!("check_range {} in {lo} .. {hi}", op(val)),
+            CheckOverflow { op: a_op, a, b, .. } => {
+                format!("check_overflow {} {}, {}", a_op.name(), op(a), op(b))
+            }
+            CheckDivZero { val } => format!("check_divzero {}", op(val)),
+            CheckBounds { idx, place } => format!("check_bounds {} in {}", op(idx), pl(place)),
+            Check { fault, val } => {
+                format!("check_{} {}", fault.name()[2..].to_lowercase(), op(val))
+            }
+            Jump(b) => format!("jump b{b}"),
+            Branch { cond, yes, no } => format!("branch {} b{yes} b{no}", op(cond)),
+            Return(o) => format!("return {}", op(o)),
+            Fault(f) => format!("fault {}", f.name()),
+        }
+    }
+
+    fn op_text(&self, o: &Op) -> String {
+        match o {
+            Op::Const(Const::Unit) => "()".into(),
+            Op::Const(Const::Bool(b)) => b.to_string(),
+            Op::Const(Const::Int(v, t)) => format!("{v}:{}", self.ty_name(t)),
+            Op::Const(Const::Str(s)) => format!("{s:?}"),
+            Op::Load(p) => place_text(p),
+            Op::Move(p) => format!("move {}", place_text(p)),
+        }
     }
 }
 
 fn place_text(p: &Place) -> String {
-    match p {
-        Place::Slot(n) => format!("s{n}"),
-        Place::Field { base, index } => format!("{}.{index}", place_text(base)),
-        Place::Index { base, index } => format!("{}[{}]", place_text(base), val_text(index)),
-        Place::Deref { ptr } => format!("*{}", val_text(ptr)),
+    let mut s = format!("_{}", p.slot);
+    for pr in &p.proj {
+        match pr {
+            Proj::Deref => s = format!("(*{s})"),
+            Proj::Field(i) => s += &format!(".{i}"),
+            Proj::Variant(v, i) => s += &format!(".{v}:{i}"),
+            Proj::Index(i) => s += &format!("[_{i}]"),
+        }
     }
+    s
 }
 
-pub fn ty_name(t: &Ty) -> String {
-    match t {
-        Ty::Unit => "()".into(),
-        Ty::Bool => "bool".into(),
-        Ty::Int(k) => k.name().into(),
-        Ty::F32 => "f32".into(),
-        Ty::F64 => "f64".into(),
-        Ty::Str => "str".into(),
-        Ty::String => "String".into(),
-        Ty::Duration => "Duration".into(),
-        Ty::Instant => "Instant".into(),
-        Ty::Range { name, .. } | Ty::New { name, .. } | Ty::Enum { name } | Ty::Record { name } => {
-            name.clone()
-        }
-        Ty::Array(i, n) => format!("[{}; {n}]", ty_name(i)),
-        Ty::Slice(i) => format!("[{}]", ty_name(i)),
-        Ty::Tuple(ts) => {
-            let p: Vec<String> = ts.iter().map(ty_name).collect();
-            format!("({})", p.join(", "))
-        }
-        Ty::Option(i) => format!("Option<{}>", ty_name(i)),
-        Ty::Result(a, b) => format!("Result<{}, {}>", ty_name(a), ty_name(b)),
-        Ty::Ref { mutable, inner } => {
-            if *mutable {
-                format!("&mut {}", ty_name(inner))
+/// Computes an integer operation. Returns the wrapped result and whether it overflowed.
+/// The divisor must not be zero.
+pub fn arith(op: Arith, k: IntK, a: i128, b: i128) -> (i128, bool) {
+    let bits = k.bits() as i128;
+    let exact = match op {
+        Arith::Add => a + b,
+        Arith::Sub => a - b,
+        Arith::Mul => match a.checked_mul(b) {
+            Some(v) => v,
+            None => return (k.wrap(a.wrapping_mul(b)), true),
+        },
+        Arith::Div | Arith::Rem => {
+            if b == 0 {
+                return (0, true);
+            }
+            if k.signed() && a == k.min() && b == -1 {
+                return (if op == Arith::Div { a } else { 0 }, true);
+            }
+            if op == Arith::Div {
+                a / b
             } else {
-                format!("&{}", ty_name(inner))
+                a % b
             }
         }
-        Ty::Vec(i) => format!("Vec<{}>", ty_name(i)),
-        Ty::InferVec => "Vec<_>".into(),
-        Ty::RangeError => "Range_Error".into(),
-        Ty::ChannelError => "Channel_Error".into(),
-    }
-}
-
-pub fn is_terminator(k: &InstKind) -> bool {
-    matches!(
-        k,
-        InstKind::Jump { .. }
-            | InstKind::Branch { .. }
-            | InstKind::Return { .. }
-            | InstKind::Fault { .. }
-    )
+        Arith::Shl => {
+            if b < 0 || b >= bits {
+                return (0, true);
+            }
+            a << b
+        }
+        Arith::Shr => {
+            if b < 0 || b >= bits {
+                return (0, true);
+            }
+            a >> b
+        }
+        Arith::And => a & b,
+        Arith::Or => a | b,
+        Arith::Xor => a ^ b,
+    };
+    (k.wrap(exact), !k.fits(exact))
 }

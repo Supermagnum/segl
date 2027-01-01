@@ -1,0 +1,9 @@
+-- test: T12-33
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn f(b: u8) is
+      let a := -b
+   end
+end

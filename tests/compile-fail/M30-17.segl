@@ -1,0 +1,9 @@
+-- test: M30-17
+-- expect: compile-fail
+-- error: E0201 at 7:12
+container body Test
+
+   type H is enum
+      A(r: Option<&i32>)
+   end
+end

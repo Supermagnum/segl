@@ -1,0 +1,9 @@
+-- test: M17-13
+-- expect: compile-fail
+-- error: E0303 at 7:14
+container body Test
+
+   fn g(a: Option<&i32>, b: &i32) -> &i32 is
+      return b
+   end
+end

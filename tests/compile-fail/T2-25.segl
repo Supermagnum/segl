@@ -1,0 +1,11 @@
+-- test: T2-25
+-- expect: compile-fail
+-- error: E0202 at 9:14
+container body Test
+
+   type P is range 0 .. 100
+
+   fn g() -> P is
+      return 101
+   end
+end

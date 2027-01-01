@@ -1,0 +1,18 @@
+-- test: C1-30
+-- expect: run-pass
+container body Test
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   fn g(c: &C) -> i32 is
+      return c.n
+   end
+
+   test "t" is
+      let c := C { n: 1 }
+      assert(g(&c) == 1)
+   end
+end

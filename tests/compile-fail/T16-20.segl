@@ -1,0 +1,7 @@
+-- test: T16-20
+-- expect: compile-fail
+-- error: E0102 at 6:4
+container body Test
+
+   type Option is range 0 .. 5
+end

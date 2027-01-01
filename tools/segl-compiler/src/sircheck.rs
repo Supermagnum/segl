@@ -1,269 +1,440 @@
-use std::collections::BTreeSet;
+//! Refuses faulty SIR: bad structure, wrong types and missing checks (`V5`).
+
+use std::collections::HashSet;
 
 use crate::error::Error;
-use crate::sir::{is_terminator, InstKind, Program, Value};
+use crate::sir::*;
+
+pub const INTERNAL: &str = "internal";
 
 pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
-    let mut errors = Vec::new();
-    if prog.functions.is_empty() {
-        errors.push(Error::new(
-            "",
-            "SIR program has no functions",
-            prog.path.clone(),
-            1,
-            1,
-        ));
+    let mut errs = Vec::new();
+    let mut bad =
+        |m: &str, p: Pos| errs.push(Error::new(INTERNAL, m, prog.path.clone(), p.line, p.column));
+    if prog.main.is_some_and(|m| m >= prog.functions.len()) {
+        bad("main is not a function", Pos { line: 1, column: 1 });
     }
     for f in &prog.functions {
-        if f.blocks.is_empty() {
-            errors.push(Error::new(
-                "",
-                format!("function {} has no blocks", f.name),
-                prog.path.clone(),
-                1,
-                1,
-            ));
+        if f.blocks.is_empty()
+            || f.params > f.slots.len()
+            || f.ret_from.is_some_and(|r| r >= f.params)
+        {
+            bad("malformed function", f.pos);
             continue;
         }
-        let mut names = BTreeSet::new();
+        if f.slots.iter().any(|s| !ty_ok(prog, &s.ty)) || !ty_ok(prog, &f.ret) {
+            bad("malformed type", f.pos);
+            continue;
+        }
+        let mut c = C {
+            prog,
+            f,
+            bounds: HashSet::new(),
+            errs: vec![],
+        };
+        // Index slots are written once, after their bounds check.
+        let mut writes = vec![0u32; f.slots.len()];
         for b in &f.blocks {
-            if !names.insert(b.name.clone()) {
-                errors.push(Error::new(
-                    "",
-                    format!("duplicate block {}", b.name),
-                    prog.path.clone(),
-                    1,
-                    1,
-                ));
-            }
-            if b.insts.is_empty() {
-                errors.push(Error::new(
-                    "",
-                    format!("block {} is empty", b.name),
-                    prog.path.clone(),
-                    1,
-                    1,
-                ));
-                continue;
-            }
-            let last = b.insts.last().unwrap();
-            if !is_terminator(&last.kind) {
-                errors.push(Error::new(
-                    "",
-                    format!("block {} does not end with a terminator", b.name),
-                    prog.path.clone(),
-                    last.pos.line,
-                    last.pos.column,
-                ));
-            }
-            for (i, inst) in b.insts.iter().enumerate() {
-                if inst.pos.line == 0 || inst.pos.column == 0 {
-                    errors.push(Error::new(
-                        "",
-                        "SIR instruction has no source position",
-                        prog.path.clone(),
-                        1,
-                        1,
-                    ));
-                }
-                if is_terminator(&inst.kind) && i + 1 != b.insts.len() {
-                    errors.push(Error::new(
-                        "",
-                        "terminator is not the last instruction",
-                        prog.path.clone(),
-                        inst.pos.line,
-                        inst.pos.column,
-                    ));
-                }
-                match &inst.kind {
-                    InstKind::Add { .. }
-                    | InstKind::Sub { .. }
-                    | InstKind::Mul { .. }
-                    | InstKind::Neg { .. } => {
-                        let next = b.insts.get(i + 1);
-                        if !matches!(next.map(|n| &n.kind), Some(InstKind::CheckOverflow { .. })) {
-                            errors.push(Error::new(
-                                "",
-                                "arithmetic is missing check_overflow",
-                                prog.path.clone(),
-                                inst.pos.line,
-                                inst.pos.column,
-                            ));
-                        }
+            for i in &b.insts {
+                if let Some(d) = i.kind.dst() {
+                    if d.slot < f.slots.len() {
+                        writes[d.slot] += 1;
                     }
-                    InstKind::Div { .. } | InstKind::Rem { .. } => {
-                        let next = b.insts.get(i + 1);
-                        if !matches!(next.map(|n| &n.kind), Some(InstKind::CheckDivzero { .. })) {
-                            errors.push(Error::new(
-                                "",
-                                "division is missing check_divzero",
-                                prog.path.clone(),
-                                inst.pos.line,
-                                inst.pos.column,
-                            ));
-                        }
-                        let after = b.insts.get(i + 2);
-                        if !matches!(after.map(|n| &n.kind), Some(InstKind::CheckOverflow { .. }))
+                }
+            }
+        }
+        for b in &f.blocks {
+            for (n, i) in b.insts.iter().enumerate() {
+                match &i.kind {
+                    InstKind::CheckBounds { idx, place } => {
+                        if let Some(Inst {
+                            kind:
+                                InstKind::Convert {
+                                    dst,
+                                    a,
+                                    checked: false,
+                                },
+                            ..
+                        }) = b.insts.get(n + 1)
                         {
-                            errors.push(Error::new(
-                                "",
-                                "division is missing check_overflow",
-                                prog.path.clone(),
-                                inst.pos.line,
-                                inst.pos.column,
-                            ));
+                            if a == idx && dst.slot < writes.len() && writes[dst.slot] == 1 {
+                                c.bounds.insert((dst.slot, place.clone()));
+                            }
                         }
-                    }
-                    InstKind::Index { .. } => {
-                        let next = b.insts.get(i + 1);
-                        if !matches!(next.map(|n| &n.kind), Some(InstKind::CheckBounds { .. })) {
-                            errors.push(Error::new(
-                                "",
-                                "index is missing check_bounds",
-                                prog.path.clone(),
-                                inst.pos.line,
-                                inst.pos.column,
-                            ));
-                        }
-                    }
-                    InstKind::Slice { .. } => {
-                        // Slice bounds are checked in the interpreter from the instruction itself.
-                        // The checker still requires the instruction to carry a source position.
-                    }
-                    InstKind::Store { val, .. } => {
-                        let _ = val;
-                    }
-                    InstKind::Jump { target }
-                    | InstKind::Branch {
-                        then_b: target, ..
-                    } => {
-                        if !f.blocks.iter().any(|b| b.name == *target) {
-                            errors.push(Error::new(
-                                "",
-                                format!("unknown block {target}"),
-                                prog.path.clone(),
-                                inst.pos.line,
-                                inst.pos.column,
-                            ));
+                        if let Op::Load(k) = idx {
+                            if k.slot < writes.len() && writes[k.slot] == 1 && k.slot >= f.params {
+                                c.bounds.insert((k.slot, place.clone()));
+                            }
                         }
                     }
                     _ => {}
                 }
-                if let InstKind::Branch { else_b, .. } = &inst.kind {
-                    if !f.blocks.iter().any(|b| b.name == *else_b) {
-                        errors.push(Error::new(
-                            "",
-                            format!("unknown block {else_b}"),
-                            prog.path.clone(),
-                            inst.pos.line,
-                            inst.pos.column,
-                        ));
-                    }
-                }
-                check_value_defined(f, inst, &mut errors, &prog.path);
             }
         }
+        for b in &f.blocks {
+            let n = b.insts.len();
+            if n == 0
+                || !b.insts[n - 1].kind.is_term()
+                || b.insts[..n - 1].iter().any(|i| i.kind.is_term())
+            {
+                bad("block does not end with one terminator", f.pos);
+                continue;
+            }
+            for k in 0..n {
+                if let Err(m) = c.inst(&b.insts, k) {
+                    c.errs.push((m, b.insts[k].pos));
+                }
+            }
+        }
+        for (m, p) in c.errs {
+            bad(m, p);
+        }
     }
-    if errors.is_empty() {
+    if errs.is_empty() {
         Ok(())
     } else {
-        Err(errors)
+        Err(errs)
     }
 }
 
-fn check_value_defined(
-    f: &crate::sir::Function,
-    inst: &crate::sir::Inst,
-    errors: &mut Vec<Error>,
-    path: &str,
-) {
-    let mut used = Vec::new();
-    collect_values(&inst.kind, &mut used);
-    for v in used {
-        match v {
-            Value::Temp(n) => {
-                let defined = f.blocks.iter().any(|b| {
-                    b.insts.iter().any(|i| i.dest == Some(*n))
-                });
-                if !defined {
-                    errors.push(Error::new(
-                        "",
-                        format!("SIR uses undefined temp %{n}"),
-                        path.to_string(),
-                        inst.pos.line,
-                        inst.pos.column,
-                    ));
-                }
-            }
-            Value::Slot(n) => {
-                if (*n as usize) >= f.slots.len() {
-                    errors.push(Error::new(
-                        "",
-                        format!("SIR uses unknown slot {n}"),
-                        path.to_string(),
-                        inst.pos.line,
-                        inst.pos.column,
-                    ));
-                }
-            }
-            _ => {}
-        }
+fn ty_ok(p: &Program, t: &Ty) -> bool {
+    match t {
+        Ty::Unknown => false,
+        Ty::Def(d) => *d < p.defs.len(),
+        Ty::Ref(_, i) | Ty::Slice(i) | Ty::SliceMut(i) | Ty::Vec(i) => ty_ok(p, i),
+        _ => t.parts().iter().all(|i| ty_ok(p, i)),
     }
 }
 
-fn collect_values<'a>(k: &'a InstKind, out: &mut Vec<&'a Value>) {
-    match k {
-        InstKind::Const { val, .. } | InstKind::CopyVal { val } => out.push(val),
-        InstKind::Load { .. } => {}
-        InstKind::Store { val, .. } => out.push(val),
-        InstKind::Add { a, b, .. }
-        | InstKind::Sub { a, b, .. }
-        | InstKind::Mul { a, b, .. }
-        | InstKind::Div { a, b, .. }
-        | InstKind::Rem { a, b, .. }
-        | InstKind::Cmp { a, b, .. } => {
-            out.push(a);
-            out.push(b);
-        }
-        InstKind::Neg { a, .. } | InstKind::Not { a } => out.push(a),
-        InstKind::Index { index, .. } => out.push(index),
-        InstKind::Slice { base, start, end } => {
-            out.push(base);
-            out.push(start);
-            out.push(end);
-        }
-        InstKind::Len { base } => out.push(base),
-        InstKind::Call { args, .. } => {
-            for a in args {
-                out.push(a);
+struct C<'a> {
+    prog: &'a Program,
+    f: &'a Function,
+    bounds: HashSet<(usize, Place)>,
+    errs: Vec<(&'static str, Pos)>,
+}
+
+type R<T> = Result<T, &'static str>;
+
+fn need(b: bool, m: &'static str) -> R<()> {
+    if b {
+        Ok(())
+    } else {
+        Err(m)
+    }
+}
+
+impl C<'_> {
+    fn place(&self, p: &Place) -> R<Ty> {
+        let t = self.prog.place_ty(self.f, p).ok_or("bad place")?;
+        for (i, x) in p.proj.iter().enumerate() {
+            if let Proj::Index(k) = x {
+                let base = Place {
+                    slot: p.slot,
+                    proj: p.proj[..i].to_vec(),
+                };
+                need(
+                    self.bounds.contains(&(*k, base)),
+                    "index without check_bounds",
+                )?;
             }
         }
-        InstKind::Branch { cond, .. } => out.push(cond),
-        InstKind::Return { val: Some(v) } => out.push(v),
-        InstKind::CheckRange { val, .. }
-        | InstKind::CheckOverflow { val, .. }
-        | InstKind::CheckDivzero { val }
-        | InstKind::CheckPre { val }
-        | InstKind::CheckPost { val }
-        | InstKind::CheckInvariant { val }
-        | InstKind::CheckAssert { val } => out.push(val),
-        InstKind::CheckBounds { index, len } => {
-            out.push(index);
-            out.push(len);
-        }
-        InstKind::MakeRecord { fields, .. }
-        | InstKind::MakeArray { elems: fields, .. }
-        | InstKind::MakeEnum { fields, .. } => {
-            for f in fields {
-                out.push(f);
+        Ok(t)
+    }
+    fn op(&self, o: &Op) -> R<Ty> {
+        match o {
+            Op::Const(Const::Unit) => Ok(Ty::Unit),
+            Op::Const(Const::Bool(_)) => Ok(Ty::Bool),
+            Op::Const(Const::Str(_)) => Ok(Ty::Str),
+            Op::Const(Const::Int(v, t)) => {
+                let (lo, hi) = self.prog.bounds(t).ok_or("bad constant")?;
+                need(*v >= lo && *v <= hi, "constant outside its type")?;
+                Ok(t.clone())
             }
+            Op::Load(p) => self.place(p),
+            Op::Move(p) => self.place(p),
         }
-        InstKind::MakeOption { some: Some(v), .. } => out.push(v),
-        InstKind::MakeResult { payload, .. } => out.push(payload),
-        InstKind::Tag { val } | InstKind::Payload { val, .. } => out.push(val),
-        InstKind::TryFrom { src, .. } | InstKind::FromConv { src, .. } => out.push(src),
-        InstKind::Borrow { .. } | InstKind::Move { .. } | InstKind::Drop { .. } => {}
-        InstKind::Field { .. } => {}
-        _ => {}
+    }
+    fn int(&self, o: &Op) -> R<IntK> {
+        self.prog
+            .int_kind(&self.op(o)?)
+            .ok_or("expected an integer")
+    }
+    fn same(&self, o: &Op, t: &Ty) -> R<()> {
+        need(self.op(o)? == *t, "type mismatch")
+    }
+    fn whole(&self, d: &Place) -> R<Ty> {
+        need(d.proj.is_empty(), "result must be a whole slot")?;
+        self.place(d)
+    }
+
+    fn inst(&self, b: &[Inst], n: usize) -> R<()> {
+        let before = &b[..n];
+        match &b[n].kind {
+            InstKind::Assign { dst, src } => self.same(src, &self.place(dst)?),
+            InstKind::Make {
+                dst,
+                variant,
+                fields,
+            } => {
+                let t = self.whole(dst)?;
+                let want = match (variant, &t) {
+                    (Some(v), _) => self
+                        .prog
+                        .variants(&t)
+                        .and_then(|mut vs| (*v < vs.len()).then(|| vs.swap_remove(*v).1)),
+                    (None, Ty::Array(e, len)) => {
+                        need(*len == fields.len() as u64, "wrong array length")?;
+                        Some(vec![(**e).clone(); fields.len()])
+                    }
+                    (None, _) => self.prog.fields(&t),
+                }
+                .ok_or("bad constructor")?;
+                need(want.len() == fields.len(), "wrong number of fields")?;
+                for (o, w) in fields.iter().zip(&want) {
+                    self.same(o, w)?;
+                }
+                Ok(())
+            }
+            InstKind::Borrow {
+                dst,
+                place,
+                mutable,
+            } => {
+                let (d, t) = (self.whole(dst)?, self.place(place)?);
+                let arr = matches!((&t, &d), (Ty::Array(a, _), Ty::Slice(b)) if a == b)
+                    || matches!((&t, &d), (Ty::Array(a, _), Ty::SliceMut(b)) if a == b && *mutable);
+                need(arr || d == Ty::reference(*mutable, t), "bad borrow")
+            }
+            InstKind::Slice { dst, place, lo, hi } => {
+                let (d, t) = (self.whole(dst)?, self.place(place)?);
+                self.int(lo)?;
+                self.int(hi)?;
+                for x in [lo, hi] {
+                    need(
+                        before.iter().any(|i| matches!(&i.kind, InstKind::CheckBounds { idx, place: p } if idx == x && p == place)),
+                        "slice without check_bounds",
+                    )?;
+                }
+                need(
+                    self.prog
+                        .elem(&t)
+                        .is_some_and(|e| d == Ty::Slice(Box::new(e))),
+                    "bad slice",
+                )
+            }
+            InstKind::Len { dst, place } => {
+                let t = self.place(place)?;
+                need(self.whole(dst)? == Ty::Int(IntK::Usize), "len gives usize")?;
+                need(
+                    t == Ty::String || self.prog.elem(&t).is_some(),
+                    "len of this type",
+                )
+            }
+            InstKind::IsVariant {
+                dst,
+                place,
+                variant,
+            } => {
+                need(self.whole(dst)? == Ty::Bool, "expected bool")?;
+                let vs = self
+                    .prog
+                    .variants(&self.place(place)?)
+                    .ok_or("not an enum")?;
+                need(*variant < vs.len(), "no such variant")
+            }
+            InstKind::Arith {
+                dst,
+                op,
+                mode,
+                kind,
+                a,
+                b: y,
+            } => {
+                need(
+                    self.int(a)? == *kind && self.int(y)? == *kind,
+                    "arithmetic on another type",
+                )?;
+                let d = self.whole(dst)?;
+                if op.divides() {
+                    need(
+                        before
+                            .iter()
+                            .any(|i| matches!(&i.kind, InstKind::CheckDivZero { val } if val == y)),
+                        "division without check_divzero",
+                    )?;
+                }
+                match mode {
+                    Mode::Checked => need(
+                        d == Ty::Option(Box::new(Ty::Int(*kind))),
+                        "checked result must be Option",
+                    ),
+                    Mode::Trap => {
+                        if op.can_overflow() {
+                            need(
+                                before.iter().any(|i| matches!(&i.kind, InstKind::CheckOverflow { op: o, kind: k, a: x, b: z } if o == op && k == kind && x == a && z == y)),
+                                "arithmetic without check_overflow",
+                            )?;
+                        }
+                        self.result(&d, *kind, dst, &b[n + 1..])
+                    }
+                    Mode::Wrap => self.result(&d, *kind, dst, &b[n + 1..]),
+                }
+            }
+            InstKind::Not { dst, a } => {
+                need(self.whole(dst)? == Ty::Bool, "expected bool")?;
+                self.same(a, &Ty::Bool)
+            }
+            InstKind::Cmp { dst, op, a, b } => {
+                need(self.whole(dst)? == Ty::Bool, "expected bool")?;
+                let (x, y) = (self.op(a)?, self.op(b)?);
+                let (kx, ky) = (self.prog.int_kind(&x), self.prog.int_kind(&y));
+                need(
+                    x == y || (kx.is_some() && kx == ky),
+                    "comparison of different types",
+                )?;
+                let scalar = kx.is_some() || matches!(x, Ty::Bool | Ty::Str | Ty::String);
+                need(
+                    scalar || (matches!(op, Cmp::Eq | Cmp::Ne) && matches!(x, Ty::Def(_))),
+                    "type cannot be compared",
+                )
+            }
+            InstKind::Convert { dst, a, checked } => {
+                let from = self.op(a)?;
+                let (flo, fhi) = self.prog.bounds(&from).ok_or("expected an integer")?;
+                let d = self.whole(dst)?;
+                if *checked {
+                    return need(
+                        matches!(&d, Ty::Result(t, e) if **e == Ty::RangeError && self.prog.int_kind(t).is_some()),
+                        "bad try_from",
+                    );
+                }
+                let (lo, hi) = self.prog.bounds(&d).ok_or("expected an integer")?;
+                if flo >= lo && fhi <= hi {
+                    return Ok(());
+                }
+                let ranged = before.iter().any(|i| matches!(&i.kind, InstKind::CheckRange { val, lo: l, hi: h } if val == a && *l >= lo && *h <= hi));
+                let index = d == Ty::Int(IntK::Usize)
+                    && matches!(before.last().map(|i| &i.kind), Some(InstKind::CheckBounds { idx, .. }) if idx == a);
+                need(ranged || index, "conversion without check_range")
+            }
+            InstKind::Call { dst, callee, args } => {
+                let d = self.whole(dst)?;
+                match callee {
+                    Callee::Fn(i) => {
+                        let g = self.prog.functions.get(*i).ok_or("no such function")?;
+                        need(
+                            g.kind != FnKind::Test
+                                && g.params == args.len()
+                                && g.slots.len() >= g.params,
+                            "bad call",
+                        )?;
+                        need(g.ret == d, "wrong result type")?;
+                        for (a, s) in args.iter().zip(&g.slots) {
+                            self.same(a, &s.ty)?;
+                        }
+                        Ok(())
+                    }
+                    Callee::Builtin(bi) => {
+                        let ts: Vec<Ty> = args.iter().map(|a| self.op(a)).collect::<R<_>>()?;
+                        let vec_of = |m: bool| match ts.first() {
+                            Some(Ty::Ref(x, t)) if *x == m => match &**t {
+                                Ty::Vec(e) => Some((**e).clone()),
+                                _ => None,
+                            },
+                            _ => None,
+                        };
+                        let s = |m: bool| ts.first() == Some(&Ty::reference(m, Ty::String));
+                        let ok = match bi {
+                            Builtin::VecNew => ts.is_empty() && matches!(d, Ty::Vec(_)),
+                            Builtin::VecPush => {
+                                ts.len() == 2
+                                    && vec_of(true).as_ref() == Some(&ts[1])
+                                    && d == Ty::Unit
+                            }
+                            Builtin::VecPop => {
+                                ts.len() == 1
+                                    && vec_of(true).is_some_and(|e| d == Ty::Option(Box::new(e)))
+                            }
+                            Builtin::VecGet => {
+                                ts.len() == 2
+                                    && self.prog.int_kind(&ts[1]).is_some()
+                                    && vec_of(false).is_some_and(|e| {
+                                        d == Ty::Option(Box::new(Ty::reference(false, e)))
+                                    })
+                            }
+                            Builtin::VecClear => {
+                                ts.len() == 1 && vec_of(true).is_some() && d == Ty::Unit
+                            }
+                            Builtin::StrNew => ts.is_empty() && d == Ty::String,
+                            Builtin::StrPush => {
+                                ts.len() == 2 && s(true) && ts[1] == Ty::Str && d == Ty::Unit
+                            }
+                            Builtin::StrAsStr => ts.len() == 1 && s(false) && d == Ty::Str,
+                            Builtin::StrClear => ts.len() == 1 && s(true) && d == Ty::Unit,
+                        };
+                        need(ok, "bad built-in call")
+                    }
+                }
+            }
+            InstKind::Drop { slot } | InstKind::End { slot } => {
+                need(*slot < self.f.slots.len(), "no such slot")
+            }
+            InstKind::CheckRange { val, lo, hi } => {
+                self.int(val)?;
+                need(lo <= hi, "empty range")
+            }
+            InstKind::CheckOverflow { op, kind, a, b } => {
+                need(
+                    self.int(a)? == *kind && self.int(b)? == *kind,
+                    "arithmetic on another type",
+                )?;
+                if op.divides() {
+                    need(
+                        before
+                            .iter()
+                            .any(|i| matches!(&i.kind, InstKind::CheckDivZero { val } if val == b)),
+                        "division without check_divzero",
+                    )?;
+                }
+                Ok(())
+            }
+            InstKind::CheckDivZero { val } => self.int(val).map(|_| ()),
+            InstKind::CheckBounds { idx, place } => {
+                self.int(idx)?;
+                need(
+                    self.prog.elem(&self.place(place)?).is_some(),
+                    "not a collection",
+                )
+            }
+            InstKind::Check { val, .. } => self.same(val, &Ty::Bool),
+            InstKind::Jump(t) => need(*t < self.f.blocks.len(), "no such block"),
+            InstKind::Branch { cond, yes, no } => {
+                need(
+                    *yes < self.f.blocks.len() && *no < self.f.blocks.len(),
+                    "no such block",
+                )?;
+                self.same(cond, &Ty::Bool)
+            }
+            InstKind::Return(o) => self.same(o, &self.f.ret),
+            InstKind::Fault(_) => Ok(()),
+        }
+    }
+
+    fn result(&self, d: &Ty, k: IntK, dst: &Place, after: &[Inst]) -> R<()> {
+        need(self.prog.int_kind(d) == Some(k), "wrong result type")?;
+        let (lo, hi) = self.prog.bounds(d).ok_or("expected an integer")?;
+        if (lo, hi) == (k.min(), k.max()) || !dst.proj.is_empty() {
+            return Ok(());
+        }
+        if self.f.slots[dst.slot].temp
+            && matches!(after.first().map(|i| &i.kind), Some(InstKind::Jump(_)))
+        {
+            // The step of a `for` loop, which stops at the upper bound.
+            return Ok(());
+        }
+        need(
+            matches!(after.first().map(|i| &i.kind), Some(InstKind::CheckRange { val: Op::Load(p), lo: l, hi: h }) if p == dst && *l >= lo && *h <= hi),
+            "result without check_range",
+        )
     }
 }

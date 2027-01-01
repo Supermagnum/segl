@@ -1,6 +1,6 @@
 # Porting C++ to Segl
 
-This guide uses the example in `examples/porting/cpp/`. No Segl compiler exists. The Segl files were checked only by reading.
+This guide uses the example in `examples/porting/cpp/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
 
 ## Concept map
 

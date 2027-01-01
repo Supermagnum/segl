@@ -1,0 +1,9 @@
+-- test: M29-38
+-- expect: compile-pass
+container body Test
+
+   fn f(s: &mut [i32]) is
+      s[0] := 3
+      s[1] += 1
+   end
+end

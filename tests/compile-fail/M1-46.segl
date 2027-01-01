@@ -1,0 +1,12 @@
+-- test: M1-46
+-- expect: compile-fail
+-- error: E0201 at 10:4
+container body Test
+
+   type C is record
+      r: Option<i32>
+   end
+
+   impl Copy for C
+   end
+end

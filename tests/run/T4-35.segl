@@ -1,0 +1,10 @@
+-- test: T4-35
+-- expect: fault
+-- fault: F-DIVZERO
+container body Test
+
+   test "t" is
+      let a := 1
+      let c := wrapping_div(a, 0)
+   end
+end

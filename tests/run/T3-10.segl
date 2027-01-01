@@ -1,0 +1,17 @@
+-- test: T3-10
+-- expect: run-pass
+container body Test
+
+   type B is range 0 .. 5000000000
+
+   type N is range -5 .. 5
+
+   test "t" is
+      let a: B := 4000000000
+      let b: i64 := a + a
+      assert(b == 8000000000)
+      let c: N := -5
+      let d: N := -c
+      assert(d == 5)
+   end
+end

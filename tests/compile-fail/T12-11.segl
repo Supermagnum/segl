@@ -1,0 +1,9 @@
+-- test: T12-11
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn f() is
+      let r := None
+   end
+end

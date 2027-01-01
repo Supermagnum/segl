@@ -1,6 +1,6 @@
 # Porting CUDA to Segl
 
-Segl programs cannot run on a GPU in version 1. This guide ports a small vector add to an ordinary loop on the CPU. The example is in `examples/porting/cuda/`. No Segl compiler exists. The Segl files were checked only by reading.
+Segl programs cannot run on a GPU in version 1. This guide ports a small vector add to an ordinary loop on the CPU. The example is in `examples/porting/cuda/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
 
 `--accel gpu` speeds up the compiler. It does not run Segl programs on a GPU.
 

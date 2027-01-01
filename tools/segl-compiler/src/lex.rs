@@ -21,12 +21,64 @@ pub struct Token {
 }
 
 const KEYWORDS: &[&str] = &[
-    "all", "and", "any", "at", "body", "bool", "break", "bridge", "const", "container",
-    "continue", "delta", "elsif", "else", "end", "enum", "every", "false", "fn", "for", "if",
-    "impl", "in", "invariant", "is", "layout", "let", "loop", "match", "mut", "new", "not",
-    "or", "post", "pre", "priority", "private", "profile", "protected", "range", "record",
-    "requires", "return", "select", "self", "signed_by", "stack", "task", "test", "then",
-    "trait", "true", "type", "use", "version", "when", "while", "within",
+    "all",
+    "and",
+    "any",
+    "at",
+    "body",
+    "bool",
+    "break",
+    "bridge",
+    "const",
+    "container",
+    "continue",
+    "delta",
+    "elsif",
+    "else",
+    "end",
+    "enum",
+    "every",
+    "false",
+    "fn",
+    "for",
+    "if",
+    "impl",
+    "in",
+    "invariant",
+    "is",
+    "layout",
+    "let",
+    "loop",
+    "match",
+    "mut",
+    "new",
+    "not",
+    "or",
+    "post",
+    "pre",
+    "priority",
+    "private",
+    "profile",
+    "protected",
+    "range",
+    "record",
+    "requires",
+    "return",
+    "select",
+    "self",
+    "signed_by",
+    "stack",
+    "task",
+    "test",
+    "then",
+    "trait",
+    "true",
+    "type",
+    "use",
+    "version",
+    "when",
+    "while",
+    "within",
 ];
 
 fn is_bidi(c: char) -> bool {
@@ -345,12 +397,7 @@ impl Lexer {
         self.maybe_duration(Kind::Int(s), line, column)
     }
 
-    fn maybe_duration(
-        &mut self,
-        kind: Kind,
-        line: u32,
-        column: u32,
-    ) -> Result<Token, Vec<Error>> {
+    fn maybe_duration(&mut self, kind: Kind, line: u32, column: u32) -> Result<Token, Vec<Error>> {
         let save_i = self.i;
         let save_line = self.line;
         let save_col = self.column;
@@ -432,9 +479,16 @@ impl Lexer {
                         self.bump();
                         let h2 = self.peek();
                         match (h1, h2) {
-                            (Some(a), Some(b)) if a.is_ascii_hexdigit() && b.is_ascii_hexdigit() => {
+                            (Some(a), Some(b))
+                                if a.is_ascii_hexdigit() && b.is_ascii_hexdigit() =>
+                            {
                                 self.bump();
                                 let v = u8::from_str_radix(&format!("{a}{b}"), 16).unwrap();
+                                if v > 0x7f {
+                                    return Err(
+                                        self.err("", "not supported yet: \\x escape above 7f")
+                                    );
+                                }
                                 s.push(v as char);
                             }
                             _ => return Err(self.err("E0001", "invalid hex escape")),
@@ -618,9 +672,27 @@ fn ignored_after(kind: &Kind) -> bool {
     match kind {
         Kind::Symbol(s) => matches!(
             *s,
-            "," | ":=" | "->" | "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<=" | ">="
-                | "|" | "^" | "&" | "<<" | ">>" | ".." | "+=" | "-=" | "*=" | "/="
-
+            "," | ":="
+                | "->"
+                | "+"
+                | "-"
+                | "*"
+                | "/"
+                | "%"
+                | "=="
+                | "!="
+                | "<="
+                | ">="
+                | "|"
+                | "^"
+                | "&"
+                | "<<"
+                | ">>"
+                | ".."
+                | "+="
+                | "-="
+                | "*="
+                | "/="
         ),
         Kind::Keyword("and" | "or") => true,
         _ => false,

@@ -1,0 +1,12 @@
+-- test: M29-37
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let mut s := String.new()
+      s.push_str("a")
+      let r := s.as_str()
+      let b := r == "a"
+      s.clear()
+   end
+end

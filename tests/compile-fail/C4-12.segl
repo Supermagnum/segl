@@ -1,0 +1,10 @@
+-- test: C4-12
+-- expect: compile-fail
+-- error: E0403 at 7:12
+container body Test
+
+   fn g(o: Option<i32>)
+      post old(o) == o
+   is
+   end
+end

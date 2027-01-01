@@ -1,0 +1,20 @@
+-- test: T4-37
+-- expect: run-pass
+container body Test
+
+   fn none(o: Option<i32>) -> bool is
+      match o is
+         when Some(_) => return false
+         when None => return true
+      end
+   end
+
+   test "t" is
+      assert(none(checked_add(2147483647, 1)))
+      assert(not none(checked_add(2147483646, 1)))
+      assert(none(checked_sub(-2147483648, 1)))
+      assert(none(checked_mul(65536, 65536)))
+      assert(none(checked_div(-2147483648, -1)))
+      assert(not none(checked_div(7, 2)))
+   end
+end

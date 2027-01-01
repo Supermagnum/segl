@@ -1,0 +1,25 @@
+-- test: M24-19
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn look(r: &Rec) is
+   end
+
+   fn f() is
+      let mut a := mk()
+      let r := &a
+      loop
+         look(r)
+         break
+      end
+      a.n := 1
+   end
+end

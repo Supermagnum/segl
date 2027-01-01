@@ -1,0 +1,12 @@
+-- test: M32-28
+-- expect: compile-fail
+-- error: E0303 at 9:17
+container body Test
+
+   fn f(o: Result<i32, &i32>) -> Result<bool, &i32> is
+      let a := 1
+      let p: Result<i32, &i32> := Err(&a)
+      let r := p?
+      return Ok(true)
+   end
+end

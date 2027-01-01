@@ -1,0 +1,10 @@
+-- test: T12-35
+-- expect: compile-pass
+container body Test
+
+   fn g() -> i32 is
+      loop
+         return 1
+      end
+   end
+end

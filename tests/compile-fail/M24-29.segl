@@ -1,0 +1,15 @@
+-- test: M24-29
+-- expect: compile-fail
+-- error: E0302 at 11:13
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn g(r: &mut Rec) -> &mut Rec
+      post r.n > 0
+   is
+      return r
+   end
+end

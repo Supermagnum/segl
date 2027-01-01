@@ -1,0 +1,2 @@
+kind = "service"
+targets = ["linux-x86_64"]

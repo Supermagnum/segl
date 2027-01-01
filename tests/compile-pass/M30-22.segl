@@ -1,0 +1,12 @@
+-- test: M30-22
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let x := 1
+      let a := Some(&x)
+      let b := (&x, 2)
+      let c := [&x, &x]
+      let d: Result<&i32, i32> := Ok(&x)
+   end
+end

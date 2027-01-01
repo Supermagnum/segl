@@ -1,0 +1,11 @@
+-- test: W1-1
+-- expect: run-pass
+container body Test
+
+   fn main() is
+   end
+
+   test "t" is
+      assert(true)
+   end
+end

@@ -1,6 +1,6 @@
 # Porting a CMake project to Segl
 
-CMake is a build system. This guide ports the project structure, not CMake language features. The example is in `examples/porting/cmake/`. No Segl compiler exists. The Segl files were checked only by reading.
+CMake is a build system. This guide ports the project structure, not CMake language features. The example is in `examples/porting/cmake/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
 
 ## Concept map
 
@@ -37,7 +37,7 @@ The Segl library is in `examples/porting/cmake/clamp/`. It has `clamp.spec.segl`
 
 A project can keep CMake for its C or C++ part while one library is rewritten as Segl. The Segl side is a separate container. The CMake side stays a CMake project. Version 1 does not define a mixed CMake and Segl build file. Do not invent one.
 
-When a Segl compiler exists, the Segl library is built with `segl build`. Until then, the Segl files are only text.
+`seglc check` and `seglc test` work on the Segl library.
 
 ## What changed and why
 

@@ -1,0 +1,16 @@
+-- test: M25-25
+-- expect: compile-fail
+-- error: E0302 at 14:15
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn both(a: &mut Rec, b: &Rec) is
+   end
+
+   fn f(r: &mut Rec) is
+      both(r, r)
+   end
+end

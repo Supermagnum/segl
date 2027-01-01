@@ -1,0 +1,9 @@
+-- test: M15-12
+-- expect: compile-fail
+-- error: E0201 at 7:18
+container body Test
+
+   fn f(a: [i32; 2], b: [i32; 2]) is
+      let c := a == b
+   end
+end

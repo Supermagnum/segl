@@ -1,0 +1,12 @@
+-- test: T7-20
+-- expect: compile-pass
+container body Test
+
+   fn f(e: Option<bool>) is
+      match e is
+         when Some(true) => ()
+         when Some(false) => ()
+         when None => ()
+      end
+   end
+end

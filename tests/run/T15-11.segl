@@ -1,0 +1,15 @@
+-- test: T15-11
+-- expect: run-pass
+container body Test
+
+   fn fib(n: i32) -> i32 is
+      if n < 2 then
+         return n
+      end
+      return fib(n - 1) + fib(n - 2)
+   end
+
+   test "t" is
+      assert(fib(10) == 55)
+   end
+end

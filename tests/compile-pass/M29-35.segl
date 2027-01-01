@@ -1,0 +1,13 @@
+-- test: M29-35
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let mut v: Vec<i32> := Vec.new()
+      v.push(1)
+      for x in v loop
+         let y := *x
+      end
+      let z := v.pop()
+   end
+end

@@ -1,0 +1,20 @@
+-- test: C3-10
+-- expect: compile-fail
+-- error: E0401 at 17:11
+container body Test
+
+   type C is record
+      n: i32
+   end
+
+   impl C
+      fn d(&mut self) -> bool is
+         return true
+      end
+   end
+
+   fn g(c: &mut C)
+      pre c.d()
+   is
+   end
+end

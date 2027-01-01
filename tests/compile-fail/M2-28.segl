@@ -1,0 +1,11 @@
+-- test: M2-28
+-- expect: compile-fail
+-- error: E0302 at 8:10
+container body Test
+
+   fn f() is
+      for i in 1 .. 2 loop
+         i := 3
+      end
+   end
+end

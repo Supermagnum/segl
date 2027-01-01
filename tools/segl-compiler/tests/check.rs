@@ -86,7 +86,11 @@ fn compile_fail_stage2_reports_spec_error() {
         let needle = format!("{code}");
         assert!(err.contains(&needle), "{}: {err}", path.display());
         let pos = format!("{line}:{col}");
-        assert!(err.contains(&pos), "{} expected {pos}: {err}", path.display());
+        assert!(
+            err.contains(&pos),
+            "{} expected {pos}: {err}",
+            path.display()
+        );
     }
     assert!(n >= 10, "expected stage 2 compile-fail tests");
 }
@@ -119,7 +123,10 @@ fn porting_examples_typecheck() {
     collect_segl(&repo_root().join("examples/porting"), &mut files);
     files.sort();
     for path in files {
-        if path.file_name().and_then(|s| s.to_str()).is_some_and(|n| n.ends_with(".spec.segl"))
+        if path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|n| n.ends_with(".spec.segl"))
         {
             continue;
         }

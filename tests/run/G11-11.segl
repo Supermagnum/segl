@@ -1,0 +1,18 @@
+-- test: G11-11
+-- expect: run-pass
+container body Test
+
+   fn set(s: &mut [i32]) is
+      s[0] := 9
+   end
+
+   fn rd(s: &[i32]) -> i32 is
+      return s[0]
+   end
+
+   test "t" is
+      let mut a := [1, 2]
+      set(&mut a)
+      assert(rd(&a) == 9)
+   end
+end

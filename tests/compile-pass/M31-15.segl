@@ -1,0 +1,17 @@
+-- test: M31-15
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn opt(r: &Rec) -> Option<&Rec> is
+      return Some(r)
+   end
+
+   fn g(r: &Rec) -> Option<&Rec> is
+      let s := opt(r)?
+      return Some(s)
+   end
+end

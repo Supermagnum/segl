@@ -1,6 +1,6 @@
 # Porting Objective-C to Segl
 
-This guide uses the example in `examples/porting/objective-c/`. No Segl compiler exists. The Segl files were checked only by reading.
+This guide uses the example in `examples/porting/objective-c/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
 
 Apple platforms are not Segl targets in version 1. Section 13.2 lists `xous-rv32` and three Linux targets. Cocoa and UIKit code cannot be ported.
 
@@ -91,4 +91,4 @@ Swizzling, `performSelector`, and other runtime changes have no equivalent. Name
 - Cocoa and UIKit.
 - ARC retain cycles as Objective-C writes them.
 - Categories, blocks (`T27`), swizzling and other runtime features.
-- Any claim that this port compiles. No compiler exists.
+- Any claim that this port compiles. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.

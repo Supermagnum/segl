@@ -1,0 +1,10 @@
+-- test: M29-33
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      for x in [1, 2, 3] loop
+         let y := *x
+      end
+   end
+end

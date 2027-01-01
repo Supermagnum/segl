@@ -32,7 +32,12 @@ fn header_fault(path: &Path) -> Option<String> {
 #[test]
 fn run_pass_tests_finish_in_interpreter() {
     let mut files = Vec::new();
-    collect_segl(&repo_root().join("tests/run-pass"), &mut files);
+    collect_segl(&repo_root().join("tests/run"), &mut files);
+    files.retain(|f| {
+        fs::read_to_string(f)
+            .unwrap()
+            .contains("-- expect: run-pass")
+    });
     files.sort();
     assert!(!files.is_empty(), "expected run-pass tests");
     let bin = env!("CARGO_BIN_EXE_seglc");
@@ -42,19 +47,15 @@ fn run_pass_tests_finish_in_interpreter() {
             .output()
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
-        assert_eq!(
-            out.status.code(),
-            Some(0),
-            "{}: {err}",
-            path.display()
-        );
+        assert_eq!(out.status.code(), Some(0), "{}: {err}", path.display());
     }
 }
 
 #[test]
 fn fault_tests_report_spec_fault() {
     let mut files = Vec::new();
-    collect_segl(&repo_root().join("tests/fault"), &mut files);
+    collect_segl(&repo_root().join("tests/run"), &mut files);
+    files.retain(|f| fs::read_to_string(f).unwrap().contains("-- expect: fault"));
     files.sort();
     assert!(!files.is_empty(), "expected fault tests");
     let bin = env!("CARGO_BIN_EXE_seglc");
@@ -68,13 +69,17 @@ fn fault_tests_report_spec_fault() {
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{}: {err}", path.display());
-        assert!(err.contains(&code), "{} expected {code}: {err}", path.display());
+        assert!(
+            err.contains(&code),
+            "{} expected {code}: {err}",
+            path.display()
+        );
     }
 }
 
 #[test]
 fn emit_sir_is_identical_twice() {
-    let path = repo_root().join("tests/run-pass/T3-1.segl");
+    let path = repo_root().join("tests/run/T3-1.segl");
     let bin = env!("CARGO_BIN_EXE_seglc");
     let out1 = Command::new(bin)
         .args(["emit-sir", path.to_str().unwrap()])
@@ -84,7 +89,12 @@ fn emit_sir_is_identical_twice() {
         .args(["emit-sir", path.to_str().unwrap()])
         .output()
         .unwrap();
-    assert_eq!(out1.status.code(), Some(0), "{}", String::from_utf8_lossy(&out1.stderr));
+    assert_eq!(
+        out1.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out1.stderr)
+    );
     assert_eq!(out1.stdout, out2.stdout);
     assert_eq!(out1.stderr, out2.stderr);
 }
@@ -105,13 +115,14 @@ fn emit_sir_refuses_compile_fail() {
 
 #[test]
 fn sir_checker_refuses_add_without_overflow_check() {
-    let path = repo_root().join("tests/run-pass/T3-1.segl");
+    let path = repo_root().join("tests/run/T3-1.segl");
     let mut prog = lower_path(&path).unwrap_or_else(|e| panic!("{e:?}"));
     let mut stripped = false;
     for f in &mut prog.functions {
         for b in &mut f.blocks {
             let before = b.insts.len();
-            b.insts.retain(|i| !matches!(i.kind, segl_compiler::InstKind::CheckOverflow { .. }));
+            b.insts
+                .retain(|i| !matches!(i.kind, segl_compiler::InstKind::CheckOverflow { .. }));
             if b.insts.len() != before {
                 stripped = true;
             }
@@ -124,7 +135,7 @@ fn sir_checker_refuses_add_without_overflow_check() {
 
 #[test]
 fn interpreter_matches_run_pass_without_cli() {
-    let path = repo_root().join("tests/run-pass/LEN-1.segl");
+    let path = repo_root().join("tests/run/LEN-1.segl");
     let prog = lower_path(&path).unwrap();
     check_sir(&prog).unwrap();
     let results = run_sir(&prog).unwrap();

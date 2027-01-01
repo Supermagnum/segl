@@ -1,0 +1,13 @@
+-- test: T2-15
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type P is range 0 .. 100
+
+   test "t" is
+      let mut a: P := 1
+      let b := 101
+      a := b
+   end
+end

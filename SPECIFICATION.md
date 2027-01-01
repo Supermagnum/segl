@@ -1325,11 +1325,11 @@ Each instruction names its result slot when it produces a value, and the source 
 |---|---|
 | `const` | A constant value |
 | `load` | Read a local slot or a borrowed place |
-| `store` | Write a place. A range store is followed by `check_range` |
+| `store` | Write a place. A range store comes after its `check_range` |
 | `add`, `sub`, `mul`, `div`, `rem` | Arithmetic. Overflow uses `check_overflow`. Division and remainder use `check_divzero` |
 | `and`, `or`, `not`, `cmp` | Boolean and comparison |
 | `field` | Name a record field |
-| `index` | Name an array, slice or `Vec` element. Followed by `check_bounds` except for `Vec.get` (`V13`) |
+| `index` | Name an array, slice or `Vec` element. Comes after its `check_bounds`, except for `Vec.get` (`V13`) |
 | `call` | Call a function with moved or borrowed arguments |
 | `move` | Move a value. The old place is unusable |
 | `borrow` | Make `&T` |
@@ -1352,7 +1352,7 @@ A `?` on `Result` or `Option` becomes a branch on the constructor and a return o
 
 Ownership is checked on SIR, not on the source tree (section 6.1).
 
-Every check MUST be its own instruction. A later stage MUST NOT remove a check unless `C2` allows it. If `C2` removes a check, SIR still records that the check was proved.
+A check comes before the operation it guards. Every check MUST be its own instruction. A later stage MUST NOT remove a check unless `C2` allows it. If `C2` removes a check, SIR still records that the check was proved.
 
 - **V1.** Withdrawn. Not reused.
 - **V2.** Withdrawn. Not reused.

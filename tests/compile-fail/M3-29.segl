@@ -1,0 +1,10 @@
+-- test: M3-29
+-- expect: compile-fail
+-- error: E0303 at 8:14
+container body Test
+
+   fn g(r: &[i32]) -> [i32] is
+      let a := [1, 2]
+      return a[0 .. 1]
+   end
+end

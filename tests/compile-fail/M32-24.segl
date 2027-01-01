@@ -1,0 +1,10 @@
+-- test: M32-24
+-- expect: compile-fail
+-- error: E0303 at 8:14
+container body Test
+
+   fn f() -> str is
+      let s := String.new()
+      return s.as_str()
+   end
+end

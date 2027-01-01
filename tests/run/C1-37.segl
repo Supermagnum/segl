@@ -1,0 +1,23 @@
+-- test: C1-37
+-- expect: fault
+-- fault: F-POST
+container body Test
+
+   fn g(o: Option<i32>) -> Option<i32>
+      post is_some(&result)
+   is
+      let v := o?
+      return Some(v)
+   end
+
+   fn is_some(o: &Option<i32>) -> bool is
+      match o is
+         when Some(_) => return true
+         when None => return false
+      end
+   end
+
+   test "t" is
+      let x := g(None)
+   end
+end

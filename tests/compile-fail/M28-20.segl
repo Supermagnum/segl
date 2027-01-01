@@ -1,0 +1,18 @@
+-- test: M28-20
+-- expect: compile-fail
+-- error: E0301 at 16:14
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   type Pair is record
+      a: Rec
+      b: Rec
+   end
+
+   fn g(p: Pair) -> Rec is
+      return p.a
+   end
+end

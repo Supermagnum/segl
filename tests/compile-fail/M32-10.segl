@@ -1,0 +1,8 @@
+-- test: M32-10
+-- expect: compile-fail
+-- error: E0201 at 6:12
+container body Test
+
+   fn g(v: &&i32) is
+   end
+end

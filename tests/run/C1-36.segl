@@ -1,0 +1,23 @@
+-- test: C1-36
+-- expect: run-pass
+container body Test
+
+   type C is record
+      n: i32
+   end
+
+   fn g(c: &mut C) -> i32
+      pre c.n > 0
+      post c.n == old(c.n) + 1
+      post result == c.n
+   is
+      c.n += 1
+      return c.n
+   end
+
+   test "t" is
+      let mut c := C { n: 1 }
+      assert(g(&mut c) == 2)
+      assert(c.n == 2)
+   end
+end

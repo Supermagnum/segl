@@ -1,0 +1,15 @@
+-- test: M25-19
+-- expect: compile-fail
+-- error: E0302 at 12:16
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn f(r: &mut Rec) is
+      let s := &mut *r
+      let x := r.n
+      let y := s.n
+   end
+end

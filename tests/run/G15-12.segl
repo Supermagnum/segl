@@ -1,0 +1,30 @@
+-- test: G15-12
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let mut i := 0
+      let mut s := 0
+      while i < 10 loop
+         i += 1
+         if i == 3 then
+            continue
+         elsif i == 8 then
+            break
+         else
+            s += i
+         end
+      end
+      assert(s == 25)
+      loop
+         for j in 1 .. 5 loop
+            if j == 2 then
+               break
+            end
+            s += 100
+         end
+         break
+      end
+      assert(s == 125)
+   end
+end

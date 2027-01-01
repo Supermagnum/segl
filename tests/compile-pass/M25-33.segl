@@ -1,0 +1,13 @@
+-- test: M25-33
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn f(r: &mut Rec) is
+      r.n := r.n + 1
+      r.n += r.n
+   end
+end

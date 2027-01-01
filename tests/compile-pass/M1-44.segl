@@ -1,0 +1,17 @@
+-- test: M1-44
+-- expect: compile-pass
+container body Test
+
+   type C is record
+      n: i32
+   end
+
+   impl Copy for C
+   end
+
+   fn f() is
+      let a := C { n: 1 }
+      let b := a
+      let c := a
+   end
+end

@@ -1,0 +1,21 @@
+-- test: C1-26
+-- expect: fault
+-- fault: F-INVARIANT
+container body Test
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   fn g(c: &mut C, o: Option<i32>) -> Option<i32> is
+      c.n := -1
+      let v := o?
+      return Some(v)
+   end
+
+   test "t" is
+      let mut c := C { n: 1 }
+      let x := g(&mut c, None)
+   end
+end

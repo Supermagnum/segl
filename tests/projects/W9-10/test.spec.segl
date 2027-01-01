@@ -1,0 +1,7 @@
+-- test: W9-10
+-- expect: run-pass
+-- main: F-ASSERT
+container Test version 1.0.0
+   profile server
+
+end

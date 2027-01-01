@@ -2,7 +2,7 @@
 
 These guides show how a small part of a project can be written as Segl.
 
-No Segl compiler exists. The Segl code in these guides has been checked only by reading it against the grammar in specification section 4 and the rules that the specification already defines. Nothing here has been compiled or run.
+`seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
 
 ## Guides
 
@@ -29,7 +29,7 @@ The OpenCV guide is a plan, not a finished port.
 3. Turn limits into range types (`T2`) and assumptions into contracts (`C2`).
 4. Port the logic.
 5. Port the tests as `test` blocks.
-6. Replace the old part only after a compiler exists and the tests pass.
+6. Replace the old part only after the compiler supports what the part needs and the tests pass.
 
 ## What version 1 cannot express
 

@@ -1,0 +1,12 @@
+-- test: M2-34
+-- expect: compile-fail
+-- error: E0302 at 10:16
+container body Test
+
+   fn f() is
+      let mut x := 1
+      let r := &mut x
+      let s := &*r
+      let u := &mut *s
+   end
+end

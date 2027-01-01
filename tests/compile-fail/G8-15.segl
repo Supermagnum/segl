@@ -1,0 +1,9 @@
+-- test: G8-15
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn f(a: bool) is
+      let c := ~a
+   end
+end

@@ -1,0 +1,12 @@
+-- test: T7-22
+-- expect: compile-fail
+-- error: E0201 at 7:7
+container body Test
+
+   fn f(e: i32) is
+      match e is
+         when "a" => ()
+         when _ => ()
+      end
+   end
+end

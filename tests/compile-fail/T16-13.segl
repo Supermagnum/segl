@@ -1,0 +1,7 @@
+-- test: T16-13
+-- expect: compile-fail
+-- error: E0402 at 6:4
+container body Test
+
+   type A is range 0 .. 6
+end

@@ -1,0 +1,8 @@
+-- test: M22-1
+-- expect: compile-pass
+container body Test
+
+   fn f(v: &mut Vec<i32>) -> usize is
+      return v.len()
+   end
+end

@@ -1,0 +1,18 @@
+-- test: M1-39
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn take(r: Rec) is
+   end
+
+   fn f(o: Option<Rec>) is
+      match o is
+         when Some(r) => take(r)
+         when None => ()
+      end
+   end
+end

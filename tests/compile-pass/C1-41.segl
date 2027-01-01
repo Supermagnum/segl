@@ -1,0 +1,14 @@
+-- test: C1-41
+-- expect: compile-pass
+container body Test
+
+   fn g(s: String) -> usize
+      pre s.len() == 0
+   is
+      return s.len()
+   end
+
+   test "t" is
+      assert(g(String.new()) == 0)
+   end
+end

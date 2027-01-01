@@ -1,0 +1,9 @@
+-- test: T16-17
+-- expect: compile-fail
+-- error: E0402 at 12:7
+container body Test
+
+   type A is record
+      n: i32
+   end
+end

@@ -1,0 +1,36 @@
+-- test: M22-10
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   impl Rec
+      fn get(&self) -> i32 is
+         return self.n
+      end
+
+      fn inc(&mut self) is
+         self.n += 1
+      end
+
+      fn me(&self) -> &Rec is
+         return self
+      end
+
+      fn me_mut(&mut self) -> &mut Rec is
+         return self
+      end
+
+      fn inner(&self) -> &i32 is
+         return &self.n
+      end
+   end
+
+   fn f(r: &mut Rec) is
+      let x := r.get()
+      r.inc()
+      let y := r.get()
+   end
+end

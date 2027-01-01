@@ -1,0 +1,15 @@
+-- test: T4-29
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let a: i8 := 100
+      assert(wrapping_mul(a, 3) == 44)
+      let u: u8 := 200
+      assert(wrapping_mul(u, 2) == 144)
+      let m: i64 := -9223372036854775808
+      assert(wrapping_div(m, -1) == m)
+      let w: u64 := 18446744073709551615
+      assert(wrapping_mul(w, w) == 1)
+   end
+end

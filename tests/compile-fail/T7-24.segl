@@ -1,0 +1,9 @@
+-- test: T7-24
+-- expect: compile-fail
+-- error: E0201 at 7:24
+container body Test
+
+   fn f(e: (i32, i32)) is
+      let (a, b, c) := e
+   end
+end

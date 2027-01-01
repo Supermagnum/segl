@@ -1,0 +1,14 @@
+-- test: C3-11
+-- expect: compile-fail
+-- error: E0401 at 11:11
+container body Test
+
+   fn d(o: Option<&mut i32>) -> bool is
+      return true
+   end
+
+   fn g()
+      pre d(None)
+   is
+   end
+end

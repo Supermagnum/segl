@@ -1,0 +1,10 @@
+-- test: M2-32
+-- expect: compile-fail
+-- error: E0302 at 8:7
+container body Test
+
+   fn f() is
+      let v: Vec<i32> := Vec.new()
+      v.clear()
+   end
+end

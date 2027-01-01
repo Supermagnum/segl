@@ -1,0 +1,8 @@
+-- test: W2-3
+-- expect: compile-fail
+-- error: E0903 at 6:4
+container body Test
+
+   fn main(x: i32) is
+   end
+end

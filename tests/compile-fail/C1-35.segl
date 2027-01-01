@@ -1,0 +1,10 @@
+-- test: C1-35
+-- expect: compile-fail
+-- error: E0101 at 8:17
+container body Test
+
+   type C is record
+      n: i32
+      invariant m > 0
+   end
+end

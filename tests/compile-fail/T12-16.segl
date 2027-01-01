@@ -1,0 +1,9 @@
+-- test: T12-16
+-- expect: compile-fail
+-- error: E0201 at 7:7
+container body Test
+
+   fn g() -> i32 is
+      return
+   end
+end

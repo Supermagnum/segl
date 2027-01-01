@@ -1,0 +1,7 @@
+-- test: W3-1
+-- expect: compile-fail
+-- error: E0904 at 6:4
+container Test version 1.0.0
+   profile server
+
+end

@@ -1,0 +1,15 @@
+-- test: T2-11
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type P is range 0 .. 100
+
+   fn g(n: i32) -> P is
+      return n
+   end
+
+   test "t" is
+      let a := g(101)
+   end
+end

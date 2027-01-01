@@ -1,0 +1,11 @@
+-- test: T6-13
+-- expect: compile-fail
+-- error: E0201 at 9:21
+container body Test
+
+   type P is range 0 .. 100
+
+   fn f(a: P) is
+      let c: i32 := a
+   end
+end

@@ -1,0 +1,11 @@
+-- test: M28-30
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let mut p := (1, 2)
+      let r := &mut p.0
+      p.1 := 3
+      let x := *r
+   end
+end

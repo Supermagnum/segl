@@ -1,0 +1,9 @@
+-- test: T21-20
+-- expect: compile-fail
+-- error: E0202 at 7:21
+container body Test
+
+   fn f() is
+      let a: i32 := -2147483649
+   end
+end

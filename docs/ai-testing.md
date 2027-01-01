@@ -2,7 +2,7 @@
 
 This page tells AI tools such as Cursor and Claude how to plan, write and judge leak tests, tests of illegal operations, and fuzzing. It is text only. It is not a fuzzer.
 
-No Segl compiler exists. Language tests in this page cannot run yet. The container tool can be tested today.
+`seglc` exists in part. Tests that need tasks, channels, `Secret<T>` or other unsupported features cannot run yet. The container tool can be tested today.
 
 ## 1. Status and permission
 
@@ -15,8 +15,8 @@ Test only code and containers that belong to the project, on a local machine or 
 | Part | Can it be tested today? |
 |---|---|
 | Container pack, sign, attach, verify and verify-source | Yes. Use `tools/segl-container` and the published test keys. |
-| Segl lexer, parser, type checker, SIR and machine code | No. A Segl compiler must exist first. |
-| Segl programs, tasks, channels and `Secret<T>` | No. A Segl compiler must exist first. |
+| Segl lexer, parser, type checker, SIR and machine code | Yes for the lexer, parser, type checker and SIR. Machine code does not exist yet. |
+| Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks, channels and `Secret<T>` are not supported. |
 | Sealed containers, loaders and bridges | No. Those parts are not built. |
 
 Do not claim that a Segl test compiled or ran. Do not use real keys, PINs, recovery keys or the normal GnuPG folder.
@@ -34,7 +34,7 @@ Measuring is done by the test system from outside. Do not add a language functio
 
 ### Tests for Segl programs
 
-These tests need a compiler. Until then they are plans.
+These tests are plans. Only those for features `seglc` supports could run today.
 
 | Test | Steps | Expected result |
 |---|---|---|
@@ -131,11 +131,11 @@ This repository has no fuzzer. Do not write, generate, install or run one unless
 | Policy | Policy bytes | Refuse bad policy with `L-POLICY`. Never crash or hang. | Today |
 | Test container verify | Whole container | Accept only a valid test container. Refuse every changed file. | Today |
 | verify-source paths | Folder tree | Refuse a symbolic link, a device or a bad `N4` path with `L-SOURCE`. Never change the folder. | Today |
-| `segl.toml` | Build-file text | Refuse an unknown key or a missing required key. | When a compiler or a stricter packer exists |
-| Lexer | Segl source | Never crash or hang. Report `E0001` or `E0002` for bad input. | After a compiler exists |
-| Parser | Segl source | Never crash or hang. Report a syntax error. | After a compiler exists |
-| Type checker | Parsed source | Never crash or hang. Report the listed error code. | After a compiler exists |
-| SIR and machine code | Checked Segl | Segl source has no `unsafe` (`M6`). The same input gives the same SIR and the same machine code (`V6`). | After a compiler exists |
+| `segl.toml` | Build-file text | Refuse an unknown key or a missing required key. | Now, with `seglc` |
+| Lexer | Segl source | Never crash or hang. Report `E0001` or `E0002` for bad input. | Now, with `seglc` |
+| Parser | Segl source | Never crash or hang. Report a syntax error. | Now, with `seglc` |
+| Type checker | Parsed source | Never crash or hang. Report the listed error code. | Now, with `seglc` |
+| SIR and machine code | Checked Segl | Segl source has no `unsafe` (`M6`). The same input gives the same SIR and the same machine code (`V6`). | Now for SIR. Machine code later |
 | Channel messages | CBOR bytes | Refuse a bad message. Do not fault the process for a decode error (`P13`). | After a compiler and a service exist |
 | Sealed container header | Sealed bytes | Refuse a bad header with `L-SEAL`. Never crash or hang. | After sealing is built |
 | CPU compared with GPU output | Same compiler input | CPU and GPU give identical files and errors (`GA2`). | After GPU compiling exists |

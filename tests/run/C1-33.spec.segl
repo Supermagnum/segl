@@ -1,0 +1,11 @@
+-- test: C1-33
+-- expect: fault
+-- fault: F-INVARIANT
+container Test version 1.0.0
+   profile server
+
+   type P is private
+
+   fn g(p: &mut P)
+   fn mk() -> P
+end

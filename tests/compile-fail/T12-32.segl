@@ -1,0 +1,9 @@
+-- test: T12-32
+-- expect: compile-fail
+-- error: E0201 at 6:4
+container body Test
+
+   type R is enum
+      A(r: Option<R>)
+   end
+end

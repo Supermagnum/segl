@@ -1,0 +1,17 @@
+-- test: M32-20
+-- expect: compile-fail
+-- error: E0302 at 13:29
+container body Test
+
+   fn ch(o: &mut Option<i32>) -> bool is
+      return true
+   end
+
+   fn f() is
+      let mut o := Some(1)
+      match o is
+         when Some(r) if ch(&mut o) => ()
+         when _ => ()
+      end
+   end
+end

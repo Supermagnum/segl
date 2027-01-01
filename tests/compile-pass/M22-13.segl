@@ -1,0 +1,42 @@
+-- test: M22-13
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   type Pair is record
+      a: Rec
+      b: Rec
+   end
+
+   impl Rec
+      fn get(&self) -> i32 is
+         return self.n
+      end
+
+      fn inc(&mut self) is
+         self.n += 1
+      end
+
+      fn me(&self) -> &Rec is
+         return self
+      end
+
+      fn me_mut(&mut self) -> &mut Rec is
+         return self
+      end
+
+      fn inner(&self) -> &i32 is
+         return &self.n
+      end
+   end
+
+   impl Pair
+      fn g(&mut self) -> i32 is
+         self.a.inc()
+         return self.a.get() + self.b.get()
+      end
+   end
+end

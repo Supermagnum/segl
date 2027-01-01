@@ -1,0 +1,9 @@
+-- test: X2-1
+-- expect: compile-fail
+-- error: E0002 at 7:11
+container body Test
+
+   fn f() is
+      let é := 1
+   end
+end

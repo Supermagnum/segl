@@ -1,0 +1,12 @@
+-- test: T16-16
+-- expect: compile-pass
+container body Test
+
+   const K: i32 := 1
+
+   type A is range 0 .. 6
+
+   fn g() -> i32 is
+      return K
+   end
+end

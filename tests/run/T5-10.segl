@@ -1,0 +1,13 @@
+-- test: T5-10
+-- expect: run-pass
+container body Test
+
+   type M is new u8 range 0 .. 10
+
+   test "t" is
+      let a: M := 4
+      let b: M := 5
+      let c := a + b
+      assert(c == 9)
+   end
+end

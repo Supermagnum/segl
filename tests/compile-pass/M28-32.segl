@@ -1,0 +1,9 @@
+-- test: M28-32
+-- expect: compile-pass
+container body Test
+
+   fn f(r: &i32) is
+      let x := *r
+      let y := *r
+   end
+end

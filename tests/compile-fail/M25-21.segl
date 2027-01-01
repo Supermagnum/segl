@@ -1,0 +1,19 @@
+-- test: M25-21
+-- expect: compile-fail
+-- error: E0302 at 16:7
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn same_mut(r: &mut Rec) -> &mut Rec is
+      return r
+   end
+
+   fn f(r: &mut Rec) is
+      let s := same_mut(r)
+      r.n := 2
+      let x := s.n
+   end
+end

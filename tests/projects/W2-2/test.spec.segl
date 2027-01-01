@@ -1,0 +1,7 @@
+-- test: W2-2
+-- expect: compile-fail
+-- error: E0902 at 8:4
+container Test version 1.0.0
+   profile server
+
+end

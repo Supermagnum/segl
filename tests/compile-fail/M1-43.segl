@@ -1,0 +1,19 @@
+-- test: M1-43
+-- expect: compile-fail
+-- error: E0301 at 15:30
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn eat(r: Rec) -> bool is
+      return true
+   end
+   fn f(o: Option<Rec>) is
+      match o is
+         when Some(r) if eat(r) => ()
+         when _ => ()
+      end
+   end
+end

@@ -1,0 +1,40 @@
+-- test: G11-10
+-- expect: run-pass
+container body Test
+
+   type R is record
+      n: i32
+      m: [i32; 2]
+   end
+
+   fn inc(r: &mut R) -> &mut i32 is
+      r.n += 1
+      r.m[1] += 2
+      return &mut r.n
+   end
+
+   fn get(r: &R) -> &i32 is
+      return &r.m[1]
+   end
+
+   fn pick(r: &R, c: bool) -> Option<&i32> is
+      if c then
+         return Some(&r.n)
+      end
+      return None
+   end
+
+   test "t" is
+      let mut r := R { n: 1, m: [5, 6] }
+      let q := inc(&mut r)
+      let v := *q
+      assert(v == 2)
+      assert(*get(&r) == 8)
+      match pick(&r, true) is
+         when Some(p) => assert(*p == 2)
+         when None => assert(false)
+      end
+      let (a, b) := (&r.n, &r.m[0])
+      assert(*a + *b == 7)
+   end
+end

@@ -1,0 +1,9 @@
+-- test: C4-11
+-- expect: compile-fail
+-- error: E0101 at 7:14
+container body Test
+
+   fn g(x: i32) -> bool is
+      return result
+   end
+end

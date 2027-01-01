@@ -1,0 +1,9 @@
+-- test: M17-12
+-- expect: compile-fail
+-- error: E0303 at 7:14
+container body Test
+
+   fn g(a: i32) -> Result<&i32, i32> is
+      return Err(a)
+   end
+end

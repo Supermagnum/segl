@@ -1,0 +1,9 @@
+-- test: T12-18
+-- expect: compile-fail
+-- error: E0201 at 7:33
+container body Test
+
+   fn f() is
+      let a: (i32, bool) := (1, 2)
+   end
+end

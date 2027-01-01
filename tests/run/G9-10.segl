@@ -1,0 +1,10 @@
+-- test: G9-10
+-- expect: fault
+-- fault: F-DIVZERO
+container body Test
+
+   test "t" is
+      let z := 0
+      let c := 5 % z
+   end
+end

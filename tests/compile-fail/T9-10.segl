@@ -1,0 +1,10 @@
+-- test: T9-10
+-- expect: compile-fail
+-- error: E0205 at 6:4
+container body Test
+
+   type T is record layout u8
+      a: u8 at 0 .. 3
+      b: u8 at 5 .. 7
+   end
+end

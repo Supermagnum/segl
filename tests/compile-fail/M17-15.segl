@@ -1,0 +1,20 @@
+-- test: M17-15
+-- expect: compile-fail
+-- error: E0303 at 17:17
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   type Pair is record
+      a: Rec
+      b: Rec
+   end
+
+   impl Pair
+      fn g(a: &i32, b: &i32) -> &i32 is
+         return a
+      end
+   end
+end

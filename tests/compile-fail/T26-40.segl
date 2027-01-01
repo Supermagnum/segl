@@ -1,0 +1,10 @@
+-- test: T26-40
+-- expect: compile-fail
+-- error: E0201 at 8:18
+container body Test
+
+   type A is range 0 .. 9
+   fn f(a: A, b: i32) is
+      let z := a == b
+   end
+end

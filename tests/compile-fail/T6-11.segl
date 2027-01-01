@@ -1,0 +1,9 @@
+-- test: T6-11
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn f(a: i32) is
+      let c := u8.from(a)
+   end
+end

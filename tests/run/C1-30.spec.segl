@@ -1,0 +1,12 @@
+-- test: C1-30
+-- expect: run-pass
+container Test version 1.0.0
+   profile server
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   fn g(c: &C) -> i32
+end

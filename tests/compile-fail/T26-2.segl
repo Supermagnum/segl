@@ -4,7 +4,7 @@
 container body Test
 
    type A is range 1 .. 8
-   type B is new i64 range 1 .. 8
+   type B is range 0 .. 5000000000
 
    fn f(x: A, y: B) is
       let z := x + y

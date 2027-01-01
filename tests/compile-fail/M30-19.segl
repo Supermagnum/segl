@@ -1,0 +1,8 @@
+-- test: M30-19
+-- expect: compile-fail
+-- error: E0201 at 6:12
+container body Test
+
+   fn g(v: Vec<Option<&i32>>) is
+   end
+end

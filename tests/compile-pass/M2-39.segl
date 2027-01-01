@@ -1,0 +1,11 @@
+-- test: M2-39
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let mut p := (1, 2)
+      p.0 := 3
+      let mut xs := [1]
+      xs[0] := 2
+   end
+end

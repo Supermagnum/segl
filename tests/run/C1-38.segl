@@ -1,0 +1,14 @@
+-- test: C1-38
+-- expect: fault
+-- fault: F-POST
+container body Test
+
+   fn g(x: bool)
+      post x
+   is
+   end
+
+   test "t" is
+      g(false)
+   end
+end

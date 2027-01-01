@@ -1,0 +1,22 @@
+-- test: M1-54
+-- expect: compile-fail
+-- error: E0301 at 20:12
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn take(r: Rec) is
+   end
+
+   fn f() is
+      let mut a := mk()
+      take(a)
+      a := a
+   end
+end

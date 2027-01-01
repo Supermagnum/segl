@@ -1,0 +1,14 @@
+-- test: G12-11
+-- expect: compile-fail
+-- error: E0201 at 11:19
+container body Test
+
+   fn h() -> Result<i32, bool> is
+      return Ok(1)
+   end
+
+   fn g() -> Result<i32, i32> is
+      let v := h()?
+      return Ok(v)
+   end
+end

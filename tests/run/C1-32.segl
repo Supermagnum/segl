@@ -1,0 +1,24 @@
+-- test: C1-32
+-- expect: run-pass
+container body Test
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   fn h(c: &mut C) is
+      c.n := -1
+   end
+
+   fn g() -> i32 is
+      let mut c := C { n: 1 }
+      h(&mut c)
+      c.n := 5
+      return c.n
+   end
+
+   test "t" is
+      assert(g() == 5)
+   end
+end

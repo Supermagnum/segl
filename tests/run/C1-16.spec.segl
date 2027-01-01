@@ -1,0 +1,17 @@
+-- test: C1-16
+-- expect: fault
+-- fault: F-INVARIANT
+container Test version 1.0.0
+   profile server
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   type W is record
+      c: C
+   end
+
+   fn g() -> W
+end

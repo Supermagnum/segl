@@ -1,0 +1,15 @@
+-- test: M29-22
+-- expect: compile-fail
+-- error: E0302 at 12:7
+container body Test
+
+   fn f() is
+      let mut xs := [1, 2]
+      let mut r := &xs[0]
+      for x in xs loop
+         r := x
+      end
+      xs[0] := 5
+      let y := *r
+   end
+end

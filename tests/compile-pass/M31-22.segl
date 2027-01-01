@@ -1,0 +1,16 @@
+-- test: M31-22
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn tup(r: &Rec) -> (&Rec, i32) is
+      return (r, 1)
+   end
+
+   fn g(r: &Rec) -> (&Rec, i32) is
+      return tup(r)
+   end
+end

@@ -1,0 +1,15 @@
+-- test: T13-10
+-- expect: compile-fail
+-- error: E0204 at 12:10
+container body Test
+
+   fn g() -> Result<i32, i32> is
+      return Ok(1)
+   end
+
+   fn f() is
+      if true then
+         g()
+      end
+   end
+end

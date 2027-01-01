@@ -1,0 +1,16 @@
+-- test: M1-40
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn f(o: Option<Rec>) is
+      match o is
+         when Some(_) => ()
+         when None => ()
+      end
+      let c := o
+   end
+end

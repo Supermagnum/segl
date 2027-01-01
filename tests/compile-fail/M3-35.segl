@@ -1,0 +1,30 @@
+-- test: M3-35
+-- expect: compile-fail
+-- error: E0303 at 27:20
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn look(r: &Rec) is
+   end
+
+   fn same(r: &Rec) -> &Rec is
+      return r
+   end
+
+   fn f() is
+      let a := mk()
+      let mut r := &a
+      for i in 1 .. 2 loop
+         look(r)
+         let b := mk()
+         r := same(&b)
+      end
+   end
+end

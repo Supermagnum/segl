@@ -1,0 +1,19 @@
+-- test: T7-11
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let mut k := 0
+      match (1, true) is
+         when (1, false) => k := 1
+         when (n, true) => k := n + 1
+         when (_, false) => k := 9
+      end
+      assert(k == 2)
+      match "b" is
+         when "a" => assert(false)
+         when "b" => ()
+         when _ => assert(false)
+      end
+   end
+end

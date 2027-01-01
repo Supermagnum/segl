@@ -1,0 +1,9 @@
+-- test: T16-16
+-- expect: compile-pass
+container Test version 1.0.0
+   profile server
+
+   const K: i32 := 1
+
+   type A is private
+end

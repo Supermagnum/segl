@@ -1,0 +1,18 @@
+-- test: T7-21
+-- expect: compile-fail
+-- error: E0201 at 13:7
+container body Test
+
+   type E is enum
+      A
+      B(n: i32)
+      C(x: bool, y: i32)
+   end
+
+   fn f(e: E) is
+      match e is
+         when B => ()
+         when _ => ()
+      end
+   end
+end

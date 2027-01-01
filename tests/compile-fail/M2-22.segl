@@ -1,0 +1,13 @@
+-- test: M2-22
+-- expect: compile-fail
+-- error: E0302 at 11:7
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn f(r: &Rec) is
+      r.n := 2
+   end
+end

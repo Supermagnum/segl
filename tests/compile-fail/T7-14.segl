@@ -1,0 +1,19 @@
+-- test: T7-14
+-- expect: compile-fail
+-- error: E0203 at 13:7
+container body Test
+
+   type E is enum
+      A
+      B(n: i32)
+      C(x: bool, y: i32)
+   end
+
+   fn f(e: E, c: bool) is
+      match e is
+         when A => ()
+         when B(_) if c => ()
+         when C(_, _) => ()
+      end
+   end
+end

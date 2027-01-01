@@ -1,0 +1,18 @@
+-- test: M2-24
+-- expect: compile-fail
+-- error: E0302 at 16:16
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   type Pair is record
+      a: Rec
+      b: Rec
+   end
+
+   fn f(p: &Pair) is
+      let r := &mut p.a
+   end
+end

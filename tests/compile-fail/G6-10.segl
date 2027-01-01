@@ -1,0 +1,8 @@
+-- test: G6-10
+-- expect: compile-fail
+-- error: E0102 at 6:4
+container body Test
+
+   fn result() is
+   end
+end

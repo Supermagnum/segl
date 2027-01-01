@@ -1,0 +1,8 @@
+-- test: T16-23
+-- expect: compile-fail
+-- error: E0102 at 6:4
+container body Test
+
+   fn g(a: i32, a: i32) is
+   end
+end

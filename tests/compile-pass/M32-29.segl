@@ -1,0 +1,23 @@
+-- test: M32-29
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn bump(r: &mut Rec) is
+      r.n += 1
+   end
+
+   fn f() is
+      let mut a := Rec { n: 1 }
+      let mut b := Rec { n: 1 }
+      let mut r := &mut a
+      let s := &mut *r
+      r := &mut b
+      bump(s)
+      bump(r)
+      a.n := 1
+   end
+end

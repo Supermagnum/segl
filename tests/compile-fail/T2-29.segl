@@ -1,0 +1,9 @@
+-- test: T2-29
+-- expect: compile-fail
+-- error: E0202 at 8:18
+container body Test
+
+   type P is range 0 .. 100
+
+   const K: P := 101
+end

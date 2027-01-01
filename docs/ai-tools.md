@@ -2,7 +2,7 @@
 
 This page tells people which instruction file each tool reads, what AI tools are useful for here, and where they stop.
 
-A lexer and parser exist. They do not compile Segl. An AI tool cannot confirm that Segl code compiles or runs. The specified compiler produces machine code itself. It does not translate Segl to Rust.
+`seglc` checks Segl and runs tests in an interpreter. It produces no machine code. The specified compiler produces machine code itself. It does not translate Segl to Rust.
 
 ## Which file each tool reads
 

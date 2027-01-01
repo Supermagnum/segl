@@ -1,0 +1,24 @@
+-- test: M31-24
+-- expect: compile-fail
+-- error: E0302 at 21:7
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn opt(r: &Rec) -> Option<&Rec> is
+      return Some(r)
+   end
+
+   fn f() is
+      let mut a := mk()
+      let r := opt(&a)
+      a.n := 2
+      let z := r
+   end
+end

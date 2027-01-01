@@ -1,0 +1,7 @@
+-- test: T2-30
+-- expect: compile-fail
+-- error: E0201 at 6:4
+container body Test
+
+   type A is range 5 .. 4
+end

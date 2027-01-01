@@ -15,9 +15,9 @@ pub fn parse_bytes(path: &str, bytes: &[u8]) -> Result<ParseOk, Vec<Error>> {
         .stack_size(16 * 1024 * 1024)
         .spawn(move || parse_bytes_inner(&path, &bytes))
     {
-        Ok(handle) => handle.join().unwrap_or_else(|_| {
-            Err(vec![Error::new("", "parser stopped", "", 1, 1)])
-        }),
+        Ok(handle) => handle
+            .join()
+            .unwrap_or_else(|_| Err(vec![Error::new("", "parser stopped", "", 1, 1)])),
         Err(_) => Err(vec![Error::new("", "parser stopped", "", 1, 1)]),
     }
 }
@@ -29,6 +29,8 @@ fn parse_bytes_inner(path: &str, bytes: &[u8]) -> Result<ParseOk, Vec<Error>> {
         tokens,
         i: 0,
         nest: 0,
+        peak: 0,
+        in_expr: false,
     };
     match p.parse_file() {
         Ok(file) => Ok(ParseOk { file }),
@@ -41,6 +43,8 @@ struct Parser {
     tokens: Vec<Token>,
     i: usize,
     nest: usize,
+    peak: usize,
+    in_expr: bool,
 }
 
 impl Parser {
@@ -229,10 +233,12 @@ impl Parser {
         }
         self.eat_nl()?;
         let mut clauses = Vec::new();
+        let mut clause_pos = Vec::new();
         if kind == FileKind::Spec {
             loop {
                 self.skip_nl();
                 if self.check_kw("profile") || self.check_kw("requires") || self.check_kw("use") {
+                    clause_pos.push(self.here());
                     clauses.push(self.parse_clause()?);
                     self.eat_nl()?;
                 } else {
@@ -259,6 +265,7 @@ impl Parser {
             name,
             version,
             clauses,
+            clause_pos,
             decls,
             pos,
         })
@@ -677,11 +684,17 @@ impl Parser {
                 false
             };
             self.eat_kw("self")?;
-            return Ok(Param::SelfParam { mutable });
+            return Ok(Param::SelfParam {
+                mutable,
+                by_ref: true,
+            });
         }
         if self.check_kw("self") {
             self.bump();
-            return Ok(Param::SelfParam { mutable: false });
+            return Ok(Param::SelfParam {
+                mutable: false,
+                by_ref: false,
+            });
         }
         let name = self.eat_name()?;
         self.eat_sym(":")?;
@@ -961,6 +974,13 @@ impl Parser {
         Ok(self.ty(pos, TypeKind::Name { parts, args }))
     }
 
+    fn nested(&mut self, stops: &[&str]) -> Result<Vec<Stmt>, Error> {
+        self.enter()?;
+        let b = self.parse_block(stops)?;
+        self.leave();
+        Ok(b)
+    }
+
     fn parse_block(&mut self, stops: &[&str]) -> Result<Vec<Stmt>, Error> {
         let mut stmts = Vec::new();
         loop {
@@ -981,6 +1001,7 @@ impl Parser {
     }
 
     fn parse_stmt(&mut self) -> Result<Stmt, Error> {
+        let pos = self.here();
         if self.check_kw("let") {
             self.bump();
             let mutable = if self.check_kw("mut") {
@@ -999,6 +1020,7 @@ impl Parser {
             self.eat_sym(":=")?;
             let value = self.parse_expr()?;
             return Ok(Stmt::Let {
+                pos,
                 mutable,
                 pattern,
                 ty,
@@ -1008,17 +1030,20 @@ impl Parser {
         if self.check_kw("return") {
             self.bump();
             if matches!(self.kind(), Some(Kind::Nl) | None) || self.check_kw("end") {
-                return Ok(Stmt::Return(None));
+                return Ok(Stmt::Return { pos, value: None });
             }
-            return Ok(Stmt::Return(Some(self.parse_expr()?)));
+            return Ok(Stmt::Return {
+                pos,
+                value: Some(self.parse_expr()?),
+            });
         }
         if self.check_kw("break") {
             self.bump();
-            return Ok(Stmt::Break);
+            return Ok(Stmt::Break { pos });
         }
         if self.check_kw("continue") {
             self.bump();
-            return Ok(Stmt::Continue);
+            return Ok(Stmt::Continue { pos });
         }
         if self.check_kw("if") {
             return self.parse_if();
@@ -1035,18 +1060,18 @@ impl Parser {
                 None
             };
             self.eat_nl()?;
-            let body = self.parse_block(&["end"])?;
+            let body = self.nested(&["end"])?;
             self.eat_kw("end")?;
-            return Ok(Stmt::Loop { every, body });
+            return Ok(Stmt::Loop { pos, every, body });
         }
         if self.check_kw("while") {
             self.bump();
             let cond = self.parse_expr()?;
             self.eat_kw("loop")?;
             self.eat_nl()?;
-            let body = self.parse_block(&["end"])?;
+            let body = self.nested(&["end"])?;
             self.eat_kw("end")?;
-            return Ok(Stmt::While { cond, body });
+            return Ok(Stmt::While { pos, cond, body });
         }
         if self.check_kw("for") {
             self.bump();
@@ -1055,9 +1080,10 @@ impl Parser {
             let range = self.parse_range_expr()?;
             self.eat_kw("loop")?;
             self.eat_nl()?;
-            let body = self.parse_block(&["end"])?;
+            let body = self.nested(&["end"])?;
             self.eat_kw("end")?;
             return Ok(Stmt::For {
+                pos,
                 pattern,
                 range,
                 body,
@@ -1073,7 +1099,7 @@ impl Parser {
         } else {
             None
         };
-        Ok(Stmt::Expr { expr, assign })
+        Ok(Stmt::Expr { pos, expr, assign })
     }
 
     fn assign_op(&self) -> Option<AssignOp> {
@@ -1088,30 +1114,35 @@ impl Parser {
     }
 
     fn parse_if(&mut self) -> Result<Stmt, Error> {
+        let pos = self.here();
         self.eat_kw("if")?;
         let mut arms = Vec::new();
         let cond = self.parse_expr()?;
         self.eat_kw("then")?;
         self.eat_nl()?;
-        let body = self.parse_block(&["elsif", "else", "end"])?;
+        let body = self.nested(&["elsif", "else", "end"])?;
         arms.push((cond, body));
         while self.check_kw("elsif") {
             self.bump();
             let cond = self.parse_expr()?;
             self.eat_kw("then")?;
             self.eat_nl()?;
-            let body = self.parse_block(&["elsif", "else", "end"])?;
+            let body = self.nested(&["elsif", "else", "end"])?;
             arms.push((cond, body));
         }
         let otherwise = if self.check_kw("else") {
             self.bump();
             self.eat_nl()?;
-            Some(self.parse_block(&["end"])?)
+            Some(self.nested(&["end"])?)
         } else {
             None
         };
         self.eat_kw("end")?;
-        Ok(Stmt::If { arms, otherwise })
+        Ok(Stmt::If {
+            pos,
+            arms,
+            otherwise,
+        })
     }
 
     fn parse_match(&mut self) -> Result<Stmt, Error> {
@@ -1127,6 +1158,7 @@ impl Parser {
                 break;
             }
             self.eat_kw("when")?;
+            let pos = self.here();
             let pattern = self.parse_pattern()?;
             let guard = if self.check_kw("if") {
                 self.bump();
@@ -1138,18 +1170,20 @@ impl Parser {
             if matches!(self.kind(), Some(Kind::Nl)) {
                 self.bump();
             }
-            let body = self.parse_block(&["when", "end"])?;
+            let body = self.nested(&["when", "end"])?;
             arms.push(MatchArm {
+                pos,
                 pattern,
                 guard,
                 body,
             });
         }
         self.eat_kw("end")?;
-        Ok(Stmt::Match { value, arms, pos })
+        Ok(Stmt::Match { pos, value, arms })
     }
 
     fn parse_select(&mut self) -> Result<Stmt, Error> {
+        let pos = self.here();
         self.eat_kw("select")?;
         self.eat_nl()?;
         let mut arms = Vec::new();
@@ -1176,7 +1210,7 @@ impl Parser {
             if matches!(self.kind(), Some(Kind::Nl)) {
                 self.bump();
             }
-            let body = self.parse_block(&["when", "within"])?;
+            let body = self.nested(&["when", "within"])?;
             arms.push(SelectArm {
                 pattern,
                 value,
@@ -1189,9 +1223,10 @@ impl Parser {
         if matches!(self.kind(), Some(Kind::Nl)) {
             self.bump();
         }
-        let wbody = self.parse_block(&["end"])?;
+        let wbody = self.nested(&["end"])?;
         self.eat_kw("end")?;
         Ok(Stmt::Select {
+            pos,
             arms,
             within: (wexpr, wbody),
         })
@@ -1207,6 +1242,7 @@ impl Parser {
             return Ok(Pattern::Literal(lit));
         }
         if self.check_sym("(") {
+            self.enter()?;
             self.bump();
             let mut ps = Vec::new();
             if !self.check_sym(")") {
@@ -1220,6 +1256,7 @@ impl Parser {
                 }
             }
             self.eat_sym(")")?;
+            self.leave();
             return Ok(Pattern::Tuple(ps));
         }
         let mut parts = vec![self.eat_name()?];
@@ -1228,6 +1265,7 @@ impl Parser {
             parts.push(self.eat_name()?);
         }
         let args = if self.check_sym("(") {
+            self.enter()?;
             self.bump();
             let mut ps = Vec::new();
             if !self.check_sym(")") {
@@ -1241,6 +1279,7 @@ impl Parser {
                 }
             }
             self.eat_sym(")")?;
+            self.leave();
             Some(ps)
         } else {
             None
@@ -1278,7 +1317,21 @@ impl Parser {
     }
 
     fn parse_expr(&mut self) -> Result<Expr, Error> {
-        self.parse_or()
+        if self.in_expr {
+            // Siblings do not add up, but the deepest one counts for the outer expression.
+            let saved = self.nest;
+            let e = self.parse_or()?;
+            self.peak = self.peak.max(self.nest - saved);
+            self.nest = saved;
+            return Ok(e);
+        }
+        let saved = self.nest;
+        self.in_expr = true;
+        self.peak = 0;
+        let e = self.parse_or()?;
+        self.in_expr = false;
+        self.nest = saved;
+        Ok(e)
     }
 
     fn parse_or(&mut self) -> Result<Expr, Error> {
@@ -1286,6 +1339,7 @@ impl Parser {
         while self.check_kw("or") {
             let pos = self.here();
             self.bump();
+            self.enter()?;
             let right = self.parse_and()?;
             left = self.expr(
                 pos,
@@ -1304,6 +1358,7 @@ impl Parser {
         while self.check_kw("and") {
             let pos = self.here();
             self.bump();
+            self.enter()?;
             let right = self.parse_not()?;
             left = self.expr(
                 pos,
@@ -1321,7 +1376,7 @@ impl Parser {
         if self.check_kw("not") {
             let pos = self.here();
             self.bump();
-            let expr = self.parse_not()?;
+            let expr = self.parse_cmp()?;
             return Ok(Expr {
                 pos,
                 paren: false,
@@ -1386,6 +1441,7 @@ impl Parser {
             };
             let pos = self.here();
             self.bump();
+            self.enter()?;
             let right = self.parse_shift()?;
             left = self.expr(
                 pos,
@@ -1409,6 +1465,7 @@ impl Parser {
             };
             let pos = self.here();
             self.bump();
+            self.enter()?;
             let right = self.parse_sum()?;
             left = self.expr(
                 pos,
@@ -1432,6 +1489,7 @@ impl Parser {
             };
             let pos = self.here();
             self.bump();
+            self.enter()?;
             let right = self.parse_product()?;
             left = self.expr(
                 pos,
@@ -1456,6 +1514,7 @@ impl Parser {
             };
             let pos = self.here();
             self.bump();
+            self.enter()?;
             let right = self.parse_unary()?;
             left = self.expr(
                 pos,
@@ -1470,6 +1529,16 @@ impl Parser {
     }
 
     fn parse_unary(&mut self) -> Result<Expr, Error> {
+        if matches!(self.kind(), Some(Kind::Symbol("-" | "~" | "*" | "&"))) {
+            self.enter()?;
+            let e = self.parse_unary_inner()?;
+            self.leave();
+            return Ok(e);
+        }
+        self.parse_unary_inner()
+    }
+
+    fn parse_unary_inner(&mut self) -> Result<Expr, Error> {
         if self.check_sym("-") {
             let pos = self.here();
             self.bump();
@@ -1536,8 +1605,15 @@ impl Parser {
     }
 
     fn parse_postfix(&mut self) -> Result<Expr, Error> {
+        let outer = std::mem::take(&mut self.peak);
         let mut e = self.parse_primary()?;
+        // Operators inside brackets still count toward the depth of the whole expression.
+        self.nest += self.peak;
+        self.peak = outer;
         loop {
+            if matches!(self.kind(), Some(Kind::Symbol("." | "[" | "(" | "?"))) {
+                self.enter()?;
+            }
             if self.check_sym(".") {
                 if matches!(e.kind, ExprKind::Literal(Literal::Decimal(_))) {
                     return Err(self.err("1.2.3 is a syntax error here"));
@@ -1556,7 +1632,11 @@ impl Parser {
                     );
                     continue;
                 }
-                let name = self.eat_name_or_keyword()?;
+                let name = if self.check_kw("new") {
+                    self.eat_name_or_keyword()?
+                } else {
+                    self.eat_name()?
+                };
                 e = self.expr(
                     pos,
                     ExprKind::Field {
@@ -1664,9 +1744,6 @@ impl Parser {
                 let mut es = vec![first];
                 while self.check_sym(",") {
                     self.bump();
-                    if self.check_sym(")") {
-                        break;
-                    }
                     es.push(self.parse_expr()?);
                 }
                 self.eat_sym(")")?;
@@ -1688,9 +1765,6 @@ impl Parser {
                     es.push(self.parse_expr()?);
                     if self.check_sym(",") {
                         self.bump();
-                        if self.check_sym("]") {
-                            break;
-                        }
                     } else {
                         break;
                     }
@@ -1708,10 +1782,11 @@ impl Parser {
                 let mut fields = Vec::new();
                 if !self.check_sym("}") {
                     loop {
+                        let at = self.here();
                         let n = self.eat_name()?;
                         self.eat_sym(":")?;
                         let v = self.parse_expr()?;
-                        fields.push((n, v));
+                        fields.push((n, v, at));
                         if self.check_sym(",") {
                             self.bump();
                         } else {

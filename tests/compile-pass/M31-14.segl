@@ -1,0 +1,16 @@
+-- test: M31-14
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn same_mut(r: &mut Rec) -> &mut Rec is
+      return r
+   end
+
+   fn g(r: &mut Rec) -> &mut Rec is
+      return same_mut(r)
+   end
+end

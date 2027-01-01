@@ -1,0 +1,20 @@
+-- test: M31-20
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn same(r: &Rec) -> &Rec is
+      return r
+   end
+
+   fn g(r: &Rec, c: bool) -> &Rec is
+      let mut s := r
+      if c then
+         s := same(r)
+      end
+      return s
+   end
+end

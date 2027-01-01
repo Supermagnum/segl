@@ -1,0 +1,11 @@
+-- test: T7-16
+-- expect: compile-fail
+-- error: E0203 at 7:7
+container body Test
+
+   fn f(e: i32) is
+      match e is
+         when 1 => ()
+      end
+   end
+end

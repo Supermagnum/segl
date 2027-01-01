@@ -1,0 +1,26 @@
+-- test: M32-22
+-- expect: compile-fail
+-- error: E0302 at 21:15
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn bump(r: &mut Rec) is
+      r.n += 1
+   end
+
+   fn f(c: bool) is
+      let mut a := Rec { n: 1 }
+      let mut b := Rec { n: 1 }
+      let mut s := &mut a
+      let mut t := &mut b
+      while c loop
+         t := s
+         s := &mut a
+      end
+      bump(s)
+      bump(t)
+   end
+end

@@ -1,0 +1,20 @@
+-- test: G8-10
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let a: u8 := 12
+      assert((a & 10) == 8)
+      assert((a | 3) == 15)
+      assert((a ^ 10) == 6)
+      assert(~a == 243)
+      assert(a << 2 == 48)
+      assert(a >> 2 == 3)
+      let one: u8 := 1
+      assert(one << 7 == 128)
+      assert(a >> 7 == 0)
+      let s: i8 := -8
+      assert(s >> 1 == -4)
+      assert(~s == 7)
+   end
+end

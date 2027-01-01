@@ -1,0 +1,8 @@
+-- test: T16-18
+-- expect: compile-fail
+-- error: E0102 at 7:4
+container body Test
+
+   type A is range 0 .. 5
+   type A is range 0 .. 6
+end

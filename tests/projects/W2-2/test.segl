@@ -1,0 +1,10 @@
+-- test: W2-2
+-- expect: compile-fail
+-- error: E0902 at 8:4
+container body Test
+
+   fn main() is
+   end
+   fn main() is
+   end
+end

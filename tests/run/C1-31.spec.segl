@@ -1,0 +1,15 @@
+-- test: C1-31
+-- expect: fault
+-- fault: F-INVARIANT
+container Test version 1.0.0
+   profile server
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   impl C
+      fn g(&mut self)
+   end
+end

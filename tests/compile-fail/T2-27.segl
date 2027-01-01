@@ -1,0 +1,15 @@
+-- test: T2-27
+-- expect: compile-fail
+-- error: E0202 at 13:23
+container body Test
+
+   type P is range 0 .. 100
+
+   type R is record
+      p: P
+   end
+
+   fn f() is
+      let r := R { p: 101 }
+   end
+end

@@ -1,0 +1,7 @@
+-- test: W6-1
+-- expect: run-pass
+-- main: 1
+container Test version 1.0.0
+   profile server
+
+end

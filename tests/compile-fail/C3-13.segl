@@ -1,0 +1,11 @@
+-- test: C3-13
+-- expect: compile-fail
+-- error: E0401 at 7:12
+container body Test
+
+   fn g(o: Option<bool>) -> Option<bool>
+      pre o?
+   is
+      return o
+   end
+end

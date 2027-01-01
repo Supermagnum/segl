@@ -1,0 +1,20 @@
+-- test: C1-29
+-- expect: run-pass
+container body Test
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   fn g(c: &mut C) is
+      c.n := -1
+      c.n := 0
+   end
+
+   test "t" is
+      let mut c := C { n: 1 }
+      g(&mut c)
+      assert(c.n == 0)
+   end
+end

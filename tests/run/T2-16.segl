@@ -1,0 +1,16 @@
+-- test: T2-16
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type P is range 0 .. 100
+
+   type R is record
+      p: P
+   end
+
+   test "t" is
+      let b := 101
+      let r := R { p: b }
+   end
+end

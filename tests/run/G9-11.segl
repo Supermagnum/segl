@@ -1,0 +1,16 @@
+-- test: G9-11
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let a := -7
+      assert(a / 2 == -3)
+      assert(a % 2 == -1)
+      assert(7 % -2 == 1)
+      assert(-a == 7)
+      let u: u64 := 18446744073709551615
+      assert(u / 2 == 9223372036854775807)
+      assert(u % 10 == 5)
+      assert(u > 1)
+   end
+end

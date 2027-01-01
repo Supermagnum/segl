@@ -1,0 +1,9 @@
+-- test: T12-24
+-- expect: compile-fail
+-- error: E0201 at 7:18
+container body Test
+
+   fn f(r: &i32) is
+      let a := r + 1
+   end
+end

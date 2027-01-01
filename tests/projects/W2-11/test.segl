@@ -1,0 +1,9 @@
+-- test: W2-11
+-- expect: compile-fail
+-- error: E0903 at 6:4
+container body Test
+
+   fn main() -> Result<i32, i32> is
+      return Ok(1)
+   end
+end

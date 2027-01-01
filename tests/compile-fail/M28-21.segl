@@ -1,0 +1,14 @@
+-- test: M28-21
+-- expect: compile-fail
+-- error: E0301 at 11:17
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn g(o: &Option<Rec>) -> Option<Rec> is
+      let r := (*o)?
+      return Some(r)
+   end
+end

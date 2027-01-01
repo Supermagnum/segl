@@ -1,0 +1,7 @@
+-- test: W2-1
+-- expect: compile-fail
+-- error: E0901 at 4:1
+container Test version 1.0.0
+   profile server
+
+end

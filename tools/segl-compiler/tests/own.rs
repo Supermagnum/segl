@@ -70,7 +70,11 @@ fn compile_fail_ownership_reports_spec_error() {
         assert_eq!(out.status.code(), Some(1), "{}: {err}", path.display());
         assert!(err.contains(&code), "{}: {err}", path.display());
         let pos = format!("{line}:{col}");
-        assert!(err.contains(&pos), "{} expected {pos}: {err}", path.display());
+        assert!(
+            err.contains(&pos),
+            "{} expected {pos}: {err}",
+            path.display()
+        );
     }
     assert!(n >= 8, "expected ownership compile-fail tests");
 }

@@ -1,6 +1,6 @@
 # Moving a computer vision library toward Segl
 
-This guide is a plan. It is not a finished port. No Segl compiler exists. OpenCV has not been ported. The example in `examples/porting/opencv/` was written from scratch. It does not copy OpenCV code. The Segl files were checked only by reading.
+This guide is a plan. It is not a finished port. OpenCV has not been ported. The example in `examples/porting/opencv/` was written from scratch. It does not copy OpenCV code. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
 
 ## Why it matters
 
@@ -10,7 +10,7 @@ CVE-2025-53644 is an example. OpenCV's JPEG 2000 decoder used an uninitialised p
 
 ## What Segl would improve
 
-Each item names the rule that would apply after a compiler exists.
+Each item names the rule that would apply.
 
 - **Bounds checks on every pixel access.** An index outside an array or slice is `F-BOUNDS` (`M7`, `G14`). A `Vec` uses `get`, which returns `None` for a bad index.
 - **Overflow checks on image sizes.** Width times height that overflows is `F-OVERFLOW` (`T4`). A size outside a range type must not be stored (`T2`).
@@ -30,7 +30,7 @@ These points reduce risk. They do not make a vision program safe against every a
 
 ## What is missing today
 
-- A Segl compiler.
+- A Segl compiler with services, bridges and permissions.
 - An accepted Linux sandbox. The sandbox text is still a proposal.
 - A camera bridge and its permission. The bridge proposal is still waiting. Version 1 has no camera permission.
 - GPU programs and SIMD. `--accel gpu` is a compiler option. It does not run Segl programs on a GPU.
@@ -131,5 +131,5 @@ The example uses a small `Side` so the product fits in `i32` and in `usize` on e
 
 - A full OpenCV port.
 - Camera capture, GPU kernels and SIMD (`T27`).
-- A decoder service, until a compiler and an accepted sandbox exist.
-- Any claim that the example compiles. No compiler exists.
+- A decoder service, until services and an accepted sandbox exist.
+- Any claim that the example compiles. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.

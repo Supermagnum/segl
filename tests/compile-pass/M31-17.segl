@@ -1,0 +1,8 @@
+-- test: M31-17
+-- expect: compile-pass
+container body Test
+
+   fn g(r: &[i32]) -> [i32] is
+      return r[0 .. 1]
+   end
+end

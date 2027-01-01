@@ -1,0 +1,29 @@
+-- test: T7-10
+-- expect: run-pass
+container body Test
+
+   type E is enum
+      A
+      B(n: i32)
+      C(x: bool, y: i32)
+   end
+
+   fn g(e: E) -> i32 is
+      match e is
+         when A => return 0
+         when B(n) if n > 5 => return 1
+         when B(n) => return n
+         when C(true, y) => return y
+         when C(false, _) => return -1
+      end
+   end
+
+   test "t" is
+      assert(g(A) == 0)
+      assert(g(B(9)) == 1)
+      assert(g(B(3)) == 3)
+      assert(g(C(true, 4)) == 4)
+      assert(g(C(false, 4)) == -1)
+      assert(g(E.A) == 0)
+   end
+end

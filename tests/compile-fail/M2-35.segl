@@ -1,0 +1,11 @@
+-- test: M2-35
+-- expect: compile-fail
+-- error: E0302 at 9:7
+container body Test
+
+   const K: i32 := 1
+
+   fn f() is
+      K := 2
+   end
+end

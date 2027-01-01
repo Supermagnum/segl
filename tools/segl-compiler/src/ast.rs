@@ -1,4 +1,4 @@
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct Pos {
     pub line: u32,
     pub column: u32,
@@ -10,6 +10,7 @@ pub struct File {
     pub name: String,
     pub version: Option<String>,
     pub clauses: Vec<Clause>,
+    pub clause_pos: Vec<Pos>,
     pub decls: Vec<Decl>,
     pub pos: Pos,
 }
@@ -124,7 +125,7 @@ pub struct Signature {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Param {
-    SelfParam { mutable: bool },
+    SelfParam { mutable: bool, by_ref: bool },
     Named { name: String, ty: Type },
 }
 
@@ -207,41 +208,55 @@ pub enum TypeKind {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Stmt {
     Let {
+        pos: Pos,
         mutable: bool,
         pattern: Pattern,
         ty: Option<Type>,
         value: Expr,
     },
-    Return(Option<Expr>),
-    Break,
-    Continue,
+    Return {
+        pos: Pos,
+        value: Option<Expr>,
+    },
+    Break {
+        pos: Pos,
+    },
+    Continue {
+        pos: Pos,
+    },
     If {
+        pos: Pos,
         arms: Vec<(Expr, Vec<Stmt>)>,
         otherwise: Option<Vec<Stmt>>,
     },
     Match {
+        pos: Pos,
         value: Expr,
         arms: Vec<MatchArm>,
-        pos: Pos,
     },
     Loop {
+        pos: Pos,
         every: Option<Expr>,
         body: Vec<Stmt>,
     },
     While {
+        pos: Pos,
         cond: Expr,
         body: Vec<Stmt>,
     },
     For {
+        pos: Pos,
         pattern: Pattern,
         range: Expr,
         body: Vec<Stmt>,
     },
     Select {
+        pos: Pos,
         arms: Vec<SelectArm>,
         within: (Expr, Vec<Stmt>),
     },
     Expr {
+        pos: Pos,
         expr: Expr,
         assign: Option<(AssignOp, Expr)>,
     },
@@ -249,6 +264,7 @@ pub enum Stmt {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MatchArm {
+    pub pos: Pos,
     pub pattern: Pattern,
     pub guard: Option<Expr>,
     pub body: Vec<Stmt>,
@@ -295,7 +311,7 @@ pub enum ExprKind {
     Name(Vec<String>),
     Record {
         name: String,
-        fields: Vec<(String, Expr)>,
+        fields: Vec<(String, Expr, Pos)>,
     },
     Tuple(Vec<Expr>),
     Array(Vec<Expr>),

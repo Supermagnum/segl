@@ -1,0 +1,26 @@
+-- test: C1-33
+-- expect: fault
+-- fault: F-INVARIANT
+container body Test
+
+   type C is record
+      n: i32
+      invariant n >= 0
+   end
+
+   type P is record
+      c: C
+   end
+
+   fn mk() -> P is
+      return P { c: C { n: 1 } }
+   end
+   fn g(p: &mut P) is
+      p.c.n := -1
+   end
+
+   test "t" is
+      let mut p := mk()
+      g(&mut p)
+   end
+end

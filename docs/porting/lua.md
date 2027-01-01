@@ -1,6 +1,6 @@
 # Porting Lua to Segl
 
-This guide uses the example in `examples/porting/lua/`. No Segl compiler exists. The Segl files were checked only by reading.
+This guide uses the example in `examples/porting/lua/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
 
 ## Concept map
 
@@ -99,4 +99,4 @@ Lua is often an embedded scripting language. Version 1 has no script host and no
 - Closures as Lua writes them.
 - Coroutines as Lua writes them.
 - Lua as an embedded scripting language.
-- Any claim that this port compiles. No compiler exists.
+- Any claim that this port compiles. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.

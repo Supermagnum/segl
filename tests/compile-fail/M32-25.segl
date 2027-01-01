@@ -1,0 +1,16 @@
+-- test: M32-25
+-- expect: compile-fail
+-- error: E0302 at 13:7
+container body Test
+
+   fn f(s: str) -> str is
+      return s
+   end
+
+   fn g() is
+      let mut a := String.new()
+      let s := f(a.as_str())
+      a.clear()
+      let b := s == ""
+   end
+end

@@ -1,0 +1,11 @@
+-- test: M29-27
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let xs := [1, 2]
+      let r := &xs[0]
+      let s := &xs[1]
+      let x := *r + *s
+   end
+end

@@ -1,0 +1,18 @@
+-- test: T2-10
+-- expect: run-pass
+container body Test
+
+   type P is range 0 .. 100
+
+   fn g(n: i32) -> P is
+      return n
+   end
+
+   test "t" is
+      assert(g(0) == 0)
+      assert(g(100) == 100)
+      let a: P := 0
+      let b: P := 100
+      assert(a < b)
+   end
+end

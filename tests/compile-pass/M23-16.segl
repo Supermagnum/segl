@@ -1,0 +1,24 @@
+-- test: M23-16
+-- expect: compile-pass
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn mk() -> Rec is
+      return Rec { n: 1 }
+   end
+
+   fn take(r: Rec) is
+   end
+
+   fn f(c: bool) is
+      let a := mk()
+      if c then
+         take(a)
+      else
+         take(a)
+      end
+   end
+end

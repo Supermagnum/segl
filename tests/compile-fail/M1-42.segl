@@ -1,0 +1,20 @@
+-- test: M1-42
+-- expect: compile-fail
+-- error: E0301 at 18:16
+container body Test
+
+   type Rec is record
+      n: i32
+   end
+
+   fn take(r: Rec) is
+   end
+
+   fn f(o: Option<Rec>) is
+      match o is
+         when Some(r) if r.n > 0 => take(r)
+         when _ => ()
+      end
+      let c := o
+   end
+end

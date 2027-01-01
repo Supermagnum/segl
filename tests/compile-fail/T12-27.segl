@@ -1,0 +1,12 @@
+-- test: T12-27
+-- expect: compile-fail
+-- error: E0201 at 10:7
+container body Test
+
+   fn g(a: i32) is
+   end
+
+   fn f() is
+      g()
+   end
+end

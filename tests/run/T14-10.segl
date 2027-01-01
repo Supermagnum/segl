@@ -1,0 +1,14 @@
+-- test: T14-10
+-- expect: run-pass
+container body Test
+
+   type P is range 0 .. 100
+
+   test "t" is
+      let a: P := 60
+      let b := a + a
+      assert(b == 120)
+      let c: P := (a + a) / 2
+      assert(c == 60)
+   end
+end

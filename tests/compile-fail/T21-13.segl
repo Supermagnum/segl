@@ -1,0 +1,9 @@
+-- test: T21-13
+-- expect: compile-fail
+-- error: E0202 at 7:20
+container body Test
+
+   fn f() is
+      let a: u8 := 256
+   end
+end

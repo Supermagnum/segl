@@ -1,0 +1,11 @@
+-- test: M29-30
+-- expect: compile-pass
+container body Test
+
+   fn f(xs: &mut [i32]) is
+      for x in xs loop
+         let y := *x
+      end
+      xs[0] := 5
+   end
+end
