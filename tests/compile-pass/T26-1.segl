@@ -1,0 +1,11 @@
+-- test: T26-1
+-- expect: compile-pass
+container body Test
+
+   type Width is range 1 .. 8
+   type Height is range 1 .. 8
+
+   fn f(w: Width, h: Height) is
+      let n := w + h
+   end
+end

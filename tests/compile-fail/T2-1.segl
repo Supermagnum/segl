@@ -1,0 +1,11 @@
+-- test: T2-1
+-- expect: compile-fail
+-- error: E0202 at 9:26
+container body Test
+
+   type Percent is range 0 .. 100
+
+   fn f() is
+      let p: Percent :=  101
+   end
+end

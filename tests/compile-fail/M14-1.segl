@@ -1,0 +1,12 @@
+-- test: M14-1
+-- expect: compile-fail
+-- error: E0201 at 10:4
+container body Test
+
+   type P is record
+      s: String
+   end
+
+   impl Copy for P
+   end
+end

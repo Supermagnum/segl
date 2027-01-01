@@ -11,6 +11,7 @@ pub struct File {
     pub version: Option<String>,
     pub clauses: Vec<Clause>,
     pub decls: Vec<Decl>,
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -94,6 +95,7 @@ pub struct Field {
     pub name: String,
     pub ty: Type,
     pub bits: Option<(String, String)>,
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -143,6 +145,7 @@ pub struct TraitDecl {
     pub name: String,
     pub generics: Vec<Generic>,
     pub fns: Vec<FnDecl>,
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -151,6 +154,7 @@ pub struct ImplDecl {
     pub trait_ty: Option<Type>,
     pub ty: Type,
     pub fns: Vec<FnDecl>,
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -158,6 +162,7 @@ pub struct ProtectedDecl {
     pub name: String,
     pub fields: Vec<ConstDecl>,
     pub fns: Vec<FnDecl>,
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -166,6 +171,7 @@ pub struct TaskDecl {
     pub stack: Option<String>,
     pub priority: Option<String>,
     pub body: Vec<Stmt>,
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -173,16 +179,24 @@ pub struct BridgeDecl {
     pub name: String,
     pub requires: Vec<Permission>,
     pub fns: Vec<Signature>,
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TestDecl {
     pub name: String,
     pub body: Vec<Stmt>,
+    pub pos: Pos,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Type {
+pub struct Type {
+    pub pos: Pos,
+    pub kind: TypeKind,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TypeKind {
     Ref { mutable: bool, inner: Box<Type> },
     Array { inner: Box<Type>, len: Option<Expr> },
     Tuple(Vec<Type>),
@@ -208,6 +222,7 @@ pub enum Stmt {
     Match {
         value: Expr,
         arms: Vec<MatchArm>,
+        pos: Pos,
     },
     Loop {
         every: Option<Expr>,
@@ -267,7 +282,14 @@ pub enum Pattern {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Expr {
+pub struct Expr {
+    pub pos: Pos,
+    pub paren: bool,
+    pub kind: ExprKind,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ExprKind {
     Literal(Literal),
     SelfKw,
     Name(Vec<String>),
@@ -331,7 +353,7 @@ pub enum Literal {
     False,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UnaryOp {
     Neg,
     BitNot,
@@ -341,7 +363,7 @@ pub enum UnaryOp {
     Not,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BinOp {
     Or,
     And,

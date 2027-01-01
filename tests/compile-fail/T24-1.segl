@@ -1,0 +1,9 @@
+-- test: T24-1
+-- expect: compile-fail
+-- error: E0101 at 7:7
+container body Test
+
+   fn f() is
+      print(1)
+   end
+end

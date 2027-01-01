@@ -1,0 +1,17 @@
+-- test: T7-1
+-- expect: compile-fail
+-- error: E0203 at 12:7
+container body Test
+
+   type E is enum
+      A
+      B
+   end
+
+   fn f(e: E) is
+      match e is
+         when A =>
+            return
+      end
+   end
+end

@@ -540,6 +540,7 @@ impl Lexer {
             ('&', _) => Kind::Symbol("&"),
             ('~', _) => Kind::Symbol("~"),
             ('_', _) => Kind::Symbol("_"),
+            ('?', _) => Kind::Symbol("?"),
             _ => {
                 return Err(vec![Error::new(
                     "E0001",

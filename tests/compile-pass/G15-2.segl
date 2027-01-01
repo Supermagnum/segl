@@ -1,0 +1,10 @@
+-- test: G15-2
+-- expect: compile-pass
+container body Test
+
+   fn f(n: usize) is
+      for i in 0 .. n loop
+         let m: usize := i
+      end
+   end
+end

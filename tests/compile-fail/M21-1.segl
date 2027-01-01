@@ -1,0 +1,8 @@
+-- test: M21-1
+-- expect: compile-fail
+-- error: E0101 at 6:9
+container body Test
+
+   impl Display for i32
+   end
+end

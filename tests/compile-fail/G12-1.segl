@@ -1,0 +1,10 @@
+-- test: G12-1
+-- expect: compile-fail
+-- error: E0201 at 7:21
+container body Test
+
+   fn f() -> bool is
+      let r := Ok(1)?
+      return true
+   end
+end

@@ -1,0 +1,10 @@
+-- test: G15-1
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      for i in 0 .. 3 loop
+         let n: i32 := i
+      end
+   end
+end

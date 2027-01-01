@@ -4,7 +4,9 @@ use std::env;
 use std::fs;
 use std::process::ExitCode;
 
-use segl_compiler::parse_bytes;
+use std::path::Path;
+
+use segl_compiler::{check_path, parse_bytes};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
@@ -31,9 +33,23 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match parse_bytes(&path, &bytes) {
+    if cmd != "check" {
+        match parse_bytes(&path, &bytes) {
+            Ok(_) => {
+                eprintln!("{path}:1:1: not supported yet: {cmd}");
+                return ExitCode::from(1);
+            }
+            Err(errs) => {
+                for e in errs {
+                    eprintln!("{}", e.display_line());
+                }
+                return ExitCode::from(1);
+            }
+        }
+    }
+    match check_path(Path::new(&path)) {
         Ok(_) => {
-            eprintln!("{path}:1:1: not supported yet: names, types and later stages");
+            eprintln!("{path}:1:1: not supported yet: SIR and later stages");
             ExitCode::from(1)
         }
         Err(errs) => {

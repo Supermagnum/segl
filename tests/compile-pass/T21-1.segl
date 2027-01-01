@@ -1,0 +1,10 @@
+-- test: T21-1
+-- expect: compile-pass
+container body Test
+
+   type Percent is range 0 .. 100
+
+   fn f() is
+      let p: Percent := 40
+   end
+end

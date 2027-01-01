@@ -1,0 +1,10 @@
+-- test: E0102-1
+-- expect: compile-fail
+-- error: E0102 at 8:4
+container body Test
+
+   fn f() is
+   end
+   fn f() is
+   end
+end

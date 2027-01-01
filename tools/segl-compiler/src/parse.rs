@@ -57,6 +57,23 @@ impl Parser {
             .unwrap_or((1, 1))
     }
 
+    fn here(&self) -> Pos {
+        let (line, column) = self.pos();
+        Pos { line, column }
+    }
+
+    fn expr(&self, pos: Pos, kind: ExprKind) -> Expr {
+        Expr {
+            pos,
+            paren: false,
+            kind,
+        }
+    }
+
+    fn ty(&self, pos: Pos, kind: TypeKind) -> Type {
+        Type { pos, kind }
+    }
+
     fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.i)
     }
@@ -196,6 +213,7 @@ impl Parser {
 
     fn parse_file(&mut self) -> Result<File, Error> {
         self.skip_nl();
+        let pos = self.here();
         self.eat_kw("container")?;
         let kind = if self.check_kw("body") {
             self.bump();
@@ -242,6 +260,7 @@ impl Parser {
             version,
             clauses,
             decls,
+            pos,
         })
     }
 
@@ -536,6 +555,7 @@ impl Parser {
     }
 
     fn parse_field(&mut self) -> Result<Field, Error> {
+        let pos = self.here();
         let name = self.eat_name()?;
         self.eat_sym(":")?;
         let ty = self.parse_type()?;
@@ -548,7 +568,12 @@ impl Parser {
         } else {
             None
         };
-        Ok(Field { name, ty, bits })
+        Ok(Field {
+            name,
+            ty,
+            bits,
+            pos,
+        })
     }
 
     fn parse_const(&mut self) -> Result<ConstDecl, Error> {
@@ -665,6 +690,7 @@ impl Parser {
     }
 
     fn parse_trait(&mut self) -> Result<TraitDecl, Error> {
+        let pos = self.here();
         self.eat_kw("trait")?;
         let name = self.eat_name()?;
         let generics = self.parse_generics()?;
@@ -683,10 +709,12 @@ impl Parser {
             name,
             generics,
             fns,
+            pos,
         })
     }
 
     fn parse_impl(&mut self, body_file: bool) -> Result<ImplDecl, Error> {
+        let pos = self.here();
         self.eat_kw("impl")?;
         let generics = self.parse_generics()?;
         let first = self.parse_type()?;
@@ -712,10 +740,12 @@ impl Parser {
             trait_ty,
             ty,
             fns,
+            pos,
         })
     }
 
     fn parse_protected(&mut self) -> Result<ProtectedDecl, Error> {
+        let pos = self.here();
         self.eat_kw("protected")?;
         let name = self.eat_name()?;
         self.eat_kw("is")?;
@@ -747,10 +777,16 @@ impl Parser {
             }
         }
         self.eat_kw("end")?;
-        Ok(ProtectedDecl { name, fields, fns })
+        Ok(ProtectedDecl {
+            name,
+            fields,
+            fns,
+            pos,
+        })
     }
 
     fn parse_task(&mut self) -> Result<TaskDecl, Error> {
+        let pos = self.here();
         self.eat_kw("task")?;
         let name = self.eat_name()?;
         let stack = if self.check_kw("stack") {
@@ -774,10 +810,12 @@ impl Parser {
             stack,
             priority,
             body,
+            pos,
         })
     }
 
     fn parse_bridge(&mut self) -> Result<BridgeDecl, Error> {
+        let pos = self.here();
         self.eat_kw("bridge")?;
         let name = self.eat_name()?;
         self.eat_nl()?;
@@ -806,10 +844,12 @@ impl Parser {
             name,
             requires,
             fns,
+            pos,
         })
     }
 
     fn parse_test(&mut self) -> Result<TestDecl, Error> {
+        let pos = self.here();
         self.eat_kw("test")?;
         let name = match self.kind() {
             Some(Kind::String(s)) => {
@@ -823,7 +863,7 @@ impl Parser {
         self.eat_nl()?;
         let body = self.parse_block(&["end"])?;
         self.eat_kw("end")?;
-        Ok(TestDecl { name, body })
+        Ok(TestDecl { name, body, pos })
     }
 
     fn parse_type(&mut self) -> Result<Type, Error> {
@@ -831,6 +871,7 @@ impl Parser {
     }
 
     fn parse_type_inner(&mut self) -> Result<Type, Error> {
+        let pos = self.here();
         if self.check_sym("&") {
             self.bump();
             let mutable = if self.check_kw("mut") {
@@ -842,10 +883,13 @@ impl Parser {
             self.enter()?;
             let inner = self.parse_type()?;
             self.leave();
-            return Ok(Type::Ref {
-                mutable,
-                inner: Box::new(inner),
-            });
+            return Ok(self.ty(
+                pos,
+                TypeKind::Ref {
+                    mutable,
+                    inner: Box::new(inner),
+                },
+            ));
         }
         if self.check_sym("[") {
             self.enter()?;
@@ -859,10 +903,13 @@ impl Parser {
             };
             self.eat_sym("]")?;
             self.leave();
-            return Ok(Type::Array {
-                inner: Box::new(inner),
-                len,
-            });
+            return Ok(self.ty(
+                pos,
+                TypeKind::Array {
+                    inner: Box::new(inner),
+                    len,
+                },
+            ));
         }
         if self.check_sym("(") {
             self.enter()?;
@@ -880,11 +927,11 @@ impl Parser {
             }
             self.eat_sym(")")?;
             self.leave();
-            return Ok(Type::Tuple(ts));
+            return Ok(self.ty(pos, TypeKind::Tuple(ts)));
         }
         if self.check_kw("bool") {
             self.bump();
-            return Ok(Type::Bool);
+            return Ok(self.ty(pos, TypeKind::Bool));
         }
         let mut parts = vec![self.eat_name()?];
         while self.check_sym(".") {
@@ -911,7 +958,7 @@ impl Parser {
             self.eat_gt()?;
             self.leave();
         }
-        Ok(Type::Name { parts, args })
+        Ok(self.ty(pos, TypeKind::Name { parts, args }))
     }
 
     fn parse_block(&mut self, stops: &[&str]) -> Result<Vec<Stmt>, Error> {
@@ -1068,6 +1115,7 @@ impl Parser {
     }
 
     fn parse_match(&mut self) -> Result<Stmt, Error> {
+        let pos = self.here();
         self.eat_kw("match")?;
         let value = self.parse_expr()?;
         self.eat_kw("is")?;
@@ -1098,7 +1146,7 @@ impl Parser {
             });
         }
         self.eat_kw("end")?;
-        Ok(Stmt::Match { value, arms })
+        Ok(Stmt::Match { value, arms, pos })
     }
 
     fn parse_select(&mut self) -> Result<Stmt, Error> {
@@ -1215,12 +1263,16 @@ impl Parser {
     fn parse_range_expr(&mut self) -> Result<Expr, Error> {
         let start = self.parse_expr()?;
         if self.check_sym("..") {
+            let pos = start.pos.clone();
             self.bump();
             let end = self.parse_expr()?;
-            return Ok(Expr::Range {
-                start: Box::new(start),
-                end: Some(Box::new(end)),
-            });
+            return Ok(self.expr(
+                pos,
+                ExprKind::Range {
+                    start: Box::new(start),
+                    end: Some(Box::new(end)),
+                },
+            ));
         }
         Ok(start)
     }
@@ -1232,13 +1284,17 @@ impl Parser {
     fn parse_or(&mut self) -> Result<Expr, Error> {
         let mut left = self.parse_and()?;
         while self.check_kw("or") {
+            let pos = self.here();
             self.bump();
             let right = self.parse_and()?;
-            left = Expr::Binary {
-                op: BinOp::Or,
-                left: Box::new(left),
-                right: Box::new(right),
-            };
+            left = self.expr(
+                pos,
+                ExprKind::Binary {
+                    op: BinOp::Or,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+            );
         }
         Ok(left)
     }
@@ -1246,24 +1302,33 @@ impl Parser {
     fn parse_and(&mut self) -> Result<Expr, Error> {
         let mut left = self.parse_not()?;
         while self.check_kw("and") {
+            let pos = self.here();
             self.bump();
             let right = self.parse_not()?;
-            left = Expr::Binary {
-                op: BinOp::And,
-                left: Box::new(left),
-                right: Box::new(right),
-            };
+            left = self.expr(
+                pos,
+                ExprKind::Binary {
+                    op: BinOp::And,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+            );
         }
         Ok(left)
     }
 
     fn parse_not(&mut self) -> Result<Expr, Error> {
         if self.check_kw("not") {
+            let pos = self.here();
             self.bump();
             let expr = self.parse_not()?;
-            return Ok(Expr::Unary {
-                op: UnaryOp::Not,
-                expr: Box::new(expr),
+            return Ok(Expr {
+                pos,
+                paren: false,
+                kind: ExprKind::Unary {
+                    op: UnaryOp::Not,
+                    expr: Box::new(expr),
+                },
             });
         }
         self.parse_cmp()
@@ -1281,6 +1346,7 @@ impl Parser {
             _ => None,
         };
         if let Some(op) = op {
+            let pos = self.here();
             self.bump();
             self.skip_nl();
             let right = self.parse_bit()?;
@@ -1297,11 +1363,14 @@ impl Parser {
                     column,
                 ));
             }
-            return Ok(Expr::Binary {
-                op,
-                left: Box::new(left),
-                right: Box::new(right),
-            });
+            return Ok(self.expr(
+                pos,
+                ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+            ));
         }
         Ok(left)
     }
@@ -1315,13 +1384,17 @@ impl Parser {
                 Some(Kind::Symbol("&")) => BinOp::BitAnd,
                 _ => break,
             };
+            let pos = self.here();
             self.bump();
             let right = self.parse_shift()?;
-            left = Expr::Binary {
-                op,
-                left: Box::new(left),
-                right: Box::new(right),
-            };
+            left = self.expr(
+                pos,
+                ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+            );
         }
         Ok(left)
     }
@@ -1334,13 +1407,17 @@ impl Parser {
                 Some(Kind::Symbol(">>")) => BinOp::Shr,
                 _ => break,
             };
+            let pos = self.here();
             self.bump();
             let right = self.parse_sum()?;
-            left = Expr::Binary {
-                op,
-                left: Box::new(left),
-                right: Box::new(right),
-            };
+            left = self.expr(
+                pos,
+                ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+            );
         }
         Ok(left)
     }
@@ -1353,13 +1430,17 @@ impl Parser {
                 Some(Kind::Symbol("-")) => BinOp::Sub,
                 _ => break,
             };
+            let pos = self.here();
             self.bump();
             let right = self.parse_product()?;
-            left = Expr::Binary {
-                op,
-                left: Box::new(left),
-                right: Box::new(right),
-            };
+            left = self.expr(
+                pos,
+                ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+            );
         }
         Ok(left)
     }
@@ -1373,40 +1454,63 @@ impl Parser {
                 Some(Kind::Symbol("%")) => BinOp::Rem,
                 _ => break,
             };
+            let pos = self.here();
             self.bump();
             let right = self.parse_unary()?;
-            left = Expr::Binary {
-                op,
-                left: Box::new(left),
-                right: Box::new(right),
-            };
+            left = self.expr(
+                pos,
+                ExprKind::Binary {
+                    op,
+                    left: Box::new(left),
+                    right: Box::new(right),
+                },
+            );
         }
         Ok(left)
     }
 
     fn parse_unary(&mut self) -> Result<Expr, Error> {
         if self.check_sym("-") {
+            let pos = self.here();
             self.bump();
-            return Ok(Expr::Unary {
-                op: UnaryOp::Neg,
-                expr: Box::new(self.parse_unary()?),
+            let expr = self.parse_unary()?;
+            return Ok(Expr {
+                pos,
+                paren: false,
+                kind: ExprKind::Unary {
+                    op: UnaryOp::Neg,
+                    expr: Box::new(expr),
+                },
             });
         }
         if self.check_sym("~") {
+            let pos = self.here();
             self.bump();
-            return Ok(Expr::Unary {
-                op: UnaryOp::BitNot,
-                expr: Box::new(self.parse_unary()?),
+            let expr = self.parse_unary()?;
+            return Ok(Expr {
+                pos,
+                paren: false,
+                kind: ExprKind::Unary {
+                    op: UnaryOp::BitNot,
+                    expr: Box::new(expr),
+                },
             });
         }
         if self.check_sym("*") {
+            let pos = self.here();
             self.bump();
-            return Ok(Expr::Unary {
-                op: UnaryOp::Deref,
-                expr: Box::new(self.parse_unary()?),
+            let expr = self.parse_unary()?;
+            return Ok(Expr {
+                pos,
+                paren: false,
+                kind: ExprKind::Unary {
+                    op: UnaryOp::Deref,
+                    expr: Box::new(expr),
+                },
             });
         }
         if self.check_sym("&") {
+            let pos = self.here();
             self.bump();
             let mutable = if self.check_kw("mut") {
                 self.bump();
@@ -1414,13 +1518,18 @@ impl Parser {
             } else {
                 false
             };
-            return Ok(Expr::Unary {
-                op: if mutable {
-                    UnaryOp::RefMut
-                } else {
-                    UnaryOp::Ref
+            let expr = self.parse_unary()?;
+            return Ok(Expr {
+                pos,
+                paren: false,
+                kind: ExprKind::Unary {
+                    op: if mutable {
+                        UnaryOp::RefMut
+                    } else {
+                        UnaryOp::Ref
+                    },
+                    expr: Box::new(expr),
                 },
-                expr: Box::new(self.parse_unary()?),
             });
         }
         self.parse_postfix()
@@ -1430,27 +1539,35 @@ impl Parser {
         let mut e = self.parse_primary()?;
         loop {
             if self.check_sym(".") {
-                if matches!(e, Expr::Literal(Literal::Decimal(_))) {
+                if matches!(e.kind, ExprKind::Literal(Literal::Decimal(_))) {
                     return Err(self.err("1.2.3 is a syntax error here"));
                 }
+                let pos = self.here();
                 self.bump();
                 if let Some(Kind::Int(n)) = self.kind() {
                     let n = n.clone();
                     self.bump();
-                    e = Expr::TupleField {
-                        base: Box::new(e),
-                        index: n,
-                    };
+                    e = self.expr(
+                        pos,
+                        ExprKind::TupleField {
+                            base: Box::new(e),
+                            index: n,
+                        },
+                    );
                     continue;
                 }
                 let name = self.eat_name_or_keyword()?;
-                e = Expr::Field {
-                    base: Box::new(e),
-                    name,
-                };
+                e = self.expr(
+                    pos,
+                    ExprKind::Field {
+                        base: Box::new(e),
+                        name,
+                    },
+                );
                 continue;
             }
             if self.check_sym("[") {
+                let pos = self.here();
                 self.bump();
                 let first = self.parse_expr()?;
                 let index = if self.check_sym("..") {
@@ -1461,13 +1578,17 @@ impl Parser {
                     Index::Expr(Box::new(first))
                 };
                 self.eat_sym("]")?;
-                e = Expr::Index {
-                    base: Box::new(e),
-                    index,
-                };
+                e = self.expr(
+                    pos,
+                    ExprKind::Index {
+                        base: Box::new(e),
+                        index,
+                    },
+                );
                 continue;
             }
             if self.check_sym("(") {
+                let pos = e.pos.clone();
                 self.bump();
                 let mut args = Vec::new();
                 if !self.check_sym(")") {
@@ -1481,15 +1602,19 @@ impl Parser {
                     }
                 }
                 self.eat_sym(")")?;
-                e = Expr::Call {
-                    callee: Box::new(e),
-                    args,
-                };
+                e = self.expr(
+                    pos,
+                    ExprKind::Call {
+                        callee: Box::new(e),
+                        args,
+                    },
+                );
                 continue;
             }
             if self.check_sym("?") {
+                let pos = self.here();
                 self.bump();
-                e = Expr::Try(Box::new(e));
+                e = self.expr(pos, ExprKind::Try(Box::new(e)));
                 continue;
             }
             break;
@@ -1517,13 +1642,14 @@ impl Parser {
     }
 
     fn parse_primary(&mut self) -> Result<Expr, Error> {
+        let pos = self.here();
         if let Some(lit) = self.literal() {
             self.bump();
-            return Ok(Expr::Literal(lit));
+            return Ok(self.expr(pos, ExprKind::Literal(lit)));
         }
         if self.check_kw("self") {
             self.bump();
-            return Ok(Expr::SelfKw);
+            return Ok(self.expr(pos, ExprKind::SelfKw));
         }
         if self.check_sym("(") {
             self.enter()?;
@@ -1531,7 +1657,7 @@ impl Parser {
             if self.check_sym(")") {
                 self.bump();
                 self.leave();
-                return Ok(Expr::Tuple(Vec::new()));
+                return Ok(self.expr(pos, ExprKind::Tuple(Vec::new())));
             }
             let first = self.parse_expr()?;
             if self.check_sym(",") {
@@ -1545,10 +1671,12 @@ impl Parser {
                 }
                 self.eat_sym(")")?;
                 self.leave();
-                return Ok(Expr::Tuple(es));
+                return Ok(self.expr(pos, ExprKind::Tuple(es)));
             }
             self.eat_sym(")")?;
             self.leave();
+            let mut first = first;
+            first.paren = true;
             return Ok(first);
         }
         if self.check_sym("[") {
@@ -1570,7 +1698,7 @@ impl Parser {
             }
             self.eat_sym("]")?;
             self.leave();
-            return Ok(Expr::Array(es));
+            return Ok(self.expr(pos, ExprKind::Array(es)));
         }
         if matches!(self.kind(), Some(Kind::Name(_))) {
             let name = self.eat_name()?;
@@ -1593,12 +1721,12 @@ impl Parser {
                 }
                 self.eat_sym("}")?;
                 self.leave();
-                return Ok(Expr::Record { name, fields });
+                return Ok(self.expr(pos, ExprKind::Record { name, fields }));
             }
             let mut parts = vec![name];
             // Names with dots are parsed as postfix fields, so a bare name is enough.
             let _ = &mut parts;
-            return Ok(Expr::Name(parts));
+            return Ok(self.expr(pos, ExprKind::Name(parts)));
         }
         Err(self.err("expected an expression"))
     }

@@ -1,0 +1,10 @@
+-- test: M12-1
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let a := 1
+      let b := a
+      let c := a
+   end
+end

@@ -1,0 +1,8 @@
+-- test: T11-1
+-- expect: compile-fail
+-- error: E0402 at 7:4
+container Test version 1.0.0
+   profile server
+
+   type Valve is private
+end

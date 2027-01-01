@@ -1,0 +1,7 @@
+-- test: T8-1
+-- expect: compile-fail
+-- error: E0207 at 6:20
+container body Test
+
+   type T is delta 3 range 0 .. 10
+end

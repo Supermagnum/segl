@@ -1,0 +1,8 @@
+-- test: T27-1
+-- expect: compile-fail
+-- error: E0101 at 6:12
+container body Test
+
+   fn f(x: volatile) is
+   end
+end

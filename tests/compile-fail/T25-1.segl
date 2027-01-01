@@ -1,0 +1,8 @@
+-- test: T25-1
+-- expect: compile-fail
+-- error: E0101 at 6:12
+container body Test
+
+   fn f(m: Map<str, i32>) is
+   end
+end
