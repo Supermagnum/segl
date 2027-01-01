@@ -733,7 +733,7 @@ fn default_val(t: &Ty) -> RVal {
         Ty::Unit => RVal::Unit,
         Ty::Bool => RVal::Bool(false),
         Ty::Int(_) | Ty::Range { .. } | Ty::New { .. } => RVal::Int(0),
-        Ty::Str => RVal::Str(String::new()),
+        Ty::Str | Ty::String => RVal::Str(String::new()),
         Ty::Array(inner, n) => RVal::Array((0..*n).map(|_| default_val(inner)).collect()),
         Ty::Slice(inner) => RVal::Slice {
             data: vec![default_val(inner)],

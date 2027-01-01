@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
-use segl_compiler::{check_path, check_sir, lower_path, parse_bytes, run_one};
+use segl_compiler::{check_own, check_path, check_sir, lower_path, parse_bytes, run_one};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
@@ -36,10 +36,19 @@ fn main() -> ExitCode {
 
 fn cmd_check(path: &str) -> ExitCode {
     match check_path(Path::new(path)) {
-        Ok(_) => {
-            eprintln!("{path}:1:1: not supported yet: ownership, contracts and later stages");
-            ExitCode::from(1)
-        }
+        Ok(checked) => match lower_path(Path::new(path)) {
+            Ok(prog) => {
+                if let Err(errs) = check_sir(&prog) {
+                    return print_errs(&errs);
+                }
+                if let Err(errs) = check_own(&checked.spec, &checked.body, &prog) {
+                    return print_errs(&errs);
+                }
+                eprintln!("{path}:1:1: not supported yet: contracts and later stages");
+                ExitCode::from(1)
+            }
+            Err(errs) => print_errs(&errs),
+        },
         Err(errs) => print_errs(&errs),
     }
 }
@@ -143,11 +152,18 @@ fn cmd_later(path: &str, cmd: &str) -> ExitCode {
 }
 
 fn checked_sir(path: &str) -> Result<segl_compiler::Program, ExitCode> {
+    let checked = match check_path(Path::new(path)) {
+        Ok(c) => c,
+        Err(errs) => return Err(print_errs(&errs)),
+    };
     let prog = match lower_path(Path::new(path)) {
         Ok(p) => p,
         Err(errs) => return Err(print_errs(&errs)),
     };
     if let Err(errs) = check_sir(&prog) {
+        return Err(print_errs(&errs));
+    }
+    if let Err(errs) = check_own(&checked.spec, &checked.body, &prog) {
         return Err(print_errs(&errs));
     }
     Ok(prog)

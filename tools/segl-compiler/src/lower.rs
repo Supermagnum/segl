@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::ast::*;
@@ -61,6 +61,7 @@ struct Lower {
     path: String,
     errors: Vec<Error>,
     types: BTreeMap<String, TypeInfo>,
+    copy_types: BTreeSet<String>,
     fns: BTreeMap<String, (Vec<(String, Ty)>, Ty)>,
     functions: Vec<Function>,
     slots: Vec<(String, Ty)>,
@@ -80,6 +81,7 @@ impl Lower {
             path,
             errors: Vec::new(),
             types: BTreeMap::new(),
+            copy_types: BTreeSet::new(),
             fns: BTreeMap::new(),
             functions: Vec::new(),
             slots: Vec::new(),
@@ -130,6 +132,18 @@ impl Lower {
                         self.fns.insert(f.sig.name.clone(), (params, ret));
                     }
                     Decl::Impl(i) => {
+                        if i.trait_ty.as_ref().is_some_and(|t| match &t.kind {
+                            TypeKind::Name { parts, .. } => {
+                                parts.last().map(|s| s.as_str()) == Some("Copy")
+                            }
+                            _ => false,
+                        }) {
+                            if let TypeKind::Name { parts, .. } = &i.ty.kind {
+                                if let Some(n) = parts.last() {
+                                    self.copy_types.insert(n.clone());
+                                }
+                            }
+                        }
                         for f in &i.fns {
                             let params = self.named_params(&f.sig);
                             let ret = f
@@ -261,6 +275,7 @@ impl Lower {
         self.ret = Ty::Unit;
         self.lower_block(&t.body);
         if !self.terminated {
+            self.drop_all(t.pos.clone());
             self.emit(
                 t.pos.clone(),
                 None,
@@ -305,6 +320,7 @@ impl Lower {
         }
         self.lower_block(stmts);
         if !self.terminated {
+            self.drop_all(sig.pos.clone());
             if self.ret == Ty::Unit {
                 self.emit(sig.pos.clone(), None, InstKind::Return { val: None });
             } else {
@@ -416,7 +432,106 @@ impl Lower {
         for s in stmts {
             self.lower_stmt(s);
         }
+        if !self.terminated {
+            self.drop_scope(Pos { line: 1, column: 1 });
+        }
         self.locals.pop();
+    }
+
+    fn is_copy(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Int(_)
+            | Ty::F32
+            | Ty::F64
+            | Ty::Bool
+            | Ty::Duration
+            | Ty::Instant
+            | Ty::Unit
+            | Ty::RangeError
+            | Ty::ChannelError => true,
+            Ty::Ref { mutable: false, .. } => true,
+            Ty::Range { .. } | Ty::New { .. } => true,
+            Ty::Record { name } | Ty::Enum { name } => {
+                if !self.copy_types.contains(name) {
+                    return false;
+                }
+                if let Some(info) = self.types.get(name) {
+                    match &info.def {
+                        TypeDefKind::Record { fields } => {
+                            fields.iter().all(|(_, ft)| self.is_copy(ft))
+                        }
+                        TypeDefKind::Enum { .. } => true,
+                        _ => false,
+                    }
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn place_ty(&self, p: &Place) -> Ty {
+        match p {
+            Place::Slot(s) => self.slot_ty(*s),
+            Place::Field { base, index } => {
+                let bt = self.place_ty(base);
+                let core = bt.deref_ty();
+                if let Ty::Record { name } = core {
+                    if let Some(TypeInfo {
+                        def: TypeDefKind::Record { fields },
+                    }) = self.types.get(name)
+                    {
+                        return fields
+                            .get(*index as usize)
+                            .map(|(_, t)| t.clone())
+                            .unwrap_or(Ty::Unit);
+                    }
+                }
+                Ty::Unit
+            }
+            Place::Index { base, .. } => match self.place_ty(base).deref_ty() {
+                Ty::Array(i, _) | Ty::Slice(i) | Ty::Vec(i) => *i.clone(),
+                _ => Ty::Unit,
+            },
+            Place::Deref { .. } => Ty::Unit,
+        }
+    }
+
+    fn drop_scope(&mut self, pos: Pos) {
+        let mut slots: Vec<u32> = self
+            .locals
+            .last()
+            .map(|m| m.values().copied().collect())
+            .unwrap_or_default();
+        slots.sort_unstable();
+        for s in slots.into_iter().rev() {
+            if !self.is_copy(&self.slot_ty(s)) {
+                self.emit(
+                    pos.clone(),
+                    None,
+                    InstKind::Drop {
+                        place: Place::Slot(s),
+                    },
+                );
+            }
+        }
+    }
+
+    fn drop_all(&mut self, pos: Pos) {
+        let mut slots: Vec<u32> = (0..self.slots.len() as u32).collect();
+        slots.reverse();
+        for s in slots {
+            if !self.is_copy(&self.slot_ty(s)) {
+                self.emit(
+                    pos.clone(),
+                    None,
+                    InstKind::Drop {
+                        place: Place::Slot(s),
+                    },
+                );
+            }
+        }
     }
 
     fn lower_stmt(&mut self, s: &Stmt) {
@@ -441,12 +556,14 @@ impl Lower {
                     let (val, ty) = self.lower_expr(e, Some(&self.ret.clone()));
                     let stored = self.coerce(val, &self.ret.clone(), &e.pos);
                     let _ = ty;
+                    self.drop_all(e.pos.clone());
                     self.emit(
                         e.pos.clone(),
                         None,
                         InstKind::Return { val: Some(stored) },
                     );
                 } else {
+                    self.drop_all(Pos { line: 1, column: 1 });
                     self.emit(
                         Pos { line: 1, column: 1 },
                         None,
@@ -687,6 +804,9 @@ impl Lower {
                 );
                 self.jump(range.pos.clone(), head);
                 self.switch(&end_b);
+                if !self.terminated {
+                    self.drop_scope(range.pos.clone());
+                }
                 self.locals.pop();
             }
             _ => {
@@ -741,7 +861,7 @@ impl Lower {
                 let end_b = self.new_block("efor");
                 self.jump(range.pos.clone(), head.clone());
                 self.switch(&head);
-                let cv = self.load_slot(coll_slot, range.pos.clone());
+                let cv = self.load_read_slot(coll_slot, range.pos.clone());
                 let len_t = self.new_temp();
                 self.emit(
                     range.pos.clone(),
@@ -844,6 +964,9 @@ impl Lower {
                 );
                 self.jump(range.pos.clone(), head);
                 self.switch(&end_b);
+                if !self.terminated {
+                    self.drop_scope(range.pos.clone());
+                }
                 self.locals.pop();
             }
         }
@@ -893,12 +1016,18 @@ impl Lower {
                         else_b: next.clone(),
                     },
                 );
+                if !self.terminated {
+                    self.drop_scope(pos.clone());
+                }
                 self.locals.pop();
             }
             self.switch(&body_b);
             self.locals.push(BTreeMap::new());
             self.bind_match_pattern(&arm.pattern, scr, &vt, pos);
             self.lower_block(&arm.body);
+            if !self.terminated {
+                self.drop_scope(pos.clone());
+            }
             self.locals.pop();
             if !self.terminated {
                 self.jump(pos.clone(), join.clone());
@@ -915,7 +1044,7 @@ impl Lower {
         match p {
             Pattern::Wild => Value::Bool(true),
             Pattern::Literal(Literal::True) => {
-                let v = self.load_slot(scr, pos.clone());
+                let v = self.load_read_slot(scr, pos.clone());
                 let t = self.new_temp();
                 self.emit(
                     pos.clone(),
@@ -929,7 +1058,7 @@ impl Lower {
                 Value::Temp(t)
             }
             Pattern::Literal(Literal::False) => {
-                let v = self.load_slot(scr, pos.clone());
+                let v = self.load_read_slot(scr, pos.clone());
                 let t = self.new_temp();
                 self.emit(
                     pos.clone(),
@@ -943,7 +1072,7 @@ impl Lower {
                 Value::Temp(t)
             }
             Pattern::Literal(Literal::Int(s)) => {
-                let v = self.load_slot(scr, pos.clone());
+                let v = self.load_read_slot(scr, pos.clone());
                 let n = parse_int(s).unwrap_or(0);
                 let t = self.new_temp();
                 self.emit(
@@ -961,7 +1090,7 @@ impl Lower {
                 let name = parts.last().cloned().unwrap_or_default();
                 if self.is_variant(vt, &name) {
                     let tag = self.variant_index(vt, &name);
-                    let v = self.load_slot(scr, pos.clone());
+                    let v = self.load_read_slot(scr, pos.clone());
                     let tt = self.new_temp();
                     self.emit(pos.clone(), Some(tt), InstKind::Tag { val: v });
                     let t = self.new_temp();
@@ -990,7 +1119,7 @@ impl Lower {
                 if let Ty::Tuple(ts) = vt.deref_ty() {
                     for (i, (pp, tt)) in ps.iter().zip(ts.iter()).enumerate() {
                         let field = self.add_slot(&format!("${i}"), tt.clone());
-                        let v = self.load_slot(scr, pos.clone());
+                        let v = self.load_read_slot(scr, pos.clone());
                         let pt = self.new_temp();
                         self.emit(
                             pos.clone(),
@@ -1017,7 +1146,7 @@ impl Lower {
                 if self.is_variant(vt, &name) {
                     if let Some(ps) = args {
                         let fts = self.variant_fields(vt, &name);
-                        let v = self.load_slot(scr, pos.clone());
+                        let v = self.load_read_slot(scr, pos.clone());
                         for (i, (pp, ft)) in ps.iter().zip(fts.iter()).enumerate() {
                             let field = self.add_slot(&format!("$p{i}"), ft.clone());
                             let pt = self.new_temp();
@@ -1042,7 +1171,7 @@ impl Lower {
                     }
                 } else if parts.len() == 1 {
                     let s = self.add_slot(&name, vt.clone());
-                    let v = self.load_slot(scr, pos.clone());
+                    let v = self.load_read_slot(scr, pos.clone());
                     self.emit(
                         pos.clone(),
                         None,
@@ -1167,7 +1296,7 @@ impl Lower {
             }
         };
         self.emit(
-            place.pos.clone(),
+            place_start_pos(place),
             None,
             InstKind::Store {
                 place: p,
@@ -1648,13 +1777,7 @@ impl Lower {
                         base: Box::new(p),
                         index: i as u32,
                     };
-                    let t = self.new_temp();
-                    self.emit(
-                        e.pos.clone(),
-                        Some(t),
-                        InstKind::Load { place: fp },
-                    );
-                    return (Value::Temp(t), ft.clone());
+                    return (self.load_place(&fp, base.pos.clone()), ft.clone());
                 }
             }
         }
@@ -1692,18 +1815,11 @@ impl Lower {
                         len,
                     },
                 );
-                let t = self.new_temp();
-                self.emit(
-                    e.pos.clone(),
-                    Some(t),
-                    InstKind::Load {
-                        place: Place::Index {
-                            base: Box::new(p),
-                            index: iv,
-                        },
-                    },
-                );
-                (Value::Temp(t), inner)
+                let place = Place::Index {
+                    base: Box::new(p),
+                    index: iv,
+                };
+                (self.load_place(&place, e.pos.clone()), inner)
             }
             Index::Range(a, b) => {
                 let (bv, bt) = self.lower_expr(base, None);
@@ -1728,8 +1844,27 @@ impl Lower {
         }
     }
 
+    fn lower_len_method(&mut self, base: &Expr, e: &Expr) -> (Value, Ty) {
+        let v = self.len_of(base, e);
+        (v, Ty::Int(IntK::Usize))
+    }
+
     fn len_of(&mut self, base: &Expr, e: &Expr) -> Value {
-        let (v, _) = self.lower_expr(base, None);
+        let v = if matches!(
+            &base.kind,
+            ExprKind::Name(_) | ExprKind::Field { .. } | ExprKind::Index { .. }
+        ) {
+            let (p, _) = self.lower_place(base);
+            let t = self.new_temp();
+            self.emit(
+                e.pos.clone(),
+                Some(t),
+                InstKind::Load { place: p },
+            );
+            Value::Temp(t)
+        } else {
+            self.lower_expr(base, None).0
+        };
         let t = self.new_temp();
         self.emit(e.pos.clone(), Some(t), InstKind::Len { base: v });
         Value::Temp(t)
@@ -1754,7 +1889,19 @@ impl Lower {
                     if name == "try_from" || name == "from" {
                         return self.lower_conv(tn, name, args, e);
                     }
-                    if name == "new" && (tn == "Vec" || tn == "String" || tn == "Secret") {
+                    if name == "new" && tn == "String" {
+                        let t = self.new_temp();
+                        self.emit(
+                            e.pos.clone(),
+                            Some(t),
+                            InstKind::Const {
+                                ty: Ty::String,
+                                val: Value::Str(String::new()),
+                            },
+                        );
+                        return (Value::Temp(t), Ty::String);
+                    }
+                    if name == "new" && (tn == "Vec" || tn == "Secret") {
                         self.unsupported(tn, &e.pos);
                         return (Value::Unit, Ty::Unit);
                     }
@@ -1909,6 +2056,9 @@ impl Lower {
     }
 
     fn lower_method(&mut self, base: &Expr, name: &str, args: &[Arg], e: &Expr) -> (Value, Ty) {
+        if name == "len" {
+            return self.lower_len_method(base, e);
+        }
         let (recv, rty) = self.lower_expr(base, None);
         match (rty.deref_ty().clone(), name) {
             (Ty::Result(_, _), "is_ok") | (Ty::Result(_, _), "is_err") => {
@@ -1928,12 +2078,14 @@ impl Lower {
                 (Value::Temp(t), Ty::Bool)
             }
             (Ty::Array(_, _) | Ty::Slice(_), "len") => {
-                let t = self.new_temp();
-                self.emit(e.pos.clone(), Some(t), InstKind::Len { base: recv });
-                (Value::Temp(t), Ty::Int(IntK::Usize))
+                unreachable!("len is lowered separately")
             }
-            (Ty::Vec(_) | Ty::String, _) => {
-                self.unsupported("Vec or String", &e.pos);
+            (Ty::Vec(_), _) => {
+                self.unsupported("Vec", &e.pos);
+                (Value::Unit, Ty::Unit)
+            }
+            (Ty::String, _) => {
+                self.unsupported("String methods", &e.pos);
                 (Value::Unit, Ty::Unit)
             }
             (core, _) => {
@@ -2059,6 +2211,7 @@ impl Lower {
                         payload: Value::Temp(payload),
                     },
                 );
+                self.drop_all(e.pos.clone());
                 self.emit(
                     e.pos.clone(),
                     None,
@@ -2077,6 +2230,7 @@ impl Lower {
                         some: None,
                     },
                 );
+                self.drop_all(e.pos.clone());
                 self.emit(
                     e.pos.clone(),
                     None,
@@ -2208,6 +2362,10 @@ impl Lower {
     }
 
     fn load_slot(&mut self, s: u32, pos: Pos) -> Value {
+        self.load_place(&Place::Slot(s), pos)
+    }
+
+    fn load_read_slot(&mut self, s: u32, pos: Pos) -> Value {
         let t = self.new_temp();
         self.emit(
             pos,
@@ -2221,11 +2379,21 @@ impl Lower {
 
     fn load_place(&mut self, p: &Place, pos: Pos) -> Value {
         let t = self.new_temp();
-        self.emit(
-            pos,
-            Some(t),
-            InstKind::Load { place: p.clone() },
-        );
+        let ty = match p {
+            Place::Deref { .. } => {
+                // A dereference is typed later by the checker from the pointer.
+                // Copy is the common case for `*r` of an integer. Non-copy
+                // dereferences are refused by the ownership checker.
+                Ty::Int(IntK::I32)
+            }
+            other => self.place_ty(other),
+        };
+        let kind = if self.is_copy(&ty) || matches!(p, Place::Deref { .. }) {
+            InstKind::Load { place: p.clone() }
+        } else {
+            InstKind::Move { place: p.clone() }
+        };
+        self.emit(pos, Some(t), kind);
         Value::Temp(t)
     }
 
@@ -2267,7 +2435,7 @@ impl Lower {
             }
             TypeKind::Name { parts, args } => {
                 let name = parts.last().cloned().unwrap_or_default();
-                if name == "Vec" || name == "String" || name == "Secret" {
+                if name == "Vec" || name == "Secret" {
                     self.unsupported(&name, &ty.pos);
                 }
                 if name == "Option" && args.len() == 1 {
@@ -2461,6 +2629,17 @@ impl DerefTy for Ty {
             Ty::Ref { inner, .. } => inner.deref_ty(),
             other => other,
         }
+    }
+}
+
+fn place_start_pos(e: &Expr) -> Pos {
+    match &e.kind {
+        ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => place_start_pos(base),
+        ExprKind::Unary {
+            op: UnaryOp::Deref,
+            expr,
+        } => place_start_pos(expr),
+        _ => e.pos.clone(),
     }
 }
 

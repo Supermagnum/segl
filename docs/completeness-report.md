@@ -8,7 +8,7 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, this round's `N8` and `T27` rules, and the own-compiler design. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. A lexer, parser, names/types/ranges checker, SIR lowering and interpreter exist. They do not check ownership or contracts, and they do not produce machine code. The porting examples were type-checked. Examples without contracts, `Vec` or `String` can run in the interpreter. They have not been compiled to machine code. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them. The old design that translated Segl to Rust is replaced.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, this round's `N8` and `T27` rules, and the own-compiler design. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. A lexer, parser, names/types/ranges checker, SIR lowering, ownership checker and interpreter exist. They do not check contracts, and they do not produce machine code. The porting examples were type-checked. Examples without contracts, `Vec` or `String` can run in the interpreter. They have not been compiled to machine code. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them. The old design that translated Segl to Rust is replaced.
 
 ## Build steps
 
@@ -20,7 +20,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. Linux TPM records are named. Xous storage stays open. |
 | 5. Sealing | Only after a loader path exists. | No | Slot message and recovery text are defined. `presence_key` bytes, Argon2id parameters and real-token settings still wait. |
 | 6. Lexer and parser | Yes. | Yes for parse of current examples. | A lexer and parser exist. Examples and complete specification examples parse. |
-| 7. Names, types, ranges, SIR, ownership and contracts | Only after a parser. | No | Names, types, ranges and SIR are built. Run and fault tests pass in the interpreter. Ownership and contracts are not checked. |
+| 7. Names, types, ranges, SIR, ownership and contracts | Only after a parser. | No | Names, types, ranges, SIR and ownership are built. Ownership compile-fail and compile-pass tests pass. Run and fault tests pass in the interpreter. Contracts are not checked. |
 | 8. Machine code for `linux-x86_64` | Only after step 7. | No | Cranelift is named. No machine-code generator exists. |
 | 9. Tasks, protected objects and channels | Only after step 8. | No | Channel rules are defined. Tests are not stored as files. |
 | 10. Bridges | Only after loaders exist. | No | Bridge interfaces are a proposal only. |
@@ -134,7 +134,7 @@ Used in this round: exact specification and body files in `N8`, extra top-level 
 
 ## What could not be checked
 
-- A lexer and parser exist. They parsed the examples and the complete specification examples. Names, types, ownership, SIR and machine code are not built. Language examples were not compiled or run.
+- A lexer, parser, names/types/ranges checker, SIR lowering, ownership checker and interpreter exist. They parsed and type-checked the examples. Ownership tests for `E0301`, `E0302` and `E0303` pass. Contracts and machine code are not built. Language examples were not compiled to machine code.
 - Container tool tests were run after the `toolchain.backend` change. `cargo test --features test-signing --offline` passed: library unit test 1, `container` 34, `gpg` 1, `release` 4, `signing` 11, `source` 15. `cargo test --offline` passed: `release` 4. The older file `docs/test-signing-results.md` was not changed.
 - Fuzz tests, sealing, rollback and program start were not run. No fuzzer was written.
 - Leak tests and illegal-operation tests for Segl programs were not run. No compiler exists.
