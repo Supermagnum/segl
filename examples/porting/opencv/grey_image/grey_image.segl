@@ -1,0 +1,62 @@
+container body Grey_Image
+
+   fn make(width: i32, height: i32, pixels: Vec<Pixel>) -> Result<Grey, Image_Error> is
+      match Side.try_from(width) is
+         when Err(_) =>
+            return Err(Bad_Size)
+         when Ok(ww) =>
+            match Side.try_from(height) is
+               when Err(_) =>
+                  return Err(Bad_Size)
+               when Ok(hh) =>
+                  let n_i32 := ww * hh
+                  match usize.try_from(n_i32) is
+                     when Err(_) =>
+                        return Err(Bad_Size)
+                     when Ok(n) =>
+                        if pixels.len() != n then
+                           return Err(Bad_Size)
+                        end
+                        return Ok(Grey { width: ww, height: hh, pixels: pixels })
+                  end
+            end
+      end
+   end
+
+   fn threshold(img: &Grey, limit: Pixel) -> Result<Grey, Image_Error> is
+      let n := img.pixels.len()
+      if n == 0 then
+         return Err(Bad_Size)
+      end
+      let mut out := Vec.new()
+      for i in 0 .. n - 1 loop
+         match img.pixels.get(i) is
+            when None =>
+               return Err(Bad_Size)
+            when Some(p) =>
+               if *p >= limit then
+                  let hi: Pixel := 255
+                  out.push(hi)
+               else
+                  let lo: Pixel := 0
+                  out.push(lo)
+               end
+         end
+      end
+      return Ok(Grey { width: img.width, height: img.height, pixels: out })
+   end
+
+   test "thresholds one pixel" is
+      let mut px := Vec.new()
+      let p: Pixel := 9
+      px.push(p)
+      match make(1, 1, px) is
+         when Err(_) =>
+            assert(false)
+         when Ok(img) =>
+            let t: Pixel := 8
+            let r := threshold(&img, t)
+            assert(r.is_ok())
+      end
+   end
+end

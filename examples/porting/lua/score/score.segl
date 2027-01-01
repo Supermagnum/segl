@@ -1,0 +1,33 @@
+container body Score
+
+   fn add_score(list: Option<&mut Vec<i32>>, value: i32) -> Result<i32, Score_Error> is
+      match list is
+         when None =>
+            return Err(Missing)
+         when Some(items) =>
+            items.push(value)
+            let n := items.len()
+            if n == 0 then
+               return Err(Empty)
+            end
+            let mut sum := 0
+            for i in 0 .. n - 1 loop
+               match items.get(i) is
+                  when Some(v) =>
+                     sum := sum + *v
+                  when None =>
+                     return Err(Empty)
+               end
+            end
+            return Ok(sum)
+      end
+   end
+
+   test "adds one score" is
+      let mut xs := Vec.new()
+      xs.push(1)
+      xs.push(2)
+      let r := add_score(Some(&mut xs), 3)
+      assert(r.is_ok())
+   end
+end

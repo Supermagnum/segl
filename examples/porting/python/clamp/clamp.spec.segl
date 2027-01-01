@@ -1,0 +1,21 @@
+container Clamp version 1.0.0
+   profile server
+
+   type Clamp_Error is enum
+      Missing
+      Bad_Limits
+   end
+
+   type Entry is record
+      key: i32
+      value: i32
+   end
+
+   impl Copy for Entry
+   end
+
+   fn clamp(n: Option<i32>, low: i32, high: i32) -> Result<i32, Clamp_Error>
+      pre low <= high
+
+   fn find(items: &Vec<Entry>, key: i32) -> Option<i32>
+end

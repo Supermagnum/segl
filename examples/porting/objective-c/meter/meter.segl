@@ -1,0 +1,32 @@
+container body Meter
+
+   type Count is record
+      value: i32
+   end
+
+   impl Reading for Count
+      fn read(&self) -> i32 is
+         return self.value
+      end
+   end
+
+   fn read_or_missing(meter: Option<&Count>) -> Result<i32, Read_Error> is
+      match meter is
+         when None =>
+            return Err(Missing)
+         when Some(m) =>
+            return Ok(m.read())
+      end
+   end
+
+   test "reads a stored value" is
+      let c := Count { value: 4 }
+      let r := read_or_missing(Some(&c))
+      assert(r.is_ok())
+   end
+
+   test "a missing meter is an error" is
+      let r := read_or_missing(None)
+      assert(r.is_err())
+   end
+end

@@ -1,0 +1,21 @@
+container body Level_Box
+
+   fn set_level(value: i32) -> Result<Level, Box_Error> is
+      match Level.try_from(value) is
+         when Ok(level) =>
+            return Ok(level)
+         when Err(_) =>
+            return Err(Out_Of_Range)
+      end
+   end
+
+   test "accepts a level in range" is
+      let r := set_level(3)
+      assert(r.is_ok())
+   end
+
+   test "refuses a level outside the range" is
+      let r := set_level(9)
+      assert(r.is_err())
+   end
+end

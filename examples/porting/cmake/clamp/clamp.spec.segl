@@ -1,0 +1,6 @@
+container Clamp version 1.0.0
+   profile server
+
+   fn clamp(n: i32, low: i32, high: i32) -> i32
+      pre low <= high
+end

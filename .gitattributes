@@ -1,0 +1,8 @@
+# Keep exact bytes. Git must not change line endings in Segl source or test data.
+*.segl -text
+*.toml -text
+*.lock -text
+tests/** -text
+assets/** -text
+bridges/** -text
+examples/** -text

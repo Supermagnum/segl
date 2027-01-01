@@ -1,0 +1,19 @@
+container Grey_Image version 1.0.0
+   profile server
+
+   type Side is range 1 .. 64
+   type Pixel is range 0 .. 255
+
+   type Image_Error is enum
+      Bad_Size
+   end
+
+   type Grey is record
+      width: Side
+      height: Side
+      pixels: Vec<Pixel>
+   end
+
+   fn make(width: i32, height: i32, pixels: Vec<Pixel>) -> Result<Grey, Image_Error>
+   fn threshold(img: &Grey, limit: Pixel) -> Result<Grey, Image_Error>
+end

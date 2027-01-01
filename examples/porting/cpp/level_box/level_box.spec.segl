@@ -1,0 +1,11 @@
+container Level_Box version 1.0.0
+   profile server
+
+   type Level is range 0 .. 5
+
+   type Box_Error is enum
+      Out_Of_Range
+   end
+
+   fn set_level(value: i32) -> Result<Level, Box_Error>
+end

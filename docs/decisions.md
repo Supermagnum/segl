@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the decisions used for specification 0.4.0 and the questions that still wait for the owner.
+This file records the decisions used for specification 0.7.0 and the questions that still wait for the owner.
 
 Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
@@ -9,7 +9,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Question | Answer | Status |
 |---|---|---|
 | Ban AES, SHA-2, SHA-3 and ML-KEM as CESS does | NO | Not applied. No ban report was written. |
-| Test-signing proposal | WAITING | Question stays open. Specification unchanged on that point. |
+| Test-signing proposal | ACCEPTED for test builds | Recorded below. Sections 9 to 12 stay drafts. |
 | Licences | WAITING. Recommended: CC0-1.0 for text, GPL-3.0 for code | Question stays open. No licence file was added. |
 
 ## Decisions from the 0.3.0 request
@@ -46,11 +46,36 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | C1 | CESS candidate algorithms added as `proposed`, except Classic McEliece 6688128 as `suspended`. | 11.3.1, `crypto/registry.toml` | Used in the draft. Needs `Z3` approval. |
 | C2 | Seal policy fields, presence challenge rules, and seal command tables. | 12.1, 12.3, 12.5, 14.5.1 | Used in the draft. Needs `Z3` approval. |
 
+## Decisions applied in 0.6.0
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| B1 | An array or slice index may be any integer type or a range type. The value is checked. A negative or too large value is `F-BOUNDS`. This is not a conversion. | 4.6 `G14`, 16.3 | Used in the draft |
+| B2 | Arrays, slices, `Vec<T>` and `String` have `len(&self) -> usize`. For `String` it counts bytes. | 5.5, 16.3 | Used in the draft |
+| B3 | `Vec<T>` has `new`, `push`, `pop`, `get` and `clear`. `pop` and `get` return an `Option`. `get` returns a reference and follows `M4`. `push` without free memory is `F-POOL`. | 5.5, 16.3 | Used in the draft |
+| B4 | `String` has `new`, `push_str`, `as_str` and `clear`. `push_str` without free memory is `F-POOL`. | 5.5, 16.3 | Used in the draft |
+| B5 | `T17` stays. Porting folders use the container name. | 5.2 `T17`, examples | Used in the draft |
+| B6 | Version 1 has no map type. A lookup can search a `Vec` of records. That search is slower. | 5.2 `T25`, 16.3 | Used in the draft |
+| B7 | `segl verify` takes the default target from the host. On an unknown host, `--target` is required. | 10.4 `L22`, 16.4 `L-8` | Used in the draft. The container tool now matches `L22`. |
+
+## Decisions applied in 0.7.0
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| A1 | `segl verify-source` checks the container, then compares an unpacked source tree with `source_hash`. A difference is `L-SOURCE`. | 8, 9 `N14`, 10.4 `L24`, 14.5, 16.4 | Used in the draft. Tested with test keys. |
+| A2 | `segl build` compiles library source from the verified container, never from an unpacked copy. | 8.2 `D9` | Specified. No compiler exists. |
+| C1 | `for` bounds and the loop variable share one type. | 4.4 `G15` | Used in the draft |
+| C2 | `for x in v` over an array, slice or `Vec` gives a shared reference. | 4.4 `G16` | Used in the draft |
+| C3 | A `&self` method may be called through `&mut`. | 6.1 `M22` | Used in the draft |
+| C4 | `str` and `String` compare by bytes. | 6.1 `M15` | Used in the draft |
+| C5 | Different range types may mix in arithmetic when the base types match. | 5.2 `T26` | Used in the draft |
+| C6 | Function pointers, closures, `goto`, `volatile`, `async`, SIMD and reflection are not in version 1. | 5.2 `T27` | Used in the draft |
+
 ## Open questions
 
 | ID | Question | Options | Recommendation | Sections | Status |
 |---|---|---|---|---|---|
-| Q1 | Test signing while algorithms are `proposed` | See `docs/proposals/test-signing.md` | Accept the test build, or wait for activation | 11, 17 | Waiting for the owner |
+| Q1 | Test signing while algorithms are `proposed` | See `docs/proposals/test-signing.md` | Accepted for test builds | 11, 17 | Accepted for test builds |
 | Q6 | What is `Usb_Error`? | Leave it undefined. Or accept the bridge proposal. | Accept `docs/proposals/bridges.md` after review | 13.1 | Waiting for the owner |
 | Q9 | Linux sandbox allowlist | See `docs/proposals/linux-sandbox.md` | Accept only after a real-system review | 8.3, 13.2 | Waiting for the owner |
 | Q21 | Default trust-policy path | Require `--policy`, or a system path | Keep `--policy` required | 10.4, 14.5 | Waiting for the owner |
@@ -81,3 +106,50 @@ Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13,
 - `presence_key` is required by the owner's presence rules. Its byte form is still open (`Q31`). Two implementations could disagree until that form is chosen.
 - The software token is named, but Argon2id parameters and the file format are still open (`Q27`, `Q32`).
 - Section 12 changes in this draft still need approval from two maintainers (`Z3`).
+- The container tool now requires `--target` on an unknown host, as `L22` says.
+- No language gap from the last session conflicted with an existing rule.
+
+## Owner's answers on test signing
+
+These answers close every open point in `docs/proposals/test-signing.md`. The proposal is marked "Accepted for test builds".
+
+| Point | Answer |
+|---|---|
+| Test mark | Required manifest field `purpose`, either `release` or `test`. Header flags stay 0. A missing or other value is `L-MANIFEST`. |
+| Refusal | A test build refuses every container whose purpose is not `test`. A release build refuses every container whose purpose is not `release`. |
+| Feature | Cargo feature `test-signing`, off by default. No command option, setting or environment variable can enable it in a built program. |
+| Error | `L-PURPOSE`, exit code 3, at the end of loading step 4, after the signature and rules N1 to N7. |
+| Test keys | `tests/keys/test-keys.toml`, compiled into the test program. |
+| Pack | A test build writes `test`. A release build writes `release`. No option to choose. Packing stays unsigned. |
+| Programs | `segl-test` and `segl`. Only `segl-test` has `sign`. |
+| Policy | Required field `purpose`. Each program accepts only its own kind. A wrong value is `L-POLICY`. |
+| One maintainer | No algorithm can become `active`, and no release container can be signed, until a second maintainer exists. |
+
+## Provisional choices
+
+These choices were easy to change later and did not weaken a security rule. Each one is the strictest simple option used in this draft.
+
+| ID | Choice | Status |
+|---|---|---|
+| V1 | `--root-key` is a path to a public-key file. | Provisional |
+| V2 | A policy key id is any text. Tests use `k1`. | Provisional |
+| V3 | `sign` writes `<file>.sig`. | Provisional |
+| V4 | `keys create` is a helper that exists only in the test build. It does not overwrite existing key files. | Provisional |
+| V5 | An unsigned packed container has signature count 0. Verify refuses it with `L-SIG`. | Provisional |
+| V6 | This draft packs libraries only. | Provisional |
+| V7 | The default target is `linux-x86_64`, `linux-arm64` or `linux-rv64` from the host architecture. On any other host, `--target` is required. A missing required `--target` is exit code 2. | Provisional. Replaces the old unknown-host guess. |
+| V8 | Verify reads policy keys before step 3, because a signature from a key that is not in the policy is `L-SIG`. Policy purpose, policy signature, rules, threshold and revoked keys are applied in step 5. | Provisional |
+| V9 | `sign` refuses an unlisted key with `L-SIG` and exit code 3. | Provisional |
+| V10 | A missing policy signature file is `L-POLICY`. | Provisional |
+| V11 | Policy `keys` values are binary OpenPGP transferable public keys. | Provisional |
+| V12 | `sign --key` takes the fingerprint text from section 10.4. | Provisional |
+| V13 | `Vec.get` returns `None` for a bad index. It does not raise `F-BOUNDS`. Array and slice indexing still uses `F-BOUNDS`. | Provisional |
+| V14 | `Vec.pop` on an empty vector returns `None`. | Provisional |
+| V15 | `String.push_str` takes `str`. `String.as_str` returns `str`. | Provisional |
+| V16 | `push` and `push_str` raise `F-POOL` in every profile when there is no free memory. | Provisional |
+| V17 | There is no `String` constructor from `str` besides `new` and `push_str`. Tests build a string that way. | Provisional |
+| V18 | A `Vec` is not indexed with `a[i]`. Ports use `get`. | Provisional |
+| V19 | `verify-source` refuses any symbolic link or device under the checked folder, including a path that `N8` would leave out. | Provisional |
+| V20 | Files that `N8` does not cover, such as `notes.txt`, `policy.cbor` and the `.sbx` file, are listed as not checked. | Provisional |
+| V21 | `.gitattributes` uses `-text` for Segl source, build files and test data, so Git does not change line endings. | Provisional |
+| V22 | VS-13 is tested by asking for the default target of an unknown architecture. This host is `x86_64`, so the process cannot pretend to be an unknown host. | Provisional |

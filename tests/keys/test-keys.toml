@@ -1,0 +1,13 @@
+# Published Segl test keys. Never trust these keys.
+
+[[key]]
+id = "test-a"
+fingerprint = "284D2C7F7A026448E51E3A52D65CDB2287A7337F"
+public = "test-a.pub.asc"
+secret = "test-a.sec.asc"
+
+[[key]]
+id = "test-b"
+fingerprint = "A59CB2DAC9A3256546E5DA64BB9B2D50DFD87FB583407445BD69EC902C948B1A"
+public = "test-b.pub.asc"
+secret = "test-b.sec.asc"

@@ -1,6 +1,6 @@
 # Completeness report
 
-Checked document: `SPECIFICATION.md`, specification version 0.4.0 (draft). `README.md` is a short introduction.
+Checked document: `SPECIFICATION.md`, specification version 0.7.0 (draft). `README.md` introduces the language and its protection against tampering.
 
 This report keeps every finding from the first check. Each finding has a status: closed, partly closed, waiting for a decision, or open. A finding is closed only when the text answers it completely.
 
@@ -8,13 +8,13 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform and sealing decisions, and the specification lives in `SPECIFICATION.md`. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`, and the test-signing proposal is still waiting. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. No compiler exists, and the test tables are not stored as test files.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, and the 0.7.0 source-check and language rules. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. No compiler exists. The porting examples were checked only by reading. `segl build` reading a library from a verified container is specified, not built.
 
 ## Build steps
 
 | Step | Can start | Can finish | What is missing |
 |---|---|---|---|
-| 1. Container library | Packing can start. Release signing cannot. | No | Algorithms are `proposed`. Test signing waits for the owner. |
+| 1. Container library | Test packing, signing, verify and verify-source can start. | No | Release signing cannot. Algorithms are `proposed`. The project has one maintainer. |
 | 2. Linux x86-64 loader | Only after a signed container exists. | No | Sandbox proposal waits for the owner. Linux ELF format is named. TPM object names wait for the owner. |
 | 3. Xous loader | Only after step 2. | No | Hosted mode is development only. Xous image format and token I/O stay open. |
 | 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. Linux TPM records are named. Xous storage stays open. |
@@ -30,7 +30,7 @@ The draft now applies the owner's language, platform and sealing decisions, and 
 
 | Severity | Section or rule | Problem | Suggested fix | Status | Closed by |
 |---|---|---|---|---|---|
-| blocker | 11.2, 11.3, 14.5, build step 1 | Every algorithm starts as `proposed`. `segl` refuses any algorithm that is not `active`. | Owner decision on test signing. | waiting for a decision | `docs/proposals/test-signing.md` |
+| blocker | 11.2, 11.3, 14.5, build step 1 | Every algorithm starts as `proposed`. `segl` refuses any algorithm that is not `active`. | Owner decision on test signing. | partly closed | Test builds are accepted. Release signing stays blocked until algorithms are `active`. |
 | blocker | 10.3, 14.5 | Policy files and `segl run` policy option. | Already defined. | closed | 10.4, 14.5 |
 | blocker | 8.1, D2 | `segl.toml` and `segl.lock` formats. | Already defined. | closed | 8.5 |
 | blocker | 5, 16.2, examples | Program start and end. | Already defined. | closed | 8.4 |
@@ -81,6 +81,9 @@ The draft now applies the owner's language, platform and sealing decisions, and 
 | major | 16.4 | Base container and fuzz limits. | Apply the 16 MiB limit. Base container waits. | partly closed | 16.4. Q30 |
 | major | 15 | Specification file name. | Apply decision 17. | closed | `SPECIFICATION.md` |
 | major | 18 | Known open decisions. | Leave known. Licences still waiting. | waiting for a decision | Section 18 |
+| major | 10.4 `L22` | Tool default target on an unknown host. | Change the tool to require `--target`. | closed | Tool now matches `L22`. |
+| major | 14.5 | No command rechecked unpacked source. | Add `verify-source`. | closed | `L24`, `N14`. Tested with test keys. |
+| major | 8.2 `D9` | Build from an unpacked library copy. | Compile only verified container bytes. | partly closed | Specified. No compiler exists. |
 | minor | 3.2 | Unused `all` and `any`. | Leave for later. | open | |
 | minor | 4.6 G1 | G1 repeats the grammar. | Leave for later. | open | |
 | minor | 14.2 | Rust sketch uses `RangeError`. | Leave for later. | open | |
@@ -91,20 +94,50 @@ The draft now applies the owner's language, platform and sealing decisions, and 
 
 ## Rules without a test
 
-Many rules still have no stored test file. Table rows now exist for the new 0.4.0 rules. Rules that still have no test ID include X4, G3, G4, T12, M5, M6, M10, M11, C2, F2, F3, F4, P1, P2, P6, D1, D2, D3, A1, A5, and most of sections 9 to 14.
+Many rules still have no stored test file. Table rows now exist for the 0.7.0 source-check and language rules. Rules that still have no test ID include X4, G3, G4, T12, M5, M6, M10, M11, C2, F2, F3, F4, P1, P2, P6, D1, D2, D3, A1, A5, and most of sections 9 to 14.
 
 ## Owner decisions
 
 Used in this draft: language decisions 1 to 8, platform decisions 9 to 12, signing and sealing decisions 13 to 16, repository decision 17, and the CESS candidate list.
 
-Waiting: test signing, licences, Linux sandbox proposal, bridge proposal, `presence_key` bytes, software-token parameters and file format, Linux TPM object names, Xous format, Xous storage, supervisor name, service lookup, and the section 18 items.
+Waiting: licences, Linux sandbox proposal, bridge proposal, `presence_key` bytes, software-token parameters and file format, Linux TPM object names, Xous format, Xous storage, supervisor name, service lookup, and the section 18 items.
+
+Used in 0.5.0: test signing for test builds only.
+
+Used in 0.6.0: index types, `len`, `Vec` and `String` methods, no map type, `T17` port folders, and `L22` default target.
+
+Used in 0.7.0: `verify-source`, `D9`, and the language rules `G15`, `G16`, `M15`, `M22`, `T26` and `T27`.
+
+## Gaps found by the porting guides
+
+| Gap | Where it showed | Status |
+|---|---|---|
+| Methods of `Vec<T>` and `String` were not defined. | C, Python | closed in 0.6.0, section 5.5 |
+| No source-level map type was defined. | Python, Lua | closed in 0.6.0, `T25` |
+| The specification did not say whether a range type may be used as an array index. | CUDA | closed in 0.6.0, `G14` |
+| `T17` names the folder after the container. The first ports used `segl/`. | All ports | closed. Folders renamed. |
+| Default `segl verify` target on an unknown host. | Tool | closed. Specification and tool match `L22`. |
+| The bridge proposal is still waiting, so a CUDA kernel or a camera cannot be called from Segl. | CUDA, OpenCV | open |
+| Function pointers, `volatile` and `goto` have no Segl form. | C | closed as not in version 1, `T27` |
+| Closures, blocks, `async`, SIMD, reflection, metatables and a script host are not defined. | Objective-C, C#, Lua, OpenCV | partly closed. `T27` lists function pointers, closures, `goto`, `volatile`, `async`, SIMD and reflection. Metatables, blocks and a script host are still unnamed. |
+| Apple platforms are not version 1 targets. Cocoa and UIKit cannot be ported. | Objective-C, Objective-C++ | open, by section 13.2 |
+| `M15` does not list `str` comparison. | `String` tests | closed in 0.7.0, `M15` |
+| The type of a `for` loop variable is not named. Ports write `usize` starts from `len`. | C, Lua, OpenCV | closed in 0.7.0, `G15` |
+| Multiplication of two different range types is not named. `T14` covers two values of the same range type. | OpenCV | closed in 0.7.0, `T26` |
+| Source files edited after unpack are not rechecked by a separate command. | README | closed. `verify-source` exists and was tested with test keys. |
+| A camera permission is not in section 8.3. | OpenCV | open |
+| A `&self` method called through `&mut` was not stated. | Lua | closed in 0.7.0, `M22` |
 
 ## What could not be checked
 
-- No Segl compiler or parser exists. Changes were checked by reading.
-- No tests, builds or programs were run.
+- No Segl compiler or parser exists. Language examples and porting guides were checked by reading.
+- Container tool tests were run for this round. Results are in `docs/source-check-results.md`. The older file `docs/test-signing-results.md` was not changed.
+- Fuzz tests, sealing, rollback and program start were not run. No fuzzer was written.
+- Leak tests and illegal-operation tests for Segl programs were not run. No compiler exists.
 - CESS review documents were not opened. Review claims from CESS were not copied.
 - RFC 9580 packet versions were read from the published RFC text in an earlier pass.
 - Presence-token settings were not confirmed on real hardware.
 - The Linux sandbox and bridge proposals were not tested on a real system.
-- External links were not fetched in this pass.
+- Cargo registry, crates.io provenance and Cargo issue 16850 pages were read on 1 January 2027 for the README comparison.
+- The OpenCV advisory GHSL-2025-057 was read on 1 January 2027.
+- VS-13 was not run as a process on an unknown host. This machine is `x86_64`. The helper that chooses the default target was tested with architecture `sparc`.

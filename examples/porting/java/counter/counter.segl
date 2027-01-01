@@ -1,0 +1,23 @@
+container body Counter
+
+   type Count is record
+      value: Option<i32>
+   end
+
+   impl Reader for Count
+      fn read(&self) -> Result<i32, Read_Error> is
+         match self.value is
+            when None =>
+               return Err(Missing)
+            when Some(n) =>
+               return Ok(n)
+         end
+      end
+   end
+
+   test "reads a stored value" is
+      let c := Count { value: Some(4) }
+      let r := c.read()
+      assert(r.is_ok())
+   end
+end

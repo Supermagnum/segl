@@ -1,0 +1,32 @@
+container body Ticket
+
+   fn read(pass: &Pass) -> Result<i32, Ticket_Error> is
+      if not pass.open then
+         return Err(Closed)
+      end
+      match pass.code is
+         when None =>
+            return Err(Missing)
+         when Some(n) =>
+            return Ok(n)
+      end
+   end
+
+   fn close(pass: &mut Pass) is
+      pass.open := false
+      pass.code := None
+   end
+
+   test "reads an open ticket" is
+      let p := Pass { code: Some(7), open: true }
+      let r := read(&p)
+      assert(r.is_ok())
+   end
+
+   test "a closed ticket is an error" is
+      let mut p := Pass { code: Some(7), open: true }
+      close(&mut p)
+      let r := read(&p)
+      assert(r.is_err())
+   end
+end

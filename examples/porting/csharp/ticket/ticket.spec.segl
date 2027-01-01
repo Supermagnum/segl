@@ -1,0 +1,16 @@
+container Ticket version 1.0.0
+   profile server
+
+   type Ticket_Error is enum
+      Missing
+      Closed
+   end
+
+   type Pass is record
+      code: Option<i32>
+      open: bool
+   end
+
+   fn read(pass: &Pass) -> Result<i32, Ticket_Error>
+   fn close(pass: &mut Pass)
+end

@@ -8,17 +8,19 @@ Segl is a draft programming language. It combines ownership, range types, contra
 
 ## Current state
 
-- The specification is a draft, version 0.4.0.
+- The specification is a draft, version 0.7.0.
 - No Segl compiler exists yet.
 - Do not claim that any Segl code compiles, parses, or runs.
-- The grammar, examples and binary formats have not been checked by an implementation.
+- A container tool exists in `tools/segl-container`. It does not compile Segl source.
+- The grammar and language examples have not been checked by a compiler.
+- Do not call Segl, or software written in it, "secure", "tamper-proof" or "unhackable". Say what is checked, when, and what is not.
 
 ## Where things are
 
 | Path | Role |
 |---|---|
 | `SPECIFICATION.md` | The specification. |
-| `README.md` | Short introduction with links. |
+| `README.md` | Introduction for a programmer who has not heard of Segl. |
 | `docs/completeness-report.md` | Known gaps and their status. Do not treat a gap as a hidden feature. |
 | `docs/decisions.md` | Decisions already used, and questions that wait for the owner. |
 | `docs/proposals/` | Proposals that are not specification text. |
@@ -26,6 +28,13 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `crypto/registry.toml` | Algorithm registry. No entry is `active`. |
 | `examples/` | Example containers. |
 | `examples/step_counter/` | Small library with a range type, enum, contract, `Result`, `match` and tests. |
+| `examples/porting/` | Porting examples. Checked only by reading. Each Segl folder matches its container name (`T17`). |
+| `docs/porting/` | Porting guides, including a computer-vision plan. |
+| `docs/test-signing-results.md` | Container tool test results. This does not approve any algorithm. |
+| `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |
+| `docs/ai-testing.md` | How to plan leak tests, illegal-operation tests and fuzzing. |
+| `tools/segl-container/` | Container pack, sign, attach, verify and verify-source tool. |
+| `tests/keys/` | Published test keys. Never trust them. |
 
 ## Working rules
 
@@ -75,6 +84,12 @@ Use only forms the specification defines. These pairs are easy to mix up.
 | `fn main()` | A Rust or C entry point | A program or service needs exactly one `main` (`W1`). A library has none (`W3`). |
 | No `unsafe` in Segl source | Rust `unsafe` | Segl source has no `unsafe` (`M6`). |
 | `.sbx` / `.sbxs` | An ordinary binary or archive | A container is signed. A sealed container is also encrypted. |
+| `xs[i]` | Indexing a `Vec` | `G7` and `G14` cover arrays and slices. A `Vec` uses `get`. |
+| `len` | A character count | `len` on `String` counts bytes. |
+
+## Safety testing
+
+Read `docs/ai-testing.md` before you plan leak tests, illegal-operation tests or fuzzing. Do not create or run a fuzzer, and do not start a long test, unless a person asks in that session. Test only this project's code.
 
 ## When the specification is silent
 

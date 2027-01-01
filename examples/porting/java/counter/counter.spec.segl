@@ -1,0 +1,19 @@
+container Counter version 1.0.0
+   profile server
+
+   type Read_Error is enum
+      Missing
+   end
+
+   trait Reader
+      fn read(&self) -> Result<i32, Read_Error>
+   end
+
+   type Count is record
+      value: Option<i32>
+   end
+
+   impl Reader for Count
+      fn read(&self) -> Result<i32, Read_Error>
+   end
+end

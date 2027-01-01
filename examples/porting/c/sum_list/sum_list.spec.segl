@@ -1,0 +1,5 @@
+container Sum_List version 1.0.0
+   profile server
+
+   fn sum_list(xs: [i32; 8]) -> i32
+end

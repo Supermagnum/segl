@@ -1,0 +1,18 @@
+container body Clamp
+
+   fn clamp(n: i32, low: i32, high: i32) -> i32
+      pre low <= high
+   is
+      if n < low then
+         return low
+      elsif n > high then
+         return high
+      else
+         return n
+      end
+   end
+
+   test "clamps a low value" is
+      assert(clamp(-1, 0, 5) == 0)
+   end
+end

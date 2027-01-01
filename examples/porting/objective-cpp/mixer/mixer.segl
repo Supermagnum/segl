@@ -1,0 +1,21 @@
+container body Mixer
+
+   fn mix_pair(a: i32, b: i32) -> Result<i32, Mix_Error> is
+      match checked_add(a, b) is
+         when Some(sum) =>
+            return Ok(sum)
+         when None =>
+            return Err(Overflow)
+      end
+   end
+
+   test "adds two values" is
+      let r := mix_pair(2, 3)
+      assert(r.is_ok())
+   end
+
+   test "refuses overflow" is
+      let r := mix_pair(2147483647, 1)
+      assert(r.is_err())
+   end
+end

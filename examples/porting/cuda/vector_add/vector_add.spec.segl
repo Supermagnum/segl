@@ -1,0 +1,7 @@
+container Vector_Add version 1.0.0
+   profile server
+
+   type Ix is range 0 .. 3
+
+   fn add_at(a: [i32; 4], b: [i32; 4], i: Ix) -> i32
+end

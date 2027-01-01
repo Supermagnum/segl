@@ -1,0 +1,7 @@
+# Segl test keys
+
+These keys are published on purpose. Anyone can sign with them.
+
+They are named `SEGL TEST KEY - DO NOT TRUST`. They must never be trusted. They must never be used as release keys or added to a release trust policy.
+
+A test build accepts them only for containers marked `test`. A release build refuses them.

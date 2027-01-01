@@ -1,86 +1,60 @@
 # Proposal: test signing while algorithms are proposed
 
-**Status:** Waiting for the owner's decision
+**Status:** Accepted for test builds
 
-This proposal is not part of the specification. The specification is unchanged on this point. Decision 1 says not to change the specification until the owner decides.
+This proposal is now specification text for test builds. Changes to sections 9 to 12 stay drafts until two maintainers approve them (`Z3`).
 
-Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
+The project has one maintainer. No algorithm can become `active`, and no release container can be signed, until a second maintainer exists.
 
 ## Problem
 
-Section 11.2 says `segl` refuses to use any algorithm that is not `active`. Section 11.3 says every starting entry is `proposed`. Two human maintainers must confirm K1 to K3 before an entry can become `active`. Until then, build step 1 cannot sign or verify a container with the current rules.
+Section 11.2 says `segl` refuses to use any algorithm that is not `active`. Section 11.3 says every starting entry is `proposed`. Two human maintainers must confirm K1 to K3 before an entry can become `active`. Until then, build step 1 cannot sign or verify a release container.
 
 The review rule stays as written. This proposal does not set any algorithm to `active`. It does not say that any review has been opened or confirmed.
 
-## Proposed design
+## Accepted design
 
-Add a separate test build of the container tools. Call it a test build in the documentation. Do not ship it as the release loader.
+There are two programs. `segl` is the release program. `segl-test` is the test program. Test support is the Cargo feature `test-signing`. It is off by default. No command option, setting or environment variable can enable it in a program that is already built.
 
-A test build:
+The signed manifest field `"purpose"` is required. It is `"release"` or `"test"`. Header flags stay 0. A missing or other value is `L-MANIFEST`. After rules N1 to N7 pass, a test build refuses a purpose other than `"test"`, and a release build refuses a purpose other than `"release"`. That refusal is `L-PURPOSE`, with exit code 3.
 
-- Accepts an algorithm whose registry status is `proposed`, and only then.
-- Accepts only published test keys. A test key is a public key whose fingerprint is listed in a published test-key file. The matching private key is a test secret, not a release secret.
-- Marks every container it signs as a test container.
-- Cannot produce a release container.
-- Cannot accept a release container as valid for release use.
+`segl pack` in a test build always writes `"test"`. In a release build it always writes `"release"`. There is no option to choose. Packing still makes an unsigned container, which verify refuses.
 
-A normal loader:
+A test build may accept a `proposed` algorithm only for a signature made by a listed test key. Any other signature gives `L-SIG`. Algorithms that are `suspended`, `removed` or not listed are always refused.
 
-- Refuses every test container.
-- Still refuses any algorithm that is not `active`.
-- Still applies the trust policy, rollback checks and all other rules in sections 9 to 11.
+A release build refuses every test container. While no algorithm is `active`, that refusal is `L-SIG`, because the signature is checked before the purpose.
 
-A release build of `segl sign`, `segl verify` and the loader keeps the current rule: refuse any algorithm that is not `active`.
+`segl-test` prints `TEST BUILD - NOT FOR RELEASE` to standard error each time it runs, and shows `test` in its version. Only `segl-test` has the `sign` command.
 
-## How a test container is marked
+The test-key list is `tests/keys/test-keys.toml`. It is built into the test program when it is compiled. A release program contains no test keys. `crypto/registry.toml` is built into both programs when they are compiled.
 
-The proposal needs one visible mark that a normal loader already rejects, or a new mark that a normal loader is required to reject.
+The policy has the same required `"purpose"` field. Each program accepts only its own kind. A wrong value gives `L-POLICY`. `segl verify <file> --policy <p> --root-key <k>` checks the policy signature with that root key. In `segl-test` the root key must be a listed test key.
 
-Two designs are possible:
+## Test keys
 
-1. Set a new header flag, and require every current loader to reject an unknown flag (`B4`). A normal loader already rejects an unknown flag. A test loader would accept that one flag and then apply the test-key rules.
-2. Add a manifest field such as `"purpose": "test"`. A normal loader already rejects an unknown key (`N1`). A test loader would require that field.
+Each entry looks like this:
 
-The owner should pick one mark. Until then, neither change is applied.
+```toml
+[[key]]
+id = "test-a"
+fingerprint = "<upper-case hexadecimal, no spaces>"
+public = "test-a.pub.asc"
+secret = "test-a.sec.asc"
+```
 
-## Published test keys
+The key files are in the same folder. Two keys are created once:
 
-The test-key file would list fingerprints only. It would not contain private keys, PINs or recovery keys.
+- `test-a`: a version 4 key that GnuPG can import, for algorithm 22.
+- `test-b`: a version 6 key, for algorithm 27.
 
-A test build would refuse a signature unless every counted key is in that file.
+Both have the user ID `SEGL TEST KEY - DO NOT TRUST`, no password and no expiry date. The helper must not overwrite existing keys.
 
-A normal loader would ignore the test-key file. A test key would not satisfy a release trust policy unless the device owner added it, which this proposal does not allow for a normal loader.
+The secret test keys are published on purpose. Anyone can sign with them. They must never be trusted.
 
-## Risks
+Only a maintainer may add a key, in a signed commit. A key that is used for anything else must never be added.
 
-- A test container could be copied onto a device. A normal loader must refuse it. If a device runs a test loader by mistake, `proposed` algorithms and test keys would be accepted.
-- A test flag or field could be stripped and the container resigned. Resignation still needs a key. A normal loader would then treat it as a release container only if a release policy accepts that key and the algorithm is `active`.
-- People could treat a passing test verify as proof that an algorithm is approved. The tools must say that a test result is not a release result.
-- Test private keys are secrets for the test suite. They must not be release keys. This proposal does not ask anyone to publish a private key in the specification.
-- If the mark is only a convention, two implementations could disagree. The mark and the refusal rule must be exact.
-
-## Alternatives
-
-1. Wait until two maintainers set the needed algorithms to `active`. Build step 1 stays blocked until then. This keeps the current specification.
-2. Allow a normal loader to verify `proposed` algorithms. This weakens section 11.2. It is not recommended.
-3. Use unsigned containers for step 1 tests. Signing and `L-SIG` would stay untested. This does not meet the step 1 done condition.
-4. Keep signing outside `segl`, with GnuPG, and teach only the test verify tool to accept `proposed` algorithms. A normal loader would still refuse those containers if they are marked as tests. Release signing would stay blocked until algorithms are `active`.
-
-## Specification changes this proposal would need
-
-These changes are not applied.
-
-1. Section 11.2: keep "`segl` refuses to use any algorithm that isn't `active`" for a release build. Add a separate rule for a test build.
-2. Section 9.1 or 9.3: add the chosen test mark. A normal loader must refuse that mark.
-3. Section 10.3: a normal loader refuses a test container at the step that reads the mark.
-4. Section 14.5: name the test build, and say that it cannot write or accept a release container.
-5. Section 16.4: add tests that a normal loader refuses a test container, and that a test build refuses a key that is not a published test key.
-6. Section 17: say that step 1 may use the test build only after this proposal is accepted.
-
-Error codes can reuse `L-HEADER`, `L-MANIFEST`, `L-SIG` or `L-POLICY`, or a new code can be added. The owner should pick the code with the mark.
-
-## What stays unchanged if this proposal is refused
+## What stays unchanged
 
 - Every registry status stays `proposed` until two maintainers confirm K1 to K3.
 - A release loader refuses a non-`active` algorithm.
-- Build step 1 cannot finish signing and verification under the current rules.
+- Release signing stays blocked while the project has one maintainer.

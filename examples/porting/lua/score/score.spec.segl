@@ -1,0 +1,10 @@
+container Score version 1.0.0
+   profile server
+
+   type Score_Error is enum
+      Missing
+      Empty
+   end
+
+   fn add_score(list: Option<&mut Vec<i32>>, value: i32) -> Result<i32, Score_Error>
+end

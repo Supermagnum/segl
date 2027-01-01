@@ -1,0 +1,21 @@
+container Meter version 1.0.0
+   profile server
+
+   type Read_Error is enum
+      Missing
+   end
+
+   trait Reading
+      fn read(&self) -> i32
+   end
+
+   type Count is record
+      value: i32
+   end
+
+   impl Reading for Count
+      fn read(&self) -> i32
+   end
+
+   fn read_or_missing(meter: Option<&Count>) -> Result<i32, Read_Error>
+end

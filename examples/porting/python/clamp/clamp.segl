@@ -1,0 +1,45 @@
+container body Clamp
+
+   impl Copy for Entry
+   end
+
+   fn clamp(n: Option<i32>, low: i32, high: i32) -> Result<i32, Clamp_Error>
+      pre low <= high
+   is
+      match n is
+         when None =>
+            return Err(Missing)
+         when Some(value) =>
+            if value < low then
+               return Ok(low)
+            elsif value > high then
+               return Ok(high)
+            else
+               return Ok(value)
+            end
+      end
+   end
+
+   fn find(items: &Vec<Entry>, key: i32) -> Option<i32> is
+      let n := items.len()
+      if n == 0 then
+         return None
+      end
+      for i in 0 .. n - 1 loop
+         match items.get(i) is
+            when Some(entry) =>
+               if entry.key == key then
+                  return Some(entry.value)
+               end
+            when None =>
+               return None
+         end
+      end
+      return None
+   end
+
+   test "clamps a high value" is
+      let r := clamp(Some(9), 0, 5)
+      assert(r.is_ok())
+   end
+end

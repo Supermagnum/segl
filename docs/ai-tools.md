@@ -23,6 +23,7 @@ If two files disagree, the specification in `SPECIFICATION.md` wins. Then `AGENT
 - Listing gaps, as in `docs/completeness-report.md`.
 - Drafting documentation that a person then checks against the specification.
 - Explaining a format table that the specification already defines.
+- Planning leak tests, illegal-operation tests and fuzz targets, as `docs/ai-testing.md` describes.
 
 A person still has to decide open questions. Section 18 of the specification lists known open decisions.
 
@@ -41,3 +42,4 @@ A person still has to decide open questions. Section 18 of the specification lis
 1. `SPECIFICATION.md` for the language and container rules.
 2. `AGENTS.md` for the working and security rules.
 3. `docs/completeness-report.md` for places where the specification is silent.
+4. `docs/ai-testing.md` before any safety-test plan. Do not create or run a fuzzer unless a person asks in that session.

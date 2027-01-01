@@ -1,0 +1,46 @@
+[package]
+name = "segl-container"
+version = "0.7.0"
+edition = "2021"
+publish = false
+description = "Segl container pack, sign, attach, verify and verify-source tool"
+license = "UNLICENSED"
+
+[features]
+default = []
+test-signing = []
+
+[lib]
+name = "segl_container"
+path = "src/lib.rs"
+
+[[bin]]
+name = "segl"
+path = "src/bin/segl.rs"
+
+[[bin]]
+name = "segl-test"
+path = "src/bin/segl_test.rs"
+required-features = ["test-signing"]
+
+[[test]]
+name = "signing"
+required-features = ["test-signing"]
+
+[[test]]
+name = "container"
+required-features = ["test-signing"]
+
+[[test]]
+name = "gpg"
+required-features = ["test-signing"]
+
+[[test]]
+name = "source"
+required-features = ["test-signing"]
+
+[dependencies]
+pgp = { version = "=0.23.1", default-features = false }
+minicbor = "=2.3.1"
+sha2 = "=0.11.3"
+rand = "=0.10.5"

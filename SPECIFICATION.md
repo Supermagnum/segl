@@ -1,6 +1,6 @@
 # Segl Language Specification
 
-**Version:** 0.4.0 (draft)
+**Version:** 0.7.0 (draft)
 **Date:** 1 January 2027
 **Name:** "Segl" (Norwegian for "seal") is a working title.
 
@@ -240,6 +240,9 @@ select_stmt = "select" NL
 
 `for i in a .. b` includes both ends, as in Ada.
 
+- **G15.** In `for i in a .. b`, both bounds have the same type, and `i` has that type. A literal bound takes the type of the other bound. Two literal bounds give `i32`. Bounds of different types are `E0201`.
+- **G16.** `for x in v` may walk an array, a slice or a `Vec<T>`. `x` is a shared reference to each element. Any other collection is `E0201`.
+
 ### 4.5 Patterns
 
 ```ebnf
@@ -279,6 +282,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **G5.** Mixing `|`, `^` and `&` without parentheses is `E0206`.
 - **G6.** In a `post` expression, `result` is the return value and `old(x)` is the value of `x` on entry. These names are not keywords. A declaration MUST NOT use the name `result` or `old`. Such a declaration is `E0102`.
 - **G7.** `a[i]` reads an array or slice. A bad index is `F-BOUNDS` (`M7`).
+- **G14.** The index of an array or slice may be any integer type or a range type. The value is checked. A negative value, or a value that is not less than the length, is `F-BOUNDS`. This is not a conversion (`T6`).
 - **G8.** `|`, `^`, `&`, `<<`, `>>` and `~` apply to integers of the same type. Overflow of a shift is `F-OVERFLOW`.
 - **G9.** `%` is the remainder of integer division. A zero divisor is `F-DIVZERO` (`T10`).
 - **G10.** `+=`, `-=`, `*=` and `/=` apply the operator to the current value and the right side, then store the result.
@@ -329,6 +333,9 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T22.** Every container must state its profile. A missing profile is `E0208`. A single-file test may omit the profile and then uses `server`.
 - **T23.** A layout field is read as an unsigned integer of the field width. A value that does not fit the field is `F-RANGE`.
 - **T24.** Version 1 has no printing and no printing trait.
+- **T25.** Version 1 has no map type. A lookup can search a `Vec` of records. That search is slower than a map.
+- **T26.** Arithmetic on two different range types is allowed when their base types are the same. The result has that base type. Types declared with `new` still do not mix (`T5`). Different base types are `E0201`.
+- **T27.** Function pointers, closures, `goto`, `volatile`, `async`, SIMD and reflection are not part of version 1.
 
 ### 5.3 Small library example
 
@@ -489,6 +496,17 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `Secret.new` | `fn new(x: T) -> Secret<T>` | Takes ownership of `x` | Named `Copy` variable is `E0304` | `M20` |
 | `old` | `old(x)` in `post` only | Value of `x` on entry | `x` MUST be `Copy`. Otherwise `E0403` | `C4` |
 | `result` | Name in `post` only | Return value | Use outside `post` is `E0101` | `C4` |
+| `len` | `fn len(&self) -> usize` on `[T; N]`, `[T]`, `Vec<T>` and `String` | Number of elements. For `String`, the number of bytes | None | `T15` |
+| `Vec.new` | `fn new() -> Vec<T>` | Empty vector | None | `M11` |
+| `push` | `fn push(&mut self, value: T)` on `Vec<T>` | Adds one value at the end | `F-POOL` if there is no free memory | `M11` |
+| `pop` | `fn pop(&mut self) -> Option<T>` on `Vec<T>` | Removes and returns the last value | `None` if the vector is empty | `T1` |
+| `get` | `fn get(&self, index: I) -> Option<&T>` on `Vec<T>` | Borrows the element at `index` | `None` if the index is negative or not less than the length | `M4`, `G14` |
+| `clear` | `fn clear(&mut self)` on `Vec<T>` and `String` | Removes every element or byte | None | `M1` |
+| `String.new` | `fn new() -> String` | Empty string | None | `M11` |
+| `push_str` | `fn push_str(&mut self, s: str)` on `String` | Adds the bytes of `s` | `F-POOL` if there is no free memory | `M11` |
+| `as_str` | `fn as_str(&self) -> str` on `String` | Borrows the string as `str` | None | `M4` |
+
+`I` in `get` is any integer type or a range type, as in `G14`. `get` and `as_str` return a reference derived from `self` (`M4`). A returned reference that would outlive the vector or string is `E0303`.
 
 `T` in `wrapping_add` and `checked_add` is an integer type. The same two names exist for subtraction, multiplication and division, because `T4` allows similar functions. `wrapping_div` and `checked_div` treat a zero divisor as `F-DIVZERO`.
 
@@ -519,13 +537,14 @@ In the `embedded` profile:
 - **M12.** These types are `Copy`: integers, `f32`, `f64`, `bool`, `Duration`, `Instant`, fixed-point types, and `&T`.
 - **M13.** A range type is `Copy` when its base type is `Copy`. A `new` type is `Copy` when its base type is `Copy`.
 - **M14.** A record or enum is `Copy` only when the source contains `impl Copy for Name` with no functions, and every field is `Copy`. A missing `Copy` field in that impl is `E0201`.
-- **M15.** A record or enum may be compared with `==` or `!=` when every field can be compared with `==`. Integers, floats, `bool`, range types, `new` types, `Duration` and `Instant` may be compared with the operators in the grammar.
+- **M15.** A record or enum may be compared with `==` or `!=` when every field can be compared with `==`. Integers, floats, `bool`, range types, `new` types, `Duration`, `Instant`, `str` and `String` may be compared with the operators in the grammar. `str` and `String` comparison compares bytes.
 - **M16.** `Secret<T>` is never `Copy`. Rule `M8` still applies.
 - **M17.** A lifetime case other than the two cases in `M4` is `E0303`.
 - **M18.** A moved value is not dropped again. Drop runs only for a value that still owns its data (`M5`).
 - **M19.** A task `stack` value is a size in bytes.
 - **M20.** `Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` can use it.
 - **M21.** Version 1 has no printing trait.
+- **M22.** A method that takes `&self` may be called through a `&mut` reference. During that call the value counts as borrowed by a shared reference (`M2`).
 
 ### 6.2 Contracts
 
@@ -639,6 +658,7 @@ on_fault = "restart"
 - **D2.** `segl.lock` records the exact version and the SHA-256 of each dependency's manifest. A build fails if they don't match.
 - **D3.** A library ships its source and is compiled into the importing container. A service ships native builds and runs as its own process.
 - **D4.** Cyclic dependencies are a compile error.
+- **D9.** `segl build` reads the source of a library directly from its verified container each time, and compiles exactly the bytes it verified. It never compiles an unpacked copy. A container that fails the check stops the build with `E0701`.
 
 ### 8.3 Permissions
 
@@ -762,6 +782,7 @@ The manifest is deterministic CBOR (RFC 8949, section 4.2.1). Its structure in C
 ```cddl
 manifest = {
   "format":         "segl-manifest-1",
+  "purpose":        "release" / "test",
   "name":           name,
   "version":        [major: uint, minor: uint, patch: uint],
   "kind":           "program" / "service" / "library",
@@ -797,6 +818,9 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 - **N9.** A library payload holds the source-tree files. It holds no native build. A program or service payload holds each build file named in `builds` and every file under `assets/`.
 - **N10.** A reader MUST refuse a manifest that does not match the CDDL in this section, including a wrong type or a missing required key.
 - **N11.** A fingerprint in `signer` is a CBOR byte string of the fingerprint octets.
+- **N12.** `"purpose"` is required. It MUST be `"release"` or `"test"`. A missing or other value is `L-MANIFEST`. Header `flags` stay 0.
+- **N13.** After rules N1 to N7 pass, a test build MUST refuse a purpose other than `"test"`, and a release build MUST refuse a purpose other than `"release"`. That refusal is `L-PURPOSE`.
+- **N14.** `segl verify-source` reads the source tree in the given folder as `N8` defines it, calculates `source_hash` as `N6` defines it, and compares that hash with the signed manifest. It compares exact bytes. Git can change line endings on checkout. A repository SHOULD keep a `.gitattributes` file that turns that conversion off for Segl source files and test data.
 
 ---
 
@@ -819,6 +843,7 @@ The device owner's root key signs the policy with a detached OpenPGP signature o
 ```cddl
 policy = {
   "format":  "segl-policy-1",
+  "purpose": "release" / "test",
   "version": uint,
   "crypto":  "classical" / "hybrid",
   "keys":    { * keyid => bstr },     ; OpenPGP public keys
@@ -847,7 +872,7 @@ The loader does these in order, and any failure stops the load with the code sho
 | 1 | Check the header and limits | `L-HEADER` |
 | 2 | If the container is sealed, unlock it (section 12) | `L-SEAL` |
 | 3 | Verify the signatures over the raw manifest bytes | `L-SIG` |
-| 4 | Parse the manifest and check rules N1 to N11 | `L-MANIFEST` |
+| 4 | Parse the manifest and check rules N1 to N11, then the purpose | `L-MANIFEST`, then `L-PURPOSE` |
 | 5 | Apply the trust policy | `L-POLICY` |
 | 6 | Compare the version with the highest version seen | `L-ROLLBACK` |
 | 7 | Hash every file, and check that padding is zero | `L-HASH` |
@@ -863,12 +888,18 @@ The loader does these in order, and any failure stops the load with the code sho
 ### 10.4 Policy files and fingerprints
 
 - **L9.** A trust policy is deterministic CBOR of the CDDL in section 10.2. A reader MUST refuse any other encoding, an unknown key, or trailing bytes.
-- **L10.** The policy signature is a detached OpenPGP signature over the exact policy bytes. The two files are named by the `--policy` option: the policy path, and the same path with `.sig` added.
-- **L11.** `segl verify` and `segl run` both take `--policy <p>`. There is no default path in this draft.
+- **L10.** The policy signature is a detached OpenPGP signature over the exact policy bytes. The signature file is the policy path with `.sig` added.
+- **L11.** `segl verify` takes `--policy <p>` and `--root-key <k>`. There is no default path in this draft. A missing required option is exit code 2.
 - **L12.** A fingerprint in text is uppercase hexadecimal with no spaces. A version 4 fingerprint is 40 digits. A version 6 fingerprint is 64 digits. Any other text is refused.
 - **L13.** A policy `keys` value is a binary OpenPGP transferable public key. A reader MUST refuse any other packet form.
-- **L14.** Loading step 3 verifies each signature. If a signature does not verify, the error is `L-SIG`. Loading step 5 applies the policy. A valid signature from a key that the policy does not accept is `L-POLICY`.
-- **L15.** A `proposed`, `suspended` or `removed` algorithm is refused with `L-SIG` by a release loader.
+- **L14.** Loading step 3 verifies each signature. A container signature from a key that is not in the policy `keys` is `L-SIG`. A valid signature that the rules, threshold or revoked list do not allow is `L-POLICY`.
+- **L15.** A release loader refuses a `proposed`, `suspended` or `removed` algorithm with `L-SIG`.
+- **L19.** `"purpose"` in a policy is required. A test program accepts only `"test"`. A release program accepts only `"release"`. A wrong or missing value is `L-POLICY`.
+- **L20.** The policy signature is in a file next to the policy, with `.sig` added to the name. A missing or invalid policy signature is `L-POLICY`. A policy file is at most 262,144 bytes.
+- **L21.** `segl verify` checks the policy signature with `--root-key`. In a test build, that root key MUST be a listed test key.
+- **L22.** `--target` chooses the target for loading step 8. If `--target` is absent, the default is `linux-x86_64` on an `x86_64` host, `linux-arm64` on an `aarch64` host, and `linux-rv64` on a `riscv64` host. On any other host, `--target` is required. A missing required `--target` is exit code 2. Step 8 is skipped for libraries.
+- **L23.** `verify` MUST state that it did not check container rollback, policy rollback or dependencies.
+- **L24.** `segl verify-source <folder> --container <file> --policy <p> --root-key <k>` first checks the container with the same steps, error codes and limits as `segl verify`, except step 8. It then applies `N14`. A difference is `L-SOURCE` with exit code 3. For a library, it also compares each source file with the hashes in the manifest and lists files that were changed, added or removed. For a program or service, the manifest holds only one hash for the whole source tree, so it can only say that something differs. It lists files in the folder that `N8` does not cover, and says that they were not checked. That listing alone is not an error. A symbolic link, a device, or a path that breaks `N4` in the source tree is `L-SOURCE`. It never changes, repairs or runs anything in the folder. The result is true only for the moment of the check. It shows that the files match what the publisher signed. It does not show that the code is good.
 - **L16.** A Linux build is a statically linked, position-independent ELF file. The Xous build format stays open.
 - **L17.** On Linux, version records are kept in a file authenticated by a TPM 2.0 key and tied to a TPM counter. Without a TPM, rollback protection is reported as unavailable (`L4`). Xous storage stays open.
 - **L18.** A release loader refuses a software test token.
@@ -912,7 +943,16 @@ url = "https://www.bsi.bund.de/"
 covers_parameter_set = true
 ```
 
-An entry becomes `active` when two maintainers have opened both documents and confirmed K1 to K3. `segl` refuses to use any algorithm that isn't `active`.
+An entry becomes `active` when two maintainers have opened both documents and confirmed K1 to K3. A release program refuses to use any algorithm that isn't `active`.
+
+The project has one maintainer. No algorithm can become `active`, and no release container can be signed, until a second maintainer exists.
+
+- **K6.** Test support is the Cargo feature `test-signing`. It is off by default. No command option, setting or environment variable can enable it in a program that is already built.
+- **K7.** The release program is `segl`. The test program is `segl-test`. Only `segl-test` has `sign`.
+- **K8.** In a test build, a `proposed` algorithm is allowed only for a signature made by a listed test key. Any other signature is `L-SIG`. A `suspended`, `removed` or unlisted algorithm is always refused.
+- **K9.** Ed25519 signatures use OpenPGP algorithm 27. Algorithm 22 is accepted only for a version 4 key on the Ed25519 curve.
+- **K10.** The test-key list is `tests/keys/test-keys.toml`. It is built into the test program at compile time. A later change to the file does not change a built program. A release program contains no test keys.
+- **K11.** `crypto/registry.toml` is built into both programs at compile time. A made-up registry that marks algorithms `active` MAY exist only in unit-test code.
 
 ### 11.3 Starting set
 
@@ -1358,11 +1398,12 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 | `segl check` | Run stages 1 to 4 |
 | `segl build [--target T] [--accel gpu]` | Run stages 1 to 6 |
 | `segl test` | Run `test` blocks and files in `tests/` |
-| `segl pack` | Create an unsigned `.sbx` |
+| `segl pack` | Create an unsigned `.sbx` with purpose `release` |
 | `segl manifest <file>` | Write out the raw manifest bytes for an external signing tool |
-| `segl sign --key <fpr>` | Sign using a token or OpenPGP tool |
+| `segl sign --key <fpr>` | Test build only. Sign a test container with a listed test key |
 | `segl attach <file> <sig>` | Add a signature made elsewhere |
-| `segl verify <file> --policy <p>` | Do steps 1 to 8 without starting |
+| `segl verify <file> --policy <p> --root-key <k> [--target T]` | Do steps 1, 3, 4, 5, 7 and 8 without starting |
+| `segl verify-source <folder> --container <file> --policy <p> --root-key <k>` | Check the container, then compare an unpacked source tree with the signed `source_hash` |
 | `segl run <file> --policy <p>` | Verify and start |
 | `segl seal <file> --policy <seal.toml> [--out <file>] [--force] [--allow-single-group]` | Add encryption |
 | `segl unseal <file> [--out <file>] [--force]` | Remove encryption |
@@ -1374,8 +1415,13 @@ Exit codes: 0 success, 1 compile or test failure or a failed program end, 2 wron
 
 - **J1.** `segl new <name>` creates the layout in section 8.1 for a program, with `kind = "program"` and an empty `main`.
 - **J2.** `segl build` without `--target` builds every target in `segl.toml`.
-- **J3.** `segl pack` writes `<folder-name>.sbx` in the project folder.
+- **J3.** `segl pack` writes `<folder-name>.sbx` in the project folder. A test build writes purpose `test`. A release build writes purpose `release`. There is no option to choose the purpose. The packed file is unsigned. Verify refuses it.
 - **J4.** A missing required option is exit code 2.
+- **J10.** `segl-test` prints `TEST BUILD - NOT FOR RELEASE` to standard error on every run, and shows `test` in its version.
+- **J11.** `sign` refuses a container whose purpose is not `test`, and a key that is not listed. `attach` in each program refuses a container with the other purpose.
+- **J12.** The release program has no `sign` command. An unknown command is exit code 2.
+- **J13.** Verification refusal, including `L-PURPOSE` and `L-SOURCE`, is exit code 3.
+- **J14.** `segl verify-source` requires `--container`, `--policy` and `--root-key`. A missing required option is exit code 2. Test and release builds apply the same purpose and algorithm rules as `verify`.
 
 ### 14.5.1 Seal and slot commands
 
@@ -1480,14 +1526,33 @@ segl-spec/
 ├── CHANGELOG.md
 ├── crypto/registry.toml
 ├── examples/
+│   ├── step_counter/
+│   └── porting/
+│       ├── c/sum_list/
+│       ├── cpp/level_box/
+│       ├── python/clamp/
+│       ├── java/counter/
+│       ├── cmake/clamp/
+│       ├── cuda/vector_add/
+│       ├── objective-c/meter/
+│       ├── objective-cpp/mixer/
+│       ├── csharp/ticket/
+│       ├── lua/score/
+│       └── opencv/grey_image/
 ├── docs/
+│   ├── porting/
+│   ├── ai-testing.md
+│   ├── source-check-results.md
+│   └── test-signing-results.md
+├── tools/segl-container/
 └── tests/
     ├── compile-pass/
     ├── compile-fail/
     ├── run/
     ├── container/
     ├── sealed/
-    └── crypto/
+    ├── crypto/
+    └── keys/
 ```
 
 ### 15.1 Codeberg rules to know first
@@ -1640,6 +1705,26 @@ end
 | P17-2 | Service function that sends a `String` to another container | `compile-pass` |
 | P18-2 | Inter-container message larger than the limit | `Err(Too_Large)` |
 | P18-3 | Inter-container bytes that are not valid CBOR | `Err(Invalid_Message)` |
+| G14-1 | Index a 4-element array with a value of `type Ix is range 0 .. 3` equal to 2 | The element, `run-pass` |
+| G14-2 | Index an array with `i32` value `-1` | `F-BOUNDS` |
+| G14-3 | Index a 4-element array with `usize` value 4 | `F-BOUNDS` |
+| LEN-1 | `[1, 2, 3].len()` | `3`, `run-pass` |
+| LEN-2 | `String.new()`, `push_str("ab")`, `len()` | `2`, `run-pass` |
+| VEC-1 | `Vec.new()`, `push(1)`, `len()` | `1`, `run-pass` |
+| VEC-2 | `pop` on an empty `Vec<i32>` | `None`, `run-pass` |
+| VEC-3 | `get(-1)` on a `Vec<i32>` | `None`, `run-pass` |
+| VEC-4 | `get(0)` then use the reference after the vector is dropped | `E0303` |
+| STR-1 | `String.new()`, `push_str("hi")`, `as_str()`, `len()` | `2`, `run-pass` |
+| T25-1 | A type written as a map from `str` to `i32` | `E0101` |
+| G15-1 | `for i in 0 .. 3` and use `i` as `i32` | `compile-pass` |
+| G15-2 | `for i in 0 .. n` where `n` is `usize` | `i` has type `usize`, `compile-pass` |
+| G15-3 | `for i in a .. b` where `a` is `u8` and `b` is `i32` | `E0201` |
+| G16-1 | `for x in xs` where `xs` is `[i32; 2]`, then read `*x` | `run-pass` |
+| M22-1 | Call `len` on a `&mut Vec<i32>` | `compile-pass` |
+| M15-2 | `"ab" == "ab"` | `true`, `run-pass` |
+| T26-1 | Add a `type Width is range 1 .. 8` value and a `type Height is range 1 .. 8` value | Result type `i32`, `compile-pass` |
+| T26-2 | Add a range whose base is `i32` to a range whose base is `i64` | `E0201` |
+| T27-1 | A declaration that uses the name `volatile` as a type | `E0101` |
 
 ### 16.4 Container tests to write first
 
@@ -1653,7 +1738,7 @@ Start from one valid container signed with a test key, make one change, and run 
 | B-4 | `flags` set to 1 | `L-HEADER` |
 | B-5 | One byte added at the end | `L-HEADER` |
 | S-1 | One bit changed in the manifest | `L-SIG` |
-| S-2 | Valid signature made by a key that isn't in the policy | `L-POLICY` |
+| S-2 | Valid signature made by a key that isn't in the policy | `L-SIG` |
 | S-3 | Signature that uses SHA-1 | `L-SIG` |
 | N-1 | Signed manifest with an unknown key | `L-MANIFEST` |
 | N-2 | Signed manifest with keys in the wrong order | `L-MANIFEST` |
@@ -1688,6 +1773,31 @@ In addition, change every byte outside the signature section, one at a time. Eve
 | L-6 | Release container started in Xous hosted mode | Refused |
 | FZ-1 | Fuzz input that would make a parser use more than 16 MiB | Parser stops. The test fails if the limit is exceeded |
 | S-5 | Signature that uses SHA3-256 while SHA3-256 is `proposed` | `L-SIG` |
+| T-1 | Test container in `segl-test` | Accepted |
+| T-2 | Container marked `release`, signed with a test key, in `segl-test` | `L-PURPOSE` |
+| T-3 | Test container in the release program | `L-SIG` |
+| T-4 | Test container under the release rules with the made-up registry | `L-PURPOSE` |
+| T-5 | Signed manifest without `purpose` | `L-MANIFEST` |
+| T-6 | Signed manifest with the purpose `debug` | `L-MANIFEST` |
+| T-7 | `purpose` changed after signing | `L-SIG` |
+| T-8 | Signature from a key in the policy that isn't a listed test key, in `segl-test` | `L-SIG` |
+| T-9 | Release policy in `segl-test` | `L-POLICY` |
+| T-10 | Policy with a changed byte | `L-POLICY` |
+| T-11 | `sign` in the release program | Unknown command, exit code 2 |
+| L-8 | `segl verify` of a program container with no `--target`, on a host that is not `x86_64`, `aarch64` or `riscv64` | Exit code 2 |
+| VS-1 | Unchanged source folder | Accepted |
+| VS-2 | One byte changed in the body file | `L-SOURCE`, and the file is named |
+| VS-3 | One byte changed in `segl.toml` | `L-SOURCE` |
+| VS-4 | Extra file under `tests/` | `L-SOURCE`, and the file is named |
+| VS-5 | File removed from `assets/` | `L-SOURCE`, and the file is named |
+| VS-6 | Two source files swapped | `L-SOURCE` |
+| VS-7 | Line endings changed from LF to CRLF | `L-SOURCE` |
+| VS-8 | Symbolic link in the source tree | `L-SOURCE` |
+| VS-9 | Extra file outside the source tree, such as `notes.txt` | Accepted, and the file is listed as not checked |
+| VS-10 | Valid source, but a changed container | The same code as `segl verify` |
+| VS-11 | Test container in the release program | `L-SIG` |
+| VS-12 | The folder before and after the check | Identical |
+| VS-13 | Unknown host without `--target` | Exit code 2 |
 
 ### 16.5 Sealed container tests to write first
 
@@ -1735,7 +1845,13 @@ Use a software token in automated tests, and real tokens before a release.
 | E-15 | OpenPGP slot message with a compressed packet | `L-SEAL` |
 | U-20 | Group with a `presence_key` slot and `on_removal = "lock"` | Accepted if the rest of the policy is valid |
 
-### 16.6 GPU tests
+### 16.6 Leak tests and illegal operations
+
+Before a release, an implementation MUST have leak tests and tests of illegal operations. The method is in `docs/ai-testing.md`. Existing identifiers in this section stay as they are. Leak tests measure memory from outside the program. They do not add a language function.
+
+The fuzzing requirement in section 16.4 stays. A fuzzer is not part of this draft.
+
+### 16.7 GPU tests
 
 - Every language test gives the same result with and without `--accel gpu`.
 - Every example gives byte-identical output with both.
@@ -1749,7 +1865,7 @@ Each step is useful by itself and ends with something that can be tested.
 
 | Step | Build | Done when |
 |---|---|---|
-| 1 | Container library in Rust: pack, sign, verify | Tests in 16.4 pass, except Q and R |
+| 1 | Container library in Rust: pack, sign, verify | Tests in 16.4 pass, except Q and R. Step 1 may use the test build. Release signing stays blocked |
 | 2 | Loader for Linux x86-64 with permissions | A signed Rust program runs with only its listed permissions |
 | 3 | Loader for Xous, first in hosted mode | The same container runs on Linux and Xous. Hosted mode is for development only. Release containers do not run in it |
 | 4 | Post-quantum signatures and rollback counters | Q and R tests pass |

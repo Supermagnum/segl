@@ -1,0 +1,12 @@
+container body Vector_Add
+
+   fn add_at(a: [i32; 4], b: [i32; 4], i: Ix) -> i32 is
+      return a[i] + b[i]
+   end
+
+   test "adds one pair" is
+      let a := [1, 2, 3, 4]
+      let b := [10, 20, 30, 40]
+      assert(add_at(a, b, 2) == 33)
+   end
+end

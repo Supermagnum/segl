@@ -1,8 +1,106 @@
 # Segl
 
-Segl is a draft programming language. It combines ownership, range types, contracts, and OpenPGP-signed containers.
+Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It combines ownership, range types, contracts, and signed containers. The compiler is specified to translate Segl to Rust.
 
-The specification is [SPECIFICATION.md](SPECIFICATION.md). It is the only source of truth. No Segl compiler exists yet.
+Status: the specification is a draft. No Segl compiler exists. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+
+## A short example
+
+This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. It has not been compiled, because no compiler exists.
+
+```segl
+type Level is range 0 .. 5
+
+type Step_Error is enum
+   At_Limit
+end
+
+fn accept(n: Level, limit: Level) -> Result<Level, Step_Error>
+   pre  n != limit
+   post result.is_ok()
+```
+
+A value outside `0 .. 5` must not be stored in `Level`. The `pre` contract is checked on entry. Failure of `accept` is a `Result`, not an exception.
+
+## Language features
+
+- **Ownership without a garbage collector.** Each value has one owner, so use after free and double free are compile errors (`M1`, `M5`).
+- **Range types.** A value outside the stated range must not be stored, which stops many overflow and limit bugs (`T2`).
+- **Contracts.** `pre`, `post` and `invariant` are checked in every build, so a broken assumption ends the process instead of continuing (`C1`, `C2`).
+- **`Result` and `Option`.** Failure and absence are values. There are no exceptions and no null (`T1`, `T13`).
+- **Exhaustive `match`.** Every case must be handled, so a new variant cannot be forgotten (`T7`).
+- **No implicit conversions.** A conversion must be written, so a silent change of type cannot hide (`T6`).
+- **Checks stay on in release builds.** Range, bounds, overflow and contract checks are not removed for speed (`H2`).
+- **Tasks without data races.** Tasks share data only through protected objects, channels or immutable values (`P1`).
+- **`Secret<T>`.** Secret data is wiped on drop and cannot be printed (`M8`, `T24`).
+- **Permissions.** A container can use only the permissions listed in its manifest (`A1`).
+- **Signed containers.** A loader refuses a container whose signature or file hashes do not match (`L-SIG`, `L-HASH`).
+- **Sealed containers.** A sealed container stays encrypted until an enrolled key unlocks it. This is specified, not built.
+- **Post-quantum options.** Hybrid signatures and encryption are specified. Those algorithms are still `proposed`, so a release tool cannot use them yet.
+- **Optional GPU-accelerated compiling.** `--accel gpu` is a compiler option. It does not run Segl programs on a GPU. No compiler exists yet.
+
+## Status
+
+| Feature | Status | Where |
+|---|---|---|
+| Language rules, range types, contracts, `Result`, `Option` | Specified | [SPECIFICATION.md](SPECIFICATION.md) sections 4 to 7 |
+| Signed container format | Specified | Sections 9 and 10 |
+| Container pack, sign, attach and verify with test keys | Tested with test keys | [docs/test-signing-results.md](docs/test-signing-results.md) |
+| Source check of an unpacked folder with test keys | Tested with test keys | [docs/source-check-results.md](docs/source-check-results.md) |
+| Release signing | Specified | Section 11. Waiting for a second maintainer |
+| Sealed containers | Specified | Section 12 |
+| Post-quantum hybrid mode | Specified | Section 11.4. Algorithms stay `proposed` |
+| Linux sandbox | Proposed | [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
+| Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
+| GPU-accelerated compiling | Specified | Section 14.4 |
+| Segl compiler | Open | No compiler exists |
+| Licence | Open | [docs/decisions.md](docs/decisions.md) |
+
+## Protection against tampering
+
+A Segl container holds a manifest and the files. The manifest lists a hash of every file. A signature covers the manifest. If a file or the manifest is changed after signing, verification fails and the container is refused.
+
+A library ships its source inside a signed container. A program that uses the library writes `use Name version signed_by "<fingerprint>"`. That ties the dependency to a key. `segl.lock` records the exact version and the hash of the dependency manifest. `source_hash` records the source a program was built from.
+
+If a signed file was changed, the container is refused. If a dependency does not match `segl.lock` or its signer, the build fails with `E0701`.
+
+`segl verify-source` rechecks an unpacked source folder against a signed container. It first checks the container. It then compares the source tree with the signed `source_hash`. If they differ, the result is `L-SOURCE`. For a library it can name files that were changed, added or removed. For a program or service it can only say that something differs. Files that are not part of the source tree are listed as not checked. The command never changes, repairs or runs anything in the folder. The result is true only for the moment of the check. It shows that the files match what the publisher signed. It does not show that the code is good.
+
+A signature shows who signed and that nothing changed afterwards. It does not show that the code is good. It does not help if the signing key is stolen, if the signer is malicious, or if the verifier itself is replaced.
+
+Today only test keys work. Release signing waits for a second maintainer. No algorithm is `active`. `verify-source` also works only with test keys today.
+
+## How this differs from Rust
+
+These facts were checked on 1 January 2027.
+
+Cargo checks downloaded crates against a SHA-256 checksum from the registry and `Cargo.lock`. This finds downloads that were changed or damaged on the way. See the [Cargo registry index](https://doc.rust-lang.org/cargo/reference/registry-index.html).
+
+Crates on crates.io have no signature from their author that Cargo checks, so a checksum does not prove who published a crate. If the registry itself were compromised, a matching checksum would not reveal it. See [Package Registry Provenance Status: 2026 Edition](https://zenn.dev/sqer/articles/e4df3d397f5651?locale=en).
+
+Cargo checks a download against a checksum. It has no built-in command that rechecks the unpacked source. See [Cargo issue 16850](https://github.com/rust-lang/cargo/issues/16850).
+
+Rust programs can be signed with separate tools, but the language and Cargo do not require it. In Segl, a signature is required before a container is loaded.
+
+Segl compiles through Rust, so it also depends on the Rust toolchain.
+
+Rust and Cargo do have integrity checks. The difference is who is named, and whether a signature is required before load.
+
+## Example use: computer vision
+
+A computer vision library such as OpenCV reads image files from untrusted sources. [docs/porting/opencv.md](docs/porting/opencv.md) is a plan for moving the parts that read those files first. It is a plan, not a finished port. No Segl compiler exists, and OpenCV has not been ported.
+
+## Porting guides
+
+Guides and small examples are listed in [docs/porting/README.md](docs/porting/README.md). The Segl files were checked only by reading.
+
+## Test results
+
+Container tool results are in [docs/test-signing-results.md](docs/test-signing-results.md). Source-check results are in [docs/source-check-results.md](docs/source-check-results.md). Those results do not approve any algorithm.
+
+## How to contribute
+
+Read [SPECIFICATION.md](SPECIFICATION.md) section 15. A language or format change needs a written proposal, a specification change and at least one test. Changes to sections 9 to 12 need two maintainers. Contributors state when they used AI tools. Security problems are reported privately, as section 15.2 describes.
 
 ## Where to read next
 
@@ -10,6 +108,8 @@ The specification is [SPECIFICATION.md](SPECIFICATION.md). It is the only source
 - [docs/completeness-report.md](docs/completeness-report.md) for gaps and their status
 - [docs/decisions.md](docs/decisions.md) for decisions and open questions
 - [examples/step_counter/](examples/step_counter/) for a small library example
+- [docs/porting/README.md](docs/porting/README.md) for porting guides
 - [AGENTS.md](AGENTS.md) for instructions to AI tools
+- [docs/ai-testing.md](docs/ai-testing.md) for leak tests, illegal operations and fuzzing plans
 
-Codeberg is the preferred host. See specification section 15, including the rule on AI-generated code.
+Codeberg is the preferred host. GitHub is the current host. See specification section 15, including the rule on AI-generated code.

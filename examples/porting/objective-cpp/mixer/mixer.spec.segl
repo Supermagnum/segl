@@ -1,0 +1,9 @@
+container Mixer version 1.0.0
+   profile server
+
+   type Mix_Error is enum
+      Overflow
+   end
+
+   fn mix_pair(a: i32, b: i32) -> Result<i32, Mix_Error>
+end
