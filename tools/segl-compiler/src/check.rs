@@ -831,11 +831,13 @@ impl Cx {
                     if i != 0 {
                         return err("E0201", "self must be the first parameter", s.pos);
                     }
-                    if !by_ref {
-                        return unsupported("self by value", s.pos);
-                    }
                     has_self = true;
-                    params.push(("self".into(), Ty::reference(*mutable, t.clone())));
+                    let t = if *by_ref {
+                        Ty::reference(*mutable, t.clone())
+                    } else {
+                        t.clone()
+                    };
+                    params.push(("self".into(), t));
                 }
                 Param::Named { name, ty } => {
                     check_name(name, s.pos)?;
@@ -859,7 +861,8 @@ impl Cx {
             .filter(|i| params[*i].1.tracks())
             .collect();
         let ret_from = if has_self {
-            Some(0)
+            // A `self` taken by value lends nothing (M34).
+            params[0].1.tracks().then_some(0)
         } else if refs.len() == 1 {
             Some(refs[0])
         } else {

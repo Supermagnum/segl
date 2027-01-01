@@ -3003,6 +3003,14 @@ impl<'a> L<'a> {
                         pos,
                     );
                 }
+                if !matches!(sig.params[0].1, Ty::Ref(..)) {
+                    if matches!(self.ctx, Ctx::Pre | Ctx::Post) && !self.cx.prog.is_copy(&t) {
+                        return err("E0301", "a contract cannot move a value", root_pos(base));
+                    }
+                    let op = self.take(p, &t);
+                    let r = self.fix((op, t), root_pos(base));
+                    return self.user_call(i, Some(r), args, pos);
+                }
                 let r = self.receiver(p, t.clone(), m, pos)?;
                 self.user_call(i, Some(r), args, pos)
             }

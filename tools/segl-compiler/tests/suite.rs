@@ -213,11 +213,6 @@ fn unsupported_features_say_so_with_a_position() {
         (func("let x := 5ms"), "Duration", 3),
         (func("loop every 5ms\nend"), "loop every", 3),
         (
-            body("type R is record\nn: i32\nend\nimpl R\nfn m(self) is\nend\nend"),
-            "self by value",
-            6,
-        ),
-        (
             body("fn g(a: i32) is\nend\nfn f() is\ng(a: 1)\nend"),
             "named arguments",
             5,

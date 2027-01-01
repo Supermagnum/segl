@@ -1,0 +1,14 @@
+-- test: M34-12
+-- expect: compile-fail
+-- error: E0302 at 11:10
+container body Test
+
+   type Bag is record
+      n: i32
+   end
+   impl Bag
+      fn set(self) is
+         self.n := 1
+      end
+   end
+end

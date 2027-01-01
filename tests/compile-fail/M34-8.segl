@@ -1,0 +1,39 @@
+-- test: M34-8
+-- expect: compile-fail
+-- error: E0301 at 36:11
+container body Test
+
+   type Bag is record
+      n: i32
+      s: String
+   end
+   fn bag() -> Bag is
+      let mut s := String.new()
+      s.push_str("abc")
+      return Bag { n: 7, s: s }
+   end
+   impl Bag
+      fn count(self) -> i32 is
+         return self.n
+      end
+      fn again(self) -> Bag is
+         return self
+      end
+      fn plus(self, k: i32) -> i32
+         pre self.n > 0
+         post result > 0
+      is
+         return self.n + k
+      end
+      fn peek(&self) -> i32 is
+         return self.n
+      end
+      fn inner(self) -> i32 is
+         return self.count()
+      end
+   end
+   fn g(b: Bag)
+      pre b.count() > 0
+   is
+   end
+end

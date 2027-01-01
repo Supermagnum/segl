@@ -1,0 +1,14 @@
+-- test: M34-11
+-- expect: compile-fail
+-- error: E0301 at 11:17
+container body Test
+
+   type Bag is record
+      s: String
+   end
+   impl Bag
+      fn get(self) -> String is
+         return self.s
+      end
+   end
+end

@@ -1,0 +1,42 @@
+-- test: M34-2
+-- expect: run-pass
+container body Test
+
+   type P is record
+      n: i32
+   end
+   impl Copy for P
+   end
+   trait Take
+      fn take(self) -> i32
+   end
+   impl Take for P
+      fn take(self) -> i32
+         post result == old(self.n)
+      is
+         return self.n
+      end
+   end
+   type E is enum
+      A(v: String)
+      Z
+   end
+   impl E
+      fn size(self) -> usize is
+         match self is
+            when A(v) => return v.len()
+            when Z => return 0
+         end
+      end
+   end
+   test "t" is
+      let p := P { n: 3 }
+      assert(p.take() == 3)
+      assert(p.take() == 3)
+      let r := &p
+      assert(r.take() == 3)
+      let mut s := String.new()
+      s.push_str("ab")
+      assert(A(s).size() == 2)
+   end
+end

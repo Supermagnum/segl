@@ -1,0 +1,16 @@
+-- test: M34-13
+-- expect: compile-fail
+-- error: E0402 at 13:7
+container body Test
+
+   type Bag is record
+      n: i32
+   end
+   trait Take
+      fn take(self)
+   end
+   impl Take for Bag
+      fn take(&self) is
+      end
+   end
+end

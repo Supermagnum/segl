@@ -27,9 +27,9 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 
 | Tests | Count | Passed |
 |---|---|---|
-| `tests/compile-pass` files | 122 | 122 |
-| `tests/compile-fail` files | 438 | 438 |
-| `tests/run` files, 143 of them expecting a fault | 246 | 246 |
+| `tests/compile-pass` files | 123 | 123 |
+| `tests/compile-fail` files | 449 | 449 |
+| `tests/run` files, 144 of them expecting a fault | 249 | 249 |
 | `tests/projects` folders, with 56 `.segl` files | 23 | 23 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
@@ -88,7 +88,7 @@ No example needs an unsupported feature. `examples/first_program` is a program. 
 
 ## Supported
 
-Integers up to 64 bits, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods, traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+Integers up to 64 bits, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
 
 ## Not supported yet
 
@@ -101,7 +101,7 @@ These give `not supported yet` with a position and exit code 1.
 - Fixed-point types and record layout
 - Generics
 - `i128`, `u128`, `f32`, `f64`, `Duration` and `Instant`
-- `self` by value, named arguments, tuple patterns in `for`
+- Named arguments, tuple patterns in `for`
 - Default trait methods and contracts on trait methods
 - Recursive types, and `new` types whose base is not an integer
 - `\x` escapes above `7f`
@@ -250,6 +250,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M32-29 | compile-pass | compile-pass |
 | M32-30 | compile-pass | compile-pass |
 | M32-45 | compile-pass | compile-pass |
+| M34-15 | compile-pass | compile-pass |
 | T7-20 | compile-pass | compile-pass |
 | T12-35 | compile-pass | compile-pass |
 | T13-11 | compile-pass | compile-pass |
@@ -577,6 +578,17 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M32-42 | E0302 at 40:13 | E0302 at 40:13 |
 | M32-43 | E0302 at 41:13 | E0302 at 41:13 |
 | M32-44 | E0302 at 48:9 | E0302 at 48:9 |
+| M34-4 | E0301 at 38:16 | E0301 at 38:16 |
+| M34-5 | E0301 at 36:16 | E0301 at 36:16 |
+| M34-6 | E0301 at 39:16 | E0301 at 39:16 |
+| M34-7 | E0302 at 38:16 | E0302 at 38:16 |
+| M34-8 | E0301 at 36:11 | E0301 at 36:11 |
+| M34-9 | E0303 at 11:17 | E0303 at 11:17 |
+| M34-10 | E0303 at 11:17 | E0303 at 11:17 |
+| M34-11 | E0301 at 11:17 | E0301 at 11:17 |
+| M34-12 | E0302 at 11:10 | E0302 at 11:10 |
+| M34-13 | E0402 at 13:7 | E0402 at 13:7 |
+| M34-14 | E0301 at 11:19 | E0301 at 11:19 |
 | T2-1 | E0202 at 9:26 | E0202 at 9:26 |
 | T2-22 | E0202 at 9:19 | E0202 at 9:19 |
 | T2-23 | E0202 at 11:19 | E0202 at 11:19 |
@@ -835,6 +847,9 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M18-46 | run-pass | run-pass |
 | M18-47 | run-pass | run-pass |
 | M18-48 | run-pass | run-pass |
+| M34-1 | run-pass | run-pass |
+| M34-2 | run-pass | run-pass |
+| M34-3 | fault F-PRE | fault F-PRE |
 | STR-1 | run-pass | run-pass |
 | STR-17 | run-pass | run-pass |
 | STR-18 | run-pass | run-pass |

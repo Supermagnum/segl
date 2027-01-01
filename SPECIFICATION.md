@@ -557,6 +557,7 @@ In the `embedded` profile:
 - **M31.** A returned reference follows `M4`. Any other returned reference is `E0303`.
 - **M32.** If the compiler cannot prove that a use is safe under `M1` to `M31`, it refuses the program. It MUST NOT accept a program whose safety it cannot prove.
 - **M33.** A `str` counts as a shared reference in every ownership rule. A string literal is valid for the whole program, so a function may always return one.
+- **M34.** A method that takes `self` by value receives the value as an ordinary parameter. The call moves it, or copies it when its type is `Copy` (`M1`), before the other arguments are evaluated (`G4`). Inside the method `self` cannot be changed. A contract cannot make such a call on a value that is not `Copy` (`E0301`). A method like this has no borrowed `self`, so it cannot return a borrowed `str` or reference (`E0303`, `M4`, `M17`). It may return a string literal (`M33`).
 
 ### 6.2 Contracts
 
@@ -1827,6 +1828,9 @@ end
 | M30-1 | Record field whose type is `&i32` | `E0201` |
 | M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
 | M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
+| M34-1 | Call methods that take `self` by value | `run-pass` |
+| M34-4 | Use a value after a method took it as `self` | `E0301` |
+| M34-9 | Return a borrowed reference from a method that takes `self` by value | `E0303` |
 
 ### 16.4 Container tests to write first
 

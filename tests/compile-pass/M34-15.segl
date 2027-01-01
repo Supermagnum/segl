@@ -1,0 +1,13 @@
+-- test: M34-15
+-- expect: compile-pass
+container body Test
+
+   type Bag is record
+      n: i32
+   end
+   impl Bag
+      fn get(self) -> str is
+         return "bag"
+      end
+   end
+end
