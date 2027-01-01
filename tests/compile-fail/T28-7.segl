@@ -1,0 +1,9 @@
+-- test: T28-7
+-- expect: compile-fail
+-- error: E0202 at 7:21
+container body Test
+
+   fn f() is
+      let x: f32 := 10000000000000000000000000000000000000000.0
+   end
+end

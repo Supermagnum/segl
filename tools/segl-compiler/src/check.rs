@@ -257,6 +257,45 @@ pub fn lit_value(e: &Expr) -> Option<i128> {
     }
 }
 
+/// A decimal literal with an optional minus sign.
+pub fn float_lit(e: &Expr) -> Option<(&str, bool)> {
+    match &e.kind {
+        ExprKind::Literal(Literal::Decimal(s)) => Some((s, false)),
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            expr,
+        } => match &expr.kind {
+            ExprKind::Literal(Literal::Decimal(s)) => Some((s, true)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+pub fn float_value(e: &Expr, k: FloatK) -> R<Const> {
+    let (s, neg) = float_lit(e).unwrap_or(("", false));
+    let bits = match k {
+        FloatK::F32 => s
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .map(|v| v.to_bits() as u64),
+        FloatK::F64 => s
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .map(|v| v.to_bits()),
+    };
+    match bits {
+        Some(b) => Ok(Const::Float(if neg { b | k.sign() } else { b }, k)),
+        None => err(
+            "E0202",
+            format!("constant outside the range of {}", k.name()),
+            e.pos,
+        ),
+    }
+}
+
 fn delta_ok(e: &Expr) -> bool {
     let pow = |mut v: u128| {
         if v == 0 {
@@ -1186,7 +1225,8 @@ impl Cx {
         }
         Ok(match n {
             "i128" | "u128" => return unsupported("128-bit integers", pos),
-            "f32" | "f64" => return unsupported("floating point", pos),
+            "f32" => Ty::Float(FloatK::F32),
+            "f64" => Ty::Float(FloatK::F64),
             "Duration" | "Instant" => return unsupported("Duration and Instant", pos),
             "Secret" => return unsupported("Secret", pos),
             "Sender" | "Receiver" => return unsupported("channels", pos),
@@ -1228,7 +1268,11 @@ impl Cx {
             return err("E0201", "constant refers to itself", pos);
         };
         let t = self.resolve(&c.ty)?;
-        if self.prog.int_kind(&t).is_none() && t != Ty::Bool && t != Ty::Str {
+        if self.prog.int_kind(&t).is_none()
+            && t != Ty::Bool
+            && t != Ty::Str
+            && !matches!(t, Ty::Float(_))
+        {
             return unsupported("constants of this type", c.ty.pos);
         }
         let v = self.const_eval(&c.value, Some(&t))?;
@@ -1243,6 +1287,7 @@ impl Cx {
                 }
                 Const::Int(v, t.clone())
             }
+            Const::Float(v, k) if t == Ty::Float(k) => Const::Float(v, k),
             Const::Bool(b) if t == Ty::Bool => Const::Bool(b),
             Const::Str(s) if t == Ty::Str => Const::Str(s),
             _ => return err("E0201", "constant type mismatch", c.value.pos),
@@ -1274,6 +1319,16 @@ impl Cx {
 
     /// `Ty::Unknown` marks an untyped literal here.
     fn const_eval(&mut self, e: &Expr, want: Option<&Ty>) -> R<Const> {
+        if float_lit(e).is_some() {
+            let k = match want {
+                Some(Ty::Float(k)) => *k,
+                _ => FloatK::F64,
+            };
+            return float_value(e, k);
+        }
+        if matches!(want, Some(Ty::Float(_))) && matches!(e.kind, ExprKind::Binary { .. }) {
+            return unsupported("floating-point arithmetic in a constant", e.pos);
+        }
         if let Some(v) = lit_value(e) {
             if v.unsigned_abs() > 1u128 << 100 {
                 return err("E0202", "constant outside its range", e.pos);
@@ -1284,7 +1339,7 @@ impl Cx {
             ExprKind::Literal(Literal::True) => Ok(Const::Bool(true)),
             ExprKind::Literal(Literal::False) => Ok(Const::Bool(false)),
             ExprKind::Literal(Literal::String(s)) => Ok(Const::Str(s.clone())),
-            ExprKind::Literal(Literal::Decimal(_)) => unsupported("floating point", e.pos),
+
             ExprKind::Literal(Literal::Duration(_)) => unsupported("Duration and Instant", e.pos),
             ExprKind::Name(p) if self.is_const(&p[0]) => Ok(self.const_named(&p[0], e.pos)?.0),
             ExprKind::Name(p) => err("E0101", format!("unknown constant {}", p[0]), e.pos),
@@ -1297,9 +1352,11 @@ impl Cx {
                     BinOp::Rem => Arith::Rem,
                     _ => return unsupported("this operator in a constant", e.pos),
                 };
-                let (Const::Int(x, tx), Const::Int(y, ty)) =
-                    (self.const_eval(left, want)?, self.const_eval(right, want)?)
-                else {
+                let (cx, cy) = (self.const_eval(left, want)?, self.const_eval(right, want)?);
+                if matches!(cx, Const::Float(..)) || matches!(cy, Const::Float(..)) {
+                    return unsupported("floating-point arithmetic in a constant", e.pos);
+                }
+                let (Const::Int(x, tx), Const::Int(y, ty)) = (cx, cy) else {
                     return err("E0201", "constant arithmetic needs integers", e.pos);
                 };
                 let t = match (&tx, &ty) {

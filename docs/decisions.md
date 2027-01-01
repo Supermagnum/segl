@@ -107,6 +107,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B32 | `rust-toolchain.toml` pins Rust 1.101.0 and `tools/segl-compiler` uses Cranelift 0.139.1 for the whole group. Cranelift 0.134, which belongs to Wasmtime 47, does not get the fixes from GHSA-grwg-pjfq-cww7 and GHSA-wpp4-fx5c-2pjv. Both were fixed in Wasmtime 36.0.24, 48.0.11, 50.0.4 and 51.0.1. The first lets spill slot numbers wrap in functions with more than 2^24 spill slots. The second lets jump offsets wrap when a function or a whole body of code nears 2 GiB. | 14.1, `docs/releasing.md` | Used |
 | B33 | `seglc build` writes a build record. `segl-test pack` packs programs into test containers. Services wait. `segl run` stays unsupported until the sandbox is decided. | 14.6, 16.8 | Used |
 | B34 | A method may take `self` by value. | `M34` | Used |
+| B35 | `f32` and `f64` are defined, with one fixed NaN pattern. | `T28` to `T31` | Used |
 
 ## Open questions
 
@@ -286,6 +287,13 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V107 | The tests for section 14.6 are `PB-1` to `PB-10` in `tools/segl-compiler/tests/pack.rs`. They call the container tool as a library and use the stored test policy `tests/keys/test-policy.cbor`. | Provisional |
 | V108 | `self` by value is an immutable parameter. It is moved before the other arguments are evaluated. A contract that would move it is `E0301`. | Provisional |
 | V109 | A method that takes `self` by value cannot return a borrowed reference or `str`, even from another parameter. | Provisional |
+| V110 | A float literal without context is `f64`. An integer literal in a float context is `E0201`. | Provisional |
+| V111 | `%` on floats, float `for` bounds and float literals in patterns are `E0201`. | Provisional |
+| V112 | Float overflow gives infinity. Float division by zero is `F-DIVZERO`, following `T10`. | Provisional |
+| V113 | NaN results use `0x7fc00000` and `0x7ff8000000000000`. | Provisional |
+| V114 | `try_from` involving a float accepts only exact values. A fraction is `Err`. | Provisional |
+| V115 | A SIR instruction `fbits` reads the bits of a float. Only the compiler tests use it. | Provisional |
+| V116 | Float constants are literals or other constants. Float arithmetic in constants is not supported yet. | Provisional |
 
 ## Crates used by the compiler
 

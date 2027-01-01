@@ -1,0 +1,94 @@
+-- test: T31-1
+-- expect: run-pass
+container body Test
+
+   fn f32_inf() -> f32 is
+      let mut x: f32 := 2.0
+      for i in 1 .. 8 loop
+         x := x * x
+      end
+      return x
+   end
+   type R is range 0 .. 10
+   fn inf() -> f64 is
+      let mut x := 2.0
+      for i in 1 .. 10 loop
+         x := x * x
+      end
+      return x
+   end
+   fn nan() -> f64 is
+      return inf() - inf()
+   end
+   test "t" is
+      match i32.try_from(-42.0) is
+         when Ok(v) => assert(v == -42)
+         when Err(_) => assert(false)
+      end
+      match u8.try_from(255.0) is
+         when Ok(v) => assert(v == 255)
+         when Err(_) => assert(false)
+      end
+      match u8.try_from(-0.0) is
+         when Ok(v) => assert(v == 0)
+         when Err(_) => assert(false)
+      end
+      match R.try_from(10.0) is
+         when Ok(v) => assert(v == 10)
+         when Err(_) => assert(false)
+      end
+      match i64.try_from(-9223372036854775808.0) is
+         when Ok(v) => assert(v == -9223372036854775808)
+         when Err(_) => assert(false)
+      end
+      match u64.try_from(18446744073709549568.0) is
+         when Ok(v) => assert(v == 18446744073709549568)
+         when Err(_) => assert(false)
+      end
+      assert(i32.try_from(1.5).is_err())
+      assert(u8.try_from(256.0).is_err())
+      assert(u8.try_from(-1.0).is_err())
+      assert(R.try_from(11.0).is_err())
+      assert(i32.try_from(nan()).is_err())
+      assert(i32.try_from(inf()).is_err())
+      assert(i64.try_from(9223372036854775808.0).is_err())
+      assert(u64.try_from(18446744073709551616.0).is_err())
+      let s: f32 := 7.0
+      assert(f64.from(s) == 7.0)
+      let n: i32 := -5
+      assert(f64.from(n) == -5.0)
+      let h: i16 := 300
+      assert(f32.from(h) == 300.0)
+      let big: i64 := 9007199254740993
+      assert(f64.try_from(big).is_err())
+      let huge: u64 := 18446744073709551615
+      assert(f64.try_from(huge).is_err())
+      let top: i64 := 9223372036854775807
+      assert(f64.try_from(top).is_err())
+      assert(f32.try_from(0.1).is_err())
+      match i8.try_from(s) is
+         when Ok(v) => assert(v == 7)
+         when Err(_) => assert(false)
+      end
+      match f32.try_from(n) is
+         when Ok(v) => assert(v == -5.0)
+         when Err(_) => assert(false)
+      end
+      match f64.try_from(big - 1) is
+         when Ok(v) => assert(v == 9007199254740992.0)
+         when Err(_) => assert(false)
+      end
+      match f32.try_from(0.5) is
+         when Ok(v) => assert(v == 0.5)
+         when Err(_) => assert(false)
+      end
+      match f32.try_from(inf()) is
+         when Ok(v) => assert(v == f32_inf())
+         when Err(_) => assert(false)
+      end
+      match f32.try_from(nan()) is
+         when Ok(v) => assert(v != v)
+         when Err(_) => assert(false)
+      end
+   end
+end

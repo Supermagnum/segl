@@ -990,6 +990,13 @@ impl<'a> L<'a> {
             AssignOp::Mul => Arith::Mul,
             _ => Arith::Div,
         };
+        if matches!(t, Ty::Float(_)) {
+            let cur = self.fix((Op::Load(p.clone()), t.clone()), at);
+            let b = self.expr(rhs, Some(&t))?;
+            let (src, _) = self.float(a, (cur, t), b, at)?;
+            self.emit(InstKind::Assign { dst: p, src }, at);
+            return Ok(());
+        }
         if self.cx.prog.int_kind(&t).is_none() {
             return err("E0201", "arithmetic needs integers", at);
         };
@@ -1297,6 +1304,9 @@ impl<'a> L<'a> {
     fn pattern(&mut self, p: &Pattern, t: &Ty, pos: Pos) -> R<Pat> {
         match p {
             Pattern::Wild => Ok(Pat::Any),
+            Pattern::Literal(Literal::Decimal(_)) => {
+                err("E0201", "a floating-point literal cannot be a pattern", pos)
+            }
             Pattern::Literal(l) => {
                 let e = Expr {
                     pos,
@@ -1926,6 +1936,9 @@ impl<'a> L<'a> {
     // ----- expressions -----
 
     fn literal(&self, v: i128, want: Option<&Ty>, pos: Pos) -> R<V> {
+        if let Some(w @ Ty::Float(_)) = want {
+            return self.mismatch(w, &Ty::Int(IntK::I32), pos);
+        }
         let t = match want {
             Some(w) if self.cx.prog.int_kind(w).is_some() => w.clone(),
             _ => Ty::Int(IntK::I32),
@@ -1985,6 +1998,49 @@ impl<'a> L<'a> {
             );
         }
         Ok((Ty::Int(ka), ka))
+    }
+
+    fn float_op(&mut self, op: FloatOp, kind: FloatK, a: Op, b: Op, pos: Pos) -> V {
+        if op == FloatOp::Div {
+            self.emit(InstKind::CheckDivZero { val: b.clone() }, pos);
+        }
+        let (dst, out) = self.out(Ty::Float(kind), pos);
+        self.emit(
+            InstKind::Float {
+                dst,
+                op,
+                kind,
+                a,
+                b,
+            },
+            pos,
+        );
+        out
+    }
+
+    fn float(&mut self, op: Arith, a: V, b: V, pos: Pos) -> R<V> {
+        let (Ty::Float(k), true) = (&a.1, a.1 == b.1) else {
+            return err(
+                "E0201",
+                format!(
+                    "arithmetic on different types {} and {}",
+                    self.tn(&a.1),
+                    self.tn(&b.1)
+                ),
+                pos,
+            );
+        };
+        let k = *k;
+        let o = match op {
+            Arith::Add => FloatOp::Add,
+            Arith::Sub => FloatOp::Sub,
+            Arith::Mul => FloatOp::Mul,
+            Arith::Div => FloatOp::Div,
+            _ => return err("E0201", "% needs integers", pos),
+        };
+        let a = self.fix(a, pos);
+        let b = self.fix(b, pos);
+        Ok(self.float_op(o, k, a, b, pos))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2067,7 +2123,7 @@ impl<'a> L<'a> {
 
     fn can_eq(&self, t: &Ty) -> bool {
         match t {
-            Ty::Int(_) | Ty::Bool | Ty::Str | Ty::String => true,
+            Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Str | Ty::String => true,
             Ty::Def(d) => match &self.cx.prog.defs[*d].kind {
                 DefKind::Range { .. } | DefKind::New { .. } => true,
                 DefKind::Record { fields, .. } => fields.iter().all(|f| self.can_eq(&f.1)),
@@ -2083,6 +2139,13 @@ impl<'a> L<'a> {
         let pos = e.pos;
         if let Some(v) = lit_value(e) {
             return self.literal(v, want, pos);
+        }
+        if float_lit(e).is_some() {
+            let k = match want {
+                Some(Ty::Float(k)) => *k,
+                _ => FloatK::F64,
+            };
+            return Ok((Op::Const(float_value(e, k)?), Ty::Float(k)));
         }
         if self.is_place(e) {
             let (p, t) = self.inspect(e, None)?;
@@ -2108,7 +2171,7 @@ impl<'a> L<'a> {
                 Literal::True => Ok((Op::Const(Const::Bool(true)), Ty::Bool)),
                 Literal::False => Ok((Op::Const(Const::Bool(false)), Ty::Bool)),
                 Literal::String(s) => Ok((Op::Const(Const::Str(s.clone())), Ty::Str)),
-                Literal::Decimal(_) => unsupported("floating point", pos),
+                Literal::Decimal(_) => err("E0202", "constant outside its range", pos),
                 Literal::Duration(_) => unsupported("Duration and Instant", pos),
                 Literal::Int(_) => err("E0202", "constant outside its range", pos),
             },
@@ -2349,6 +2412,10 @@ impl<'a> L<'a> {
             UnaryOp::Neg => {
                 let h = want.map(|w| self.arith_hint(w));
                 let v = self.expr(x, h.as_ref())?;
+                if let Ty::Float(k) = v.1 {
+                    let a = self.fix(v, pos);
+                    return Ok(self.float_op(FloatOp::Neg, k, a.clone(), a, pos));
+                }
                 let (rt, k) = self.arith_ty(&v.1, &v.1, pos)?;
                 if !k.signed() {
                     return err("E0201", "cannot negate an unsigned integer", pos);
@@ -2502,7 +2569,7 @@ impl<'a> L<'a> {
                 };
                 let scalar = |t: &Ty| {
                     self.cx.prog.int_kind(t).is_some()
-                        || matches!(t, Ty::Bool | Ty::Str | Ty::String)
+                        || matches!(t, Ty::Bool | Ty::Str | Ty::String | Ty::Float(_))
                 };
                 let same = at == bt;
                 let allowed = if matches!(c, Cmp::Eq | Cmp::Ne) {
@@ -2550,7 +2617,6 @@ impl<'a> L<'a> {
             }
             _ => {
                 let (a, b) = self.pair_with(l, r, want, true)?;
-                let (rt, k) = self.arith_ty(&a.1, &b.1, pos)?;
                 let o = match op {
                     Add => Arith::Add,
                     Sub => Arith::Sub,
@@ -2558,6 +2624,10 @@ impl<'a> L<'a> {
                     Div => Arith::Div,
                     _ => Arith::Rem,
                 };
+                if matches!(a.1, Ty::Float(_)) || matches!(b.1, Ty::Float(_)) {
+                    return self.float(o, a, b, pos);
+                }
+                let (rt, k) = self.arith_ty(&a.1, &b.1, pos)?;
                 let a = self.fix(a, pos);
                 let b = self.fix(b, pos);
                 Ok(self.arith(o, Mode::Trap, k, a, b, rt, pos))
@@ -2829,11 +2899,43 @@ impl<'a> L<'a> {
             return err("E0201", format!("{name} takes one argument"), pos);
         }
         let to = self.cx.named(tn, &[], pos)?;
+        if self.cx.prog.bounds(&to).is_none() && !matches!(to, Ty::Float(_)) {
+            return err("E0201", format!("{tn} has no {name}"), pos);
+        }
+        let (a, from) = self.expr(&args[0].value, None)?;
+        let a = self.fix((a, from.clone()), pos);
+        if matches!(to, Ty::Float(_)) || matches!(from, Ty::Float(_)) {
+            let checked = name == "try_from";
+            let num = |t: &Ty| matches!(t, Ty::Float(_)) || self.cx.prog.int_kind(t).is_some();
+            if !num(&from) {
+                return err(
+                    "E0201",
+                    format!("cannot convert {} to {tn}", self.tn(&from)),
+                    pos,
+                );
+            }
+            if !checked && !self.cx.prog.float_lossless(&from, &to) {
+                return err(
+                    "E0201",
+                    format!(
+                        "{} does not always fit in {tn}; use try_from",
+                        self.tn(&from)
+                    ),
+                    pos,
+                );
+            }
+            let rt = if checked {
+                Ty::Result(Box::new(to), Box::new(Ty::RangeError))
+            } else {
+                to
+            };
+            let (dst, out) = self.out(rt, pos);
+            self.emit(InstKind::Convert { dst, a, checked }, pos);
+            return Ok(out);
+        }
         let Some((lo, hi)) = self.cx.prog.bounds(&to) else {
             return err("E0201", format!("{tn} has no {name}"), pos);
         };
-        let (a, from) = self.expr(&args[0].value, None)?;
-        let a = self.fix((a, from.clone()), pos);
         let Some((flo, fhi)) = self.cx.prog.bounds(&from) else {
             return err(
                 "E0201",
@@ -3047,7 +3149,7 @@ fn bind_name(p: &Pattern) -> Option<&str> {
 
 /// True for an expression whose type depends on its context.
 fn loose(e: &Expr) -> bool {
-    if lit_value(e).is_some() {
+    if lit_value(e).is_some() || float_lit(e).is_some() {
         return true;
     }
     match &e.kind {

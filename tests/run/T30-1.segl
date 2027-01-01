@@ -1,0 +1,45 @@
+-- test: T30-1
+-- expect: run-pass
+container body Test
+
+   fn inf() -> f64 is
+      let mut x := 2.0
+      for i in 1 .. 10 loop
+         x := x * x
+      end
+      return x
+   end
+   fn nan() -> f64 is
+      return inf() - inf()
+   end
+   type P is record
+      x: f64
+   end
+   test "t" is
+      let n := nan()
+      assert(not (n == n))
+      assert(n != n)
+      assert(not (n < 1.0))
+      assert(not (n <= 1.0))
+      assert(not (n > 1.0))
+      assert(not (n >= 1.0))
+      assert(not (1.0 < n))
+      let m := -n
+      assert(m != m)
+      let k := n + 1.0
+      assert(k != k)
+      let q := inf() * 0.0
+      assert(q != q)
+      assert(inf() > 1000.0)
+      assert(-inf() < -1000.0)
+      assert(inf() == inf())
+      assert(0.0 == -0.0)
+      assert(-0.0 <= 0.0)
+      let a := P { x: n }
+      assert(a != a)
+      assert(not (a == a))
+      let z := P { x: 0.0 }
+      let w := P { x: -0.0 }
+      assert(z == w)
+   end
+end

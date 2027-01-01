@@ -424,3 +424,53 @@ fn backend_version_matches_the_manifest() {
     assert!(include_str!("../Cargo.toml")
         .contains(&format!("cranelift-codegen = {{ version = \"={v}\"")));
 }
+
+/// Every NaN that an operation makes has one fixed bit pattern.
+#[test]
+fn nan_has_one_bit_pattern() {
+    use segl_compiler::sir::{Const, FloatK, FloatOp, Inst, InstKind, Op, Place, Ty};
+    for (ty, k, nan) in [
+        ("f32", FloatK::F32, 0x7fc0_0000i128),
+        ("f64", FloatK::F64, 0x7ff8_0000_0000_0000),
+    ] {
+        let t = Tmp::new();
+        let mut p = source(
+            &t,
+            &format!(
+                "fn probe(x: {ty}) -> i64 is\nreturn 0\nend\n\
+                 fn inf() -> {ty} is\nlet mut x: {ty} := 2.0\nfor i in 1 .. 10 loop\nx := x * x\nend\nreturn x\nend\n\
+                 test \"t\" is\nlet n := inf() - inf()\n\
+                 assert(probe(n) == {nan})\nassert(probe(-n) == {nan})\nassert(probe(n * 2.0) == {nan})\n\
+                 assert(probe(inf() * 0.0) == {nan})\nassert(probe(inf() / inf()) == {nan})\n\
+                 assert(probe({ty}.from(n)) == {nan})\nend"
+            ),
+        );
+        let f = p.functions.iter_mut().find(|f| f.name == "probe").unwrap();
+        let mut done = false;
+        for b in &mut f.blocks {
+            for i in &mut b.insts {
+                if let InstKind::Assign {
+                    dst,
+                    src: Op::Const(Const::Int(0, Ty::Int(_))),
+                } = &i.kind
+                {
+                    *i = Inst {
+                        kind: InstKind::Float {
+                            dst: dst.clone(),
+                            op: FloatOp::Bits,
+                            kind: k,
+                            a: Op::Load(Place::new(0)),
+                            b: Op::Load(Place::new(0)),
+                        },
+                        pos: i.pos,
+                    };
+                    done = true;
+                }
+            }
+        }
+        assert!(done);
+        segl_compiler::check_sir(&p).unwrap();
+        assert!(run_sir(&p).unwrap().iter().all(|r| r.ok));
+        assert_eq!(compare(&p), Ok(1));
+    }
+}

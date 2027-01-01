@@ -28,19 +28,19 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | Tests | Count | Passed |
 |---|---|---|
 | `tests/compile-pass` files | 123 | 123 |
-| `tests/compile-fail` files | 449 | 449 |
-| `tests/run` files, 144 of them expecting a fault | 249 | 249 |
+| `tests/compile-fail` files | 462 | 462 |
+| `tests/run` files, 146 of them expecting a fault | 256 | 256 |
 | `tests/projects` folders, with 56 `.segl` files | 23 | 23 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
-| `tools/segl-compiler/tests/native.rs` | 13 | 13 |
+| `tools/segl-compiler/tests/native.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/pack.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
 | `tools/segl-compiler/tests/suite.rs` | 13 | 13 |
 
-All 77 Rust tests passed. None was ignored.
+All 78 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime counts allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
@@ -88,7 +88,7 @@ No example needs an unsupported feature. `examples/first_program` is a program. 
 
 ## Supported
 
-Integers up to 64 bits, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+Integers up to 64 bits, `f32`, `f64`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
 
 ## Not supported yet
 
@@ -100,12 +100,12 @@ These give `not supported yet` with a position and exit code 1.
 - `Secret<T>`
 - Fixed-point types and record layout
 - Generics
-- `i128`, `u128`, `f32`, `f64`, `Duration` and `Instant`
+- `i128`, `u128`, `Duration` and `Instant`
 - Named arguments, tuple patterns in `for`
 - Default trait methods and contracts on trait methods
 - Recursive types, and `new` types whose base is not an integer
 - `\x` escapes above `7f`
-- Constants other than integers, `bool` and `str`, operators in constants other than `+ - * / %`, arithmetic on range and `new` types in constants, and constants in patterns
+- Constants other than integers, floats, `bool` and `str`, floating-point arithmetic in constants, operators in constants other than `+ - * / %`, arithmetic on range and `new` types in constants, and constants in patterns
 - Function bodies and tests in a specification file
 - Invariant checks for a type the checker cannot walk
 - Targets `xous-rv32`, `linux-arm64` and `linux-rv64`
@@ -707,6 +707,19 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T26-2 | E0201 at 10:18 | E0201 at 10:18 |
 | T26-40 | E0201 at 8:18 | E0201 at 8:18 |
 | T27-1 | E0101 at 6:12 | E0101 at 6:12 |
+| T28-4 | E0201 at 7:18 | E0201 at 7:18 |
+| T28-5 | E0201 at 7:21 | E0201 at 7:21 |
+| T28-6 | E0201 at 7:21 | E0201 at 7:21 |
+| T28-7 | E0202 at 7:21 | E0202 at 7:21 |
+| T28-8 | E0201 at 7:18 | E0201 at 7:18 |
+| T28-9 | E0201 at 7:7 | E0201 at 7:7 |
+| T28-10 | E0201 at 7:16 | E0201 at 7:16 |
+| T28-11 | E0302 at 9:7 | E0302 at 9:7 |
+| T28-12 | E0202 at 6:20 | E0202 at 6:20 |
+| T31-2 | E0201 at 7:16 | E0201 at 7:16 |
+| T31-3 | E0201 at 7:16 | E0201 at 7:16 |
+| T31-4 | E0201 at 7:16 | E0201 at 7:16 |
+| T31-5 | E0201 at 7:16 | E0201 at 7:16 |
 | VEC-4 | E0303 at 11:15 | E0303 at 11:15 |
 | X2-1 | E0002 at 7:11 | E0002 at 7:11 |
 | X9-90 | E0001 at 6:7 | E0001 at 6:7 |
@@ -953,6 +966,13 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T15-10 | run-pass | run-pass |
 | T15-11 | run-pass | run-pass |
 | T21-10 | run-pass | run-pass |
+| T28-1 | run-pass | run-pass |
+| T28-2 | run-pass | run-pass |
+| T28-3 | run-pass | run-pass |
+| T29-1 | fault F-DIVZERO | fault F-DIVZERO |
+| T29-2 | fault F-DIVZERO | fault F-DIVZERO |
+| T30-1 | run-pass | run-pass |
+| T31-1 | run-pass | run-pass |
 | VEC-1 | run-pass | run-pass |
 | VEC-2 | run-pass | run-pass |
 | VEC-3 | run-pass | run-pass |

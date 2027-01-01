@@ -1,0 +1,9 @@
+-- test: T28-6
+-- expect: compile-fail
+-- error: E0201 at 7:21
+container body Test
+
+   fn f() is
+      let x: i32 := 1.5
+   end
+end

@@ -71,11 +71,120 @@ impl IntK {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub enum FloatK {
+    F32,
+    F64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FloatOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    /// Uses only the first operand.
+    Neg,
+    /// The bit pattern as an `i64`. Only tests use it.
+    Bits,
+}
+
+impl FloatK {
+    pub fn name(self) -> &'static str {
+        match self {
+            FloatK::F32 => "f32",
+            FloatK::F64 => "f64",
+        }
+    }
+    pub fn parse(s: &str) -> Option<FloatK> {
+        [FloatK::F32, FloatK::F64]
+            .into_iter()
+            .find(|k| k.name() == s)
+    }
+    /// The one NaN pattern (`T30`).
+    pub fn nan(self) -> u64 {
+        match self {
+            FloatK::F32 => 0x7fc0_0000,
+            FloatK::F64 => 0x7ff8_0000_0000_0000,
+        }
+    }
+    pub fn sign(self) -> u64 {
+        match self {
+            FloatK::F32 => 1 << 31,
+            FloatK::F64 => 1 << 63,
+        }
+    }
+    pub fn get(self, bits: u64) -> f64 {
+        match self {
+            FloatK::F32 => f32::from_bits(bits as u32) as f64,
+            FloatK::F64 => f64::from_bits(bits),
+        }
+    }
+    /// Rounds to this type.
+    pub fn put(self, v: f64) -> u64 {
+        if v.is_nan() {
+            return self.nan();
+        }
+        match self {
+            FloatK::F32 => (v as f32).to_bits() as u64,
+            FloatK::F64 => v.to_bits(),
+        }
+    }
+    pub fn from_int(self, v: i128) -> u64 {
+        match self {
+            FloatK::F32 => (v as f32).to_bits() as u64,
+            FloatK::F64 => (v as f64).to_bits(),
+        }
+    }
+    /// Largest `n` such that every integer in `-n ..= n` is exact.
+    pub fn exact(self) -> i128 {
+        match self {
+            FloatK::F32 => 1 << 24,
+            FloatK::F64 => 1 << 53,
+        }
+    }
+    pub fn arith(self, op: FloatOp, a: u64, b: u64) -> u64 {
+        match (self, op) {
+            (_, FloatOp::Bits) => a,
+            (_, FloatOp::Neg) if self.get(a).is_nan() => self.nan(),
+            (_, FloatOp::Neg) => a ^ self.sign(),
+            (FloatK::F32, _) => {
+                let (x, y) = (f32::from_bits(a as u32), f32::from_bits(b as u32));
+                self.put(match op {
+                    FloatOp::Add => x + y,
+                    FloatOp::Sub => x - y,
+                    FloatOp::Mul => x * y,
+                    _ => x / y,
+                } as f64)
+            }
+            (FloatK::F64, _) => {
+                let (x, y) = (self.get(a), self.get(b));
+                self.put(match op {
+                    FloatOp::Add => x + y,
+                    FloatOp::Sub => x - y,
+                    FloatOp::Mul => x * y,
+                    _ => x / y,
+                })
+            }
+        }
+    }
+}
+
+/// The integer that equals `v`, when it lies in `lo ..= hi`.
+pub fn float_to_int(v: f64, lo: i128, hi: i128) -> Option<i128> {
+    if v.is_nan() || v.fract() != 0.0 || v.abs() >= 1e38 {
+        return None;
+    }
+    let i = v as i128;
+    (i >= lo && i <= hi).then_some(i)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum Ty {
     Unit,
     Bool,
     Int(IntK),
+    Float(FloatK),
     /// Index into `Program::defs`.
     Def(usize),
     Tuple(Vec<Ty>),
@@ -223,7 +332,13 @@ impl Program {
     }
     pub fn is_copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Bool | Ty::Unit | Ty::Str | Ty::Int(_) | Ty::Ref(false, _) | Ty::Slice(_) => true,
+            Ty::Bool
+            | Ty::Unit
+            | Ty::Str
+            | Ty::Int(_)
+            | Ty::Float(_)
+            | Ty::Ref(false, _)
+            | Ty::Slice(_) => true,
             Ty::Def(d) => self.defs.get(*d).is_some_and(|d| d.copy),
             _ => false,
         }
@@ -241,6 +356,16 @@ impl Program {
                 _ => false,
             },
             _ => t.parts().iter().any(|t| self.needs_drop(t)),
+        }
+    }
+    /// Whether `from` exists for a conversion that involves a float (`T31`).
+    pub fn float_lossless(&self, from: &Ty, to: &Ty) -> bool {
+        match (from, to) {
+            (Ty::Float(a), Ty::Float(b)) => a == b || *b == FloatK::F64,
+            (_, Ty::Float(b)) => self
+                .bounds(from)
+                .is_some_and(|(lo, hi)| lo >= -b.exact() && hi <= b.exact()),
+            _ => false,
         }
     }
     /// Variants of an enum-like type. `Some` and `Ok` are variant 0.
@@ -399,6 +524,7 @@ pub enum Const {
     Unit,
     Bool(bool),
     Int(i128, Ty),
+    Float(u64, FloatK),
     Str(String),
 }
 
@@ -569,6 +695,14 @@ pub enum InstKind {
         a: Op,
         b: Op,
     },
+    /// Floating-point arithmetic. A NaN result has the fixed pattern.
+    Float {
+        dst: Place,
+        op: FloatOp,
+        kind: FloatK,
+        a: Op,
+        b: Op,
+    },
     Not {
         dst: Place,
         a: Op,
@@ -640,6 +774,7 @@ impl InstKind {
             | Len { dst, .. }
             | IsVariant { dst, .. }
             | Arith { dst, .. }
+            | Float { dst, .. }
             | Not { dst, .. }
             | Cmp { dst, .. }
             | Convert { dst, .. }
@@ -654,7 +789,10 @@ impl InstKind {
             Make { fields, .. } => fields.iter().collect(),
             Call { args, .. } => args.iter().collect(),
             Slice { lo, hi, .. } => vec![lo, hi],
-            Arith { a, b, .. } | Cmp { a, b, .. } | CheckOverflow { a, b, .. } => vec![a, b],
+            Arith { a, b, .. }
+            | Float { a, b, .. }
+            | Cmp { a, b, .. }
+            | CheckOverflow { a, b, .. } => vec![a, b],
             Not { a, .. } | Convert { a, .. } => vec![a],
             CheckRange { val, .. } | CheckDivZero { val } | Check { val, .. } => vec![val],
             CheckBounds { idx, .. } => vec![idx],
@@ -701,6 +839,7 @@ impl Program {
             Ty::Unit => "()".into(),
             Ty::Bool => "bool".into(),
             Ty::Int(k) => k.name().into(),
+            Ty::Float(k) => k.name().into(),
             Ty::Def(d) => self
                 .defs
                 .get(*d)
@@ -861,6 +1000,15 @@ impl Program {
                 };
                 format!("{m}{} {} = {}, {}", a_op.name(), pl(dst), op(a), op(b))
             }
+            Float {
+                dst, op: o, a, b, ..
+            } => format!(
+                "f{} {} = {}, {}",
+                format!("{o:?}").to_lowercase(),
+                pl(dst),
+                op(a),
+                op(b)
+            ),
             Not { dst, a } => format!("not {} = {}", pl(dst), op(a)),
             Cmp { dst, op: c, a, b } => format!("cmp.{c:?} {} = {}, {}", pl(dst), op(a), op(b))
                 .replacen(&format!("{c:?}"), &format!("{c:?}").to_lowercase(), 1),
@@ -902,6 +1050,7 @@ impl Program {
             Op::Const(Const::Unit) => "()".into(),
             Op::Const(Const::Bool(b)) => b.to_string(),
             Op::Const(Const::Int(v, t)) => format!("{v}:{}", self.ty_name(t)),
+            Op::Const(Const::Float(v, k)) => format!("{:?}:{}", k.get(*v), k.name()),
             Op::Const(Const::Str(s)) => format!("{s:?}"),
             Op::Load(p) => place_text(p),
             Op::Move(p) => format!("move {}", place_text(p)),

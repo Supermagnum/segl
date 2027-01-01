@@ -1,0 +1,9 @@
+-- test: T28-4
+-- expect: compile-fail
+-- error: E0201 at 7:18
+container body Test
+
+   fn f(a: f32, b: f64) is
+      let x := a + b
+   end
+end

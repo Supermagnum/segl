@@ -147,6 +147,13 @@ impl C<'_> {
             Op::Const(Const::Unit) => Ok(Ty::Unit),
             Op::Const(Const::Bool(_)) => Ok(Ty::Bool),
             Op::Const(Const::Str(_)) => Ok(Ty::Str),
+            Op::Const(Const::Float(v, k)) => {
+                need(
+                    k.get(*v).is_finite() && (*k == FloatK::F64 || *v <= u32::MAX as u64),
+                    "bad constant",
+                )?;
+                Ok(Ty::Float(*k))
+            }
             Op::Const(Const::Int(v, t)) => {
                 let (lo, hi) = self.prog.bounds(t).ok_or("bad constant")?;
                 need(*v >= lo && *v <= hi, "constant outside its type")?;
@@ -290,6 +297,32 @@ impl C<'_> {
                     Mode::Wrap => self.result(&d, *kind, dst, &b[n + 1..]),
                 }
             }
+            InstKind::Float {
+                dst,
+                op,
+                kind,
+                a,
+                b: y,
+            } => {
+                let t = Ty::Float(*kind);
+                self.same(a, &t)?;
+                self.same(y, &t)?;
+                let d = self.whole(dst)?;
+                if *op == FloatOp::Div {
+                    need(
+                        before
+                            .iter()
+                            .any(|i| matches!(&i.kind, InstKind::CheckDivZero { val } if val == y)),
+                        "division without check_divzero",
+                    )?;
+                }
+                let want = if *op == FloatOp::Bits {
+                    Ty::Int(IntK::I64)
+                } else {
+                    t
+                };
+                need(d == want, "wrong result type")
+            }
             InstKind::Not { dst, a } => {
                 need(self.whole(dst)? == Ty::Bool, "expected bool")?;
                 self.same(a, &Ty::Bool)
@@ -302,7 +335,8 @@ impl C<'_> {
                     x == y || (kx.is_some() && kx == ky),
                     "comparison of different types",
                 )?;
-                let scalar = kx.is_some() || matches!(x, Ty::Bool | Ty::Str | Ty::String);
+                let scalar =
+                    kx.is_some() || matches!(x, Ty::Bool | Ty::Str | Ty::String | Ty::Float(_));
                 need(
                     scalar || (matches!(op, Cmp::Eq | Cmp::Ne) && matches!(x, Ty::Def(_))),
                     "type cannot be compared",
@@ -310,6 +344,20 @@ impl C<'_> {
             }
             InstKind::Convert { dst, a, checked } => {
                 let from = self.op(a)?;
+                let d = self.whole(dst)?;
+                let to = match &d {
+                    Ty::Result(t, e) if *checked && **e == Ty::RangeError => (**t).clone(),
+                    _ if !*checked => d.clone(),
+                    _ => return Err("bad try_from"),
+                };
+                if matches!(from, Ty::Float(_)) || matches!(to, Ty::Float(_)) {
+                    let num = |t: &Ty| matches!(t, Ty::Float(_)) || self.prog.int_kind(t).is_some();
+                    need(num(&from) && num(&to), "bad conversion")?;
+                    return need(
+                        *checked || self.prog.float_lossless(&from, &to),
+                        "conversion can lose information",
+                    );
+                }
                 let (flo, fhi) = self.prog.bounds(&from).ok_or("expected an integer")?;
                 let d = self.whole(dst)?;
                 if *checked {
@@ -414,6 +462,7 @@ impl C<'_> {
                 }
                 Ok(())
             }
+            InstKind::CheckDivZero { val } if matches!(self.op(val)?, Ty::Float(_)) => Ok(()),
             InstKind::CheckDivZero { val } => self.int(val).map(|_| ()),
             InstKind::CheckBounds { idx, place } => {
                 self.int(idx)?;

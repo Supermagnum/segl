@@ -1,0 +1,9 @@
+-- test: T31-5
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn f() is
+      let _ := f64.try_from(true)
+   end
+end

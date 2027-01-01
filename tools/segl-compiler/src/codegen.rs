@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::condcodes::{FloatCC, IntCC};
 use cranelift_codegen::ir::{
     types, AbiParam, Block, InstBuilder, MemFlagsData, Signature, StackSlotData, StackSlotKind,
     TrapCode, Value,
@@ -80,6 +80,7 @@ fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
         ("enable_probestack", "true"),
         ("probestack_strategy", "inline"),
         ("unwind_info", "false"),
+        ("enable_nan_canonicalization", "true"),
     ] {
         fl.set(k, v).map_err(e)?;
     }
@@ -393,7 +394,122 @@ fn cond(c: Cmp, signed: bool) -> IntCC {
     }
 }
 
+fn fcond(c: Cmp) -> FloatCC {
+    match c {
+        Cmp::Eq => FloatCC::Equal,
+        Cmp::Ne => FloatCC::NotEqual,
+        Cmp::Lt => FloatCC::LessThan,
+        Cmp::Le => FloatCC::LessThanOrEqual,
+        Cmp::Gt => FloatCC::GreaterThan,
+        Cmp::Ge => FloatCC::GreaterThanOrEqual,
+    }
+}
+
+fn fty(k: FloatK) -> types::Type {
+    match k {
+        FloatK::F32 => types::F32,
+        FloatK::F64 => types::F64,
+    }
+}
+
 impl<'p> C<'_, 'p, '_> {
+    fn unpack(&mut self, k: FloatK, v: Value) -> Value {
+        let v = if k == FloatK::F32 {
+            self.b.ins().ireduce(types::I32, v)
+        } else {
+            v
+        };
+        self.b.ins().bitcast(fty(k), MemFlagsData::new(), v)
+    }
+    fn raw(&mut self, k: FloatK, v: Value) -> Value {
+        if k == FloatK::F32 {
+            let r = self.b.ins().bitcast(types::I32, MemFlagsData::new(), v);
+            self.wide(r)
+        } else {
+            self.b.ins().bitcast(I64, MemFlagsData::new(), v)
+        }
+    }
+    /// The bits of a result, with the one NaN pattern.
+    fn pack(&mut self, k: FloatK, v: Value) -> Value {
+        let nan = self.b.ins().fcmp(FloatCC::Unordered, v, v);
+        let r = self.raw(k, v);
+        let n = self.k(k.nan() as i128);
+        self.b.ins().select(nan, n, r)
+    }
+    fn to_float(&mut self, k: FloatK, v: Value, signed: bool) -> Value {
+        if signed {
+            self.b.ins().fcvt_from_sint(fty(k), v)
+        } else {
+            self.b.ins().fcvt_from_uint(fty(k), v)
+        }
+    }
+    fn to_int(&mut self, v: Value, signed: bool) -> Value {
+        if signed {
+            self.b.ins().fcvt_to_sint_sat(I64, v)
+        } else {
+            self.b.ins().fcvt_to_uint_sat(I64, v)
+        }
+    }
+    /// Converts when a float is involved. Returns the value and whether it is exact.
+    fn float_convert(&mut self, from: &Ty, to: &Ty, v: Value) -> R<(Value, Value)> {
+        Ok(match (from, to) {
+            (Ty::Float(a), Ty::Float(b)) => {
+                let x = self.unpack(*a, v);
+                let y = match (a, b) {
+                    (FloatK::F32, FloatK::F64) => self.b.ins().fpromote(types::F64, x),
+                    (FloatK::F64, FloatK::F32) => self.b.ins().fdemote(types::F32, x),
+                    _ => x,
+                };
+                let back = if a == b {
+                    x
+                } else if *b == FloatK::F32 {
+                    self.b.ins().fpromote(types::F64, y)
+                } else {
+                    x
+                };
+                let ok = self.b.ins().fcmp(FloatCC::UnorderedOrEqual, x, back);
+                (self.pack(*b, y), ok)
+            }
+            (_, Ty::Float(b)) => {
+                let s = self.g.prog.int_kind(from).ok_or("bad conversion")?.signed();
+                let y = self.to_float(*b, v, s);
+                let back = self.to_int(y, s);
+                let same = self.b.ins().icmp(IntCC::Equal, back, v);
+                // Saturation can hide a value that was rounded up past the top.
+                let top = if s {
+                    9223372036854775808.0
+                } else {
+                    18446744073709551616.0
+                };
+                let t = self.k(b.put(top) as i128);
+                let t = self.unpack(*b, t);
+                let below = self.b.ins().fcmp(FloatCC::LessThan, y, t);
+                let ok = self.b.ins().band(same, below);
+                (self.raw(*b, y), ok)
+            }
+            (Ty::Float(a), _) => {
+                let s = self.g.prog.int_kind(to).ok_or("bad conversion")?.signed();
+                let (lo, hi) = self.g.prog.bounds(to).ok_or("bad conversion")?;
+                let x = self.unpack(*a, v);
+                let y = self.to_int(x, s);
+                let back = self.to_float(*a, y, s);
+                let same = self.b.ins().fcmp(FloatCC::Equal, x, back);
+                let top = if s {
+                    9223372036854775808.0
+                } else {
+                    18446744073709551616.0
+                };
+                let t = self.k(a.put(top) as i128);
+                let t = self.unpack(*a, t);
+                let below = self.b.ins().fcmp(FloatCC::LessThan, x, t);
+                let ok = self.b.ins().band(same, below);
+                let out = self.outside(y, s, lo, hi);
+                let inside = self.b.ins().icmp_imm_s(IntCC::Equal, out, 0);
+                (y, self.b.ins().band(ok, inside))
+            }
+            _ => return Err("bad conversion".into()),
+        })
+    }
     fn k(&mut self, v: i128) -> Value {
         self.b.ins().iconst(I64, v as i64)
     }
@@ -484,6 +600,7 @@ impl<'p> C<'_, 'p, '_> {
             Op::Const(Const::Unit) => Ok(Ty::Unit),
             Op::Const(Const::Bool(_)) => Ok(Ty::Bool),
             Op::Const(Const::Int(_, t)) => Ok(t.clone()),
+            Op::Const(Const::Float(_, k)) => Ok(Ty::Float(*k)),
             Op::Const(Const::Str(_)) => Ok(Ty::Str),
             Op::Load(p) | Op::Move(p) => self.ty(p),
         }
@@ -543,6 +660,7 @@ impl<'p> C<'_, 'p, '_> {
             Op::Const(Const::Unit) => self.k(0),
             Op::Const(Const::Bool(b)) => self.k(*b as i128),
             Op::Const(Const::Int(v, _)) => self.k(*v),
+            Op::Const(Const::Float(v, _)) => self.k(*v as i128),
             Op::Const(Const::Str(_)) => return Err("str used as a scalar".into()),
             Op::Load(p) | Op::Move(p) => {
                 let a = self.addr(p)?;
@@ -751,6 +869,11 @@ impl<'p> C<'_, 'p, '_> {
     fn eq_into(&mut self, t: &Ty, a: Value, b: Value, no: Block) -> R<()> {
         if matches!(t, Ty::Str | Ty::String) {
             let c = self.compare_bytes(a, b);
+            self.jump_if(c, no);
+        } else if let Ty::Float(k) = t {
+            let (x, y) = (self.load(a, 0), self.load(b, 0));
+            let (x, y) = (self.unpack(*k, x), self.unpack(*k, y));
+            let c = self.b.ins().fcmp(FloatCC::NotEqual, x, y);
             self.jump_if(c, no);
         } else if let Some(fs) = self.g.prog.fields(t) {
             self.eq_fields(&fs, 0, a, b, no)?;
@@ -1205,6 +1328,31 @@ impl<'p> C<'_, 'p, '_> {
                     self.store(v, d, 0);
                 }
             }
+            InstKind::Float {
+                dst,
+                op,
+                kind,
+                a,
+                b,
+            } => {
+                let k = *kind;
+                let (x, y) = (self.val(a)?, self.val(b)?);
+                let v = if *op == FloatOp::Bits {
+                    x
+                } else {
+                    let (x, y) = (self.unpack(k, x), self.unpack(k, y));
+                    let r = match op {
+                        FloatOp::Add => self.b.ins().fadd(x, y),
+                        FloatOp::Sub => self.b.ins().fsub(x, y),
+                        FloatOp::Mul => self.b.ins().fmul(x, y),
+                        FloatOp::Div => self.b.ins().fdiv(x, y),
+                        _ => self.b.ins().fneg(x),
+                    };
+                    self.pack(k, r)
+                };
+                let d = self.addr(dst)?;
+                self.store(v, d, 0);
+            }
             InstKind::Not { dst, a } => {
                 let v = self.val(a)?;
                 let one = self.k(1);
@@ -1218,6 +1366,10 @@ impl<'p> C<'_, 'p, '_> {
                     let (x, y) = (self.op_addr(a)?, self.op_addr(b)?);
                     let r = self.compare_bytes(x, y);
                     self.b.ins().icmp_imm_s(cond(*op, true), r, 0)
+                } else if let Ty::Float(k) = t {
+                    let (x, y) = (self.val(a)?, self.val(b)?);
+                    let (x, y) = (self.unpack(k, x), self.unpack(k, y));
+                    self.b.ins().fcmp(fcond(*op), x, y)
                 } else if matches!(t, Ty::Def(_)) && self.g.prog.int_kind(&t).is_none() {
                     let (x, y) = (self.op_addr(a)?, self.op_addr(b)?);
                     let r = self.eq_call(&t, x, y)?;
@@ -1239,7 +1391,22 @@ impl<'p> C<'_, 'p, '_> {
             InstKind::Convert { dst, a, checked } => {
                 let v = self.val(a)?;
                 let d = self.addr(dst)?;
-                if *checked {
+                let from = self.op_ty(a)?;
+                let to = match self.ty(dst)? {
+                    Ty::Result(t, _) if *checked => *t,
+                    t => t,
+                };
+                if matches!(from, Ty::Float(_)) || matches!(to, Ty::Float(_)) {
+                    let (r, ok) = self.float_convert(&from, &to, v)?;
+                    if *checked {
+                        let bad = self.b.ins().icmp_imm_s(IntCC::Equal, ok, 0);
+                        let bad = self.wide(bad);
+                        self.store(bad, d, 0);
+                        self.store(r, d, 8);
+                    } else {
+                        self.store(r, d, 0);
+                    }
+                } else if *checked {
                     let Ty::Result(t, _) = self.ty(dst)? else {
                         return Err("bad try_from".into());
                     };
@@ -1300,7 +1467,12 @@ impl<'p> C<'_, 'p, '_> {
                 self.fault_if(o, Fault::Overflow)?;
             }
             InstKind::CheckDivZero { val } => {
-                let v = self.val(val)?;
+                let mut v = self.val(val)?;
+                if let Ty::Float(k) = self.op_ty(val)? {
+                    // Both zeros count.
+                    let m = self.k((k.sign() - 1) as i128);
+                    v = self.b.ins().band(v, m);
+                }
                 let o = self.b.ins().icmp_imm_s(IntCC::Equal, v, 0);
                 self.fault_if(o, Fault::DivZero)?;
             }

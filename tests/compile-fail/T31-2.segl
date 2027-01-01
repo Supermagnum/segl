@@ -1,0 +1,9 @@
+-- test: T31-2
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn f(a: f64) is
+      let x := i32.from(a)
+   end
+end

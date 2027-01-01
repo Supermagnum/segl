@@ -180,7 +180,8 @@ fn check(src: &str) -> Result<(), Vec<segl_compiler::Error>> {
 
 #[test]
 fn unsupported_features_say_so_with_a_position() {
-    let cases: Vec<(String, &str, u32)> = vec![
+    let cases: Vec<(String, &str, u32)> =
+        vec![
         (body("task T is\nend"), "tasks", 2),
         (body("protected P is\nend"), "protected objects", 2),
         (body("bridge B\nend"), "bridges", 2),
@@ -208,8 +209,7 @@ fn unsupported_features_say_so_with_a_position() {
         ),
         (body("fn f<T>(x: T) is\nend"), "generics", 2),
         (body("fn f(x: i128) is\nend"), "128-bit", 2),
-        (body("fn f(x: f64) is\nend"), "floating point", 2),
-        (func("let x := 1.5"), "floating point", 3),
+        (body("const K: f64 := 1.0 + 2.0"), "floating-point arithmetic", 2),
         (func("let x := 5ms"), "Duration", 3),
         (func("loop every 5ms\nend"), "loop every", 3),
         (

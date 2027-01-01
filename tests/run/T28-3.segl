@@ -1,0 +1,30 @@
+-- test: T28-3
+-- expect: run-pass
+container body Test
+
+   type P is record
+      x: f32
+      y: f64
+   end
+   impl Copy for P
+   end
+   fn g(x: &mut f64)
+      pre *x >= 0.0
+      post *x == old(*x) + 1.0
+   is
+      *x += 1.0
+   end
+   test "t" is
+      let p := P { x: 1.0, y: 2.0 }
+      let q := p
+      assert(p == q)
+      let mut v := 1.0
+      g(&mut v)
+      assert(v == 2.0)
+      let mut xs: Vec<f64> := Vec.new()
+      xs.push(v)
+      for x in xs loop
+         assert(*x == 2.0)
+      end
+   end
+end

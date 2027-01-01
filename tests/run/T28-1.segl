@@ -1,0 +1,27 @@
+-- test: T28-1
+-- expect: run-pass
+container body Test
+
+   const K: f32 := -2.5
+   const L: f32 := K
+   test "t" is
+      let a := 1.5
+      let b: f64 := a
+      assert(a + 2.0 == 3.5)
+      assert(2.0 - a == 0.5)
+      assert(a * 4.0 == 6.0)
+      assert(a / 2.0 == 0.75)
+      assert(-a == -1.5)
+      let mut c: f32 := 0.5 + K
+      c += 1.0
+      c *= 3.0
+      c -= 1.0
+      c /= 2.0
+      assert(c == -2.0)
+      assert(1.0 < c + 4.0)
+      assert(L == -2.5)
+      assert(0.1 + 0.2 != 0.3)
+      let d: f32 := 16777216.0
+      assert(d + 1.0 == d)
+   end
+end

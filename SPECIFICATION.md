@@ -337,6 +337,10 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T25.** Version 1 has no map type. A lookup can search a `Vec` of records. That search is slower than a map.
 - **T26.** Arithmetic on two different range types is allowed when their base types are the same. The result has that base type. Types declared with `new` still do not mix (`T5`). Different base types are `E0201`.
 - **T27.** Function pointers, closures, `goto`, `volatile`, `async`, SIMD, reflection, metatables, Objective-C blocks and a host for scripts are not part of version 1.
+- **T28.** `f32` and `f64` follow IEEE 754 and round to nearest, with ties to even. A `DECIMAL` literal takes the `f32` or `f64` type its context expects, or `f64`. A literal that rounds to infinity is `E0202`. An `INT` literal is never a float. `+`, `-`, `*`, `/` and unary `-` work on two values of the same type. Other mixes, `%`, bit operators, `for` bounds and float literals in patterns are `E0201`. A result too large for the type is infinity. Operations are not fused, so every implementation gives the same bits.
+- **T29.** Dividing a float by `0.0` or `-0.0` is `F-DIVZERO` (`T10`).
+- **T30.** Every NaN that an operation or conversion produces has the bits `0x7fc00000` for `f32` and `0x7ff8000000000000` for `f64`. This includes unary `-`. When either operand is NaN, `!=` is true and every other comparison is false. `0.0 == -0.0` is true. Fields of records and enums compare the same way.
+- **T31.** `T.from(x)` exists between equal float types, from `f32` to `f64`, and from an integer type to a float when every value of that integer type lies within 2^24 for `f32` or 2^53 for `f64`. `T.try_from(x)` exists between any float and integer type and between floats. It returns `Ok` only when the result equals `x` exactly. A float with a fraction, NaN, infinity or a value outside the target gives `Err(Range_Error)` when the target is an integer. Between floats, NaN converts to NaN.
 
 ### 5.3 Small library example
 
@@ -1330,6 +1334,7 @@ Each instruction names its result slot when it produces a value, and the source 
 | `load` | Read a local slot or a borrowed place |
 | `store` | Write a place. A range store comes after its `check_range` |
 | `add`, `sub`, `mul`, `div`, `rem` | Arithmetic. Overflow uses `check_overflow`. Division and remainder use `check_divzero` |
+| `fadd`, `fsub`, `fmul`, `fdiv`, `fneg` | Floating-point arithmetic (`T28` to `T30`). `fdiv` uses `check_divzero` |
 | `and`, `or`, `not`, `cmp` | Boolean and comparison |
 | `field` | Name a record field |
 | `index` | Name an array, slice or `Vec` element. Comes after its `check_bounds`, except for `Vec.get` (`V13`) |
@@ -1828,6 +1833,12 @@ end
 | M30-1 | Record field whose type is `&i32` | `E0201` |
 | M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
 | M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
+| T28-1 | Arithmetic on `f32` and `f64` | `run-pass` |
+| T28-4 | Add an `f32` and an `f64` | `E0201` |
+| T29-1 | Divide an `f64` by `0.0` | `F-DIVZERO` |
+| T30-1 | Compare NaN and signed zeros | `run-pass` |
+| T31-1 | Convert between floats and integers | `run-pass` |
+| T31-2 | `i32.from(x)` where `x` is `f64` | `E0201` |
 | M34-1 | Call methods that take `self` by value | `run-pass` |
 | M34-4 | Use a value after a method took it as `self` | `E0301` |
 | M34-9 | Return a borrowed reference from a method that takes `self` by value | `E0303` |

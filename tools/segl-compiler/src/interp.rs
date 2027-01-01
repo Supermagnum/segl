@@ -19,17 +19,35 @@ pub enum End {
     Fault(String),
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 enum Val {
     Gone,
     Unit,
     Bool(bool),
     Int(i128),
+    Float(u64, FloatK),
     Str(Vec<u8>),
     List(Vec<Val>),
     Enum(usize, Vec<Val>),
     Ref(Addr),
     Slice(Addr, usize, usize),
+}
+
+impl PartialEq for Val {
+    fn eq(&self, o: &Val) -> bool {
+        match (self, o) {
+            (Val::Gone, Val::Gone) | (Val::Unit, Val::Unit) => true,
+            (Val::Bool(a), Val::Bool(b)) => a == b,
+            (Val::Int(a), Val::Int(b)) => a == b,
+            (Val::Float(a, k), Val::Float(b, _)) => k.get(*a) == k.get(*b),
+            (Val::Str(a), Val::Str(b)) => a == b,
+            (Val::List(a), Val::List(b)) => a == b,
+            (Val::Enum(s, a), Val::Enum(t, b)) => s == t && a == b,
+            (Val::Ref(a), Val::Ref(b)) => a == b,
+            (Val::Slice(a, b, c), Val::Slice(x, y, z)) => (a, b, c) == (x, y, z),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -280,6 +298,7 @@ impl M<'_> {
             Op::Const(Const::Unit) => Val::Unit,
             Op::Const(Const::Bool(b)) => Val::Bool(*b),
             Op::Const(Const::Int(i, _)) => Val::Int(*i),
+            Op::Const(Const::Float(v, k)) => Val::Float(*v, *k),
             Op::Const(Const::Str(s)) => Val::Str(s.clone().into_bytes()),
             Op::Load(p) => self.read(p)?.clone(),
             Op::Move(p) => {
@@ -396,12 +415,43 @@ impl M<'_> {
                     };
                     self.write(dst, v)?;
                 }
+                InstKind::Float {
+                    dst,
+                    op,
+                    kind,
+                    a,
+                    b,
+                } => {
+                    let (Val::Float(x, _), Val::Float(y, _)) = (self.op(a)?, self.op(b)?) else {
+                        return bug("expected a float");
+                    };
+                    let v = kind.arith(*op, x, y);
+                    let v = if *op == FloatOp::Bits {
+                        Val::Int(v as i64 as i128)
+                    } else {
+                        Val::Float(v, *kind)
+                    };
+                    self.write(dst, v)?;
+                }
                 InstKind::Not { dst, a } => {
                     let v = boolean(&self.op(a)?)?;
                     self.write(dst, Val::Bool(!v))?;
                 }
                 InstKind::Cmp { dst, op, a, b } => {
                     let (x, y) = (self.op(a)?, self.op(b)?);
+                    if let (Val::Float(p, k), Val::Float(q, _)) = (&x, &y) {
+                        let (p, q) = (k.get(*p), k.get(*q));
+                        let v = match op {
+                            Cmp::Eq => p == q,
+                            Cmp::Ne => p != q,
+                            Cmp::Lt => p < q,
+                            Cmp::Le => p <= q,
+                            Cmp::Gt => p > q,
+                            Cmp::Ge => p >= q,
+                        };
+                        self.write(dst, Val::Bool(v))?;
+                        continue;
+                    }
                     let v = match op {
                         Cmp::Eq => x == y,
                         Cmp::Ne => x != y,
@@ -423,6 +473,39 @@ impl M<'_> {
                     self.write(dst, Val::Bool(v))?;
                 }
                 InstKind::Convert { dst, a, checked } => {
+                    let d = self.ty(dst)?;
+                    let to = match &d {
+                        Ty::Result(t, _) if *checked => (**t).clone(),
+                        _ => d,
+                    };
+                    let src = self.op(a)?;
+                    if matches!(src, Val::Float(..)) || matches!(to, Ty::Float(_)) {
+                        let r = match (src, &to) {
+                            (Val::Float(x, k), Ty::Float(t)) => {
+                                let (v, w) = (k.get(x), t.put(k.get(x)));
+                                (v.is_nan() || t.get(w) == v).then_some(Val::Float(w, *t))
+                            }
+                            (Val::Int(x), Ty::Float(t)) => {
+                                let w = t.from_int(x);
+                                (float_to_int(t.get(w), x, x) == Some(x))
+                                    .then_some(Val::Float(w, *t))
+                            }
+                            (Val::Float(x, k), _) => {
+                                let (lo, hi) =
+                                    prog.bounds(&to).ok_or(Stop::Bug("bad conversion"))?;
+                                float_to_int(k.get(x), lo, hi).map(Val::Int)
+                            }
+                            _ => return bug("bad conversion"),
+                        };
+                        let v = match (r, *checked) {
+                            (Some(v), false) => v,
+                            (Some(v), true) => Val::Enum(0, vec![v]),
+                            (None, true) => Val::Enum(1, vec![Val::Unit]),
+                            (None, false) => return bug("lossy conversion"),
+                        };
+                        self.write(dst, v)?;
+                        continue;
+                    }
                     let x = self.num(a)?;
                     let v = if *checked {
                         let Ty::Result(t, _) = self.ty(dst)? else {
@@ -477,6 +560,12 @@ impl M<'_> {
                     }
                 }
                 InstKind::CheckDivZero { val } => {
+                    if let Val::Float(x, k) = self.op(val)? {
+                        if k.get(x) == 0.0 {
+                            return fault(Fault::DivZero);
+                        }
+                        continue;
+                    }
                     if self.num(val)? == 0 {
                         return fault(Fault::DivZero);
                     }

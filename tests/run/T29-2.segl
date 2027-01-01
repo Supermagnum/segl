@@ -1,0 +1,10 @@
+-- test: T29-2
+-- expect: fault
+-- fault: F-DIVZERO
+container body Test
+
+   test "t" is
+      let mut x: f32 := 1.0
+      x /= -0.0
+   end
+end
