@@ -78,7 +78,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B8 | A container has exactly one specification file and one body file, named as `T17` says. Any other `.segl` file in the top folder is `L-SOURCE` in `verify-source` and `E0405` in the compiler. | 5.2 `T17`, 9 `N8`, 14.3, 16.3, 16.4 | Used in the draft |
 | B9 | `T27` also lists metatables, Objective-C blocks and a host for scripts. | 5.2 `T27` | Used in the draft |
 | B10 | Provisional choices `V19` to `V22` are accepted. | `docs/decisions.md` | Accepted |
-| B11 | Packing programs and services waits until the compiler can build them. | 8, tool | Waiting |
+| B11 | Packing programs and services waits until the compiler can build them. | 8, tool | Replaced by `B33` for programs. Services still wait. |
 | B12 | Segl has its own compiler. It checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust and does not need `rustc` to build a Segl program. The first compiler is written in Rust. Cranelift is the first machine-code generator, behind a small interface. The first target is `linux-x86_64`. | 1, 6.1 `M6`, 9 `N15`, 13, 14, 17 | Used in the draft. The old design is replaced. |
 | B13 | `toolchain.rustc` is replaced by `toolchain.backend`, which holds the name and version of the machine-code generator. A library pack writes `none`. | 9.3 `N15` | Used in the draft. Sections 9 to 12 stay drafts (`Z3`). |
 | B14 | Ownership is checked on SIR along every path. The new rules `M23` to `M32` do not conflict with `M1` to `M22` or with the current examples. `M30` and `Vec.get` need a reading, see `Q37`. `M28` uses `E0301`. `M30` uses `E0201`. | 6.1 | Used in the draft |
@@ -105,6 +105,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B30 | `seglc` has `check`, `emit-sir`, `test` and `build`. `segl` and `segl-test` have the container commands. `D9`, section 14.4 and `J2` now name `seglc build`. | 8.2 `D9`, 14.4, 14.5 | Used in the draft |
 | B31 | The container tool and `seglc` take the Segl version from `tools/version.rs`. | 15.1, 15.3 | Used |
 | B32 | `rust-toolchain.toml` pins Rust 1.101.0 and `tools/segl-compiler` uses Cranelift 0.139.1 for the whole group. Cranelift 0.134, which belongs to Wasmtime 47, does not get the fixes from GHSA-grwg-pjfq-cww7 and GHSA-wpp4-fx5c-2pjv. Both were fixed in Wasmtime 36.0.24, 48.0.11, 50.0.4 and 51.0.1. The first lets spill slot numbers wrap in functions with more than 2^24 spill slots. The second lets jump offsets wrap when a function or a whole body of code nears 2 GiB. | 14.1, `docs/releasing.md` | Used |
+| B33 | `seglc build` writes a build record. `segl-test pack` packs programs into test containers. Services wait. `segl run` stays unsupported until the sandbox is decided. | 14.6, 16.8 | Used |
 
 ## Open questions
 
@@ -148,7 +149,7 @@ Questions answered after 0.9.0: Q35 to Q39 (`B22` to `B26`).
 - No language gap from the last session conflicted with an existing rule.
 - Licences, the Linux sandbox proposal, the bridge proposal, Xous format and Xous storage stay open.
 - Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
-- Packing programs and services waits until the compiler can build them (`B11`).
+- Programs can be packed into test containers (`B33`). Services still wait (`B11`).
 - Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8` and `N15` are in section 9.
 - The old design, which translated Segl to Rust and used `rustc` to produce native code, is replaced. The owner decided that Segl must have its own compiler. Rules `V1` to `V3` are withdrawn and must not be reused.
 - `T26-2` was stored with a `new i64` type, which `T5` refuses anyway. It now uses a range type whose base is `i64`. The expected result is unchanged.
@@ -182,7 +183,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V3 | `sign` writes `<file>.sig`. | Provisional |
 | V4 | `keys create` is a helper that exists only in the test build. It does not overwrite existing key files. | Provisional |
 | V5 | An unsigned packed container has signature count 0. Verify refuses it with `L-SIG`. | Provisional |
-| V6 | This draft packs libraries only. | Provisional |
+| V6 | This draft packs libraries only. | Replaced by `B33` for test programs |
 | V7 | The default target is `linux-x86_64`, `linux-arm64` or `linux-rv64` from the host architecture. On any other host, `--target` is required. A missing required `--target` is exit code 2. | Provisional. Replaces the old unknown-host guess. |
 | V8 | Verify reads policy keys before step 3, because a signature from a key that is not in the policy is `L-SIG`. Policy purpose, policy signature, rules, threshold and revoked keys are applied in step 5. | Provisional |
 | V9 | `sign` refuses an unlisted key with `L-SIG` and exit code 3. | Provisional |
@@ -202,7 +203,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V23 | `verify-source` names the specification and body files from the signed container name with `T17`. It does not require the local folder name to match. | Provisional |
 | V24 | `verify-source` names an extra top-level `.segl` file as `extra source file: <name>`. | Provisional |
 | V25 | `segl pack` refuses an extra top-level `.segl` file with a usage error. | Provisional |
-| V26 | A library pack writes `toolchain.backend` as `none`, because this draft packs no machine code. | Provisional |
+| V26 | A library pack writes `toolchain.backend` as `none`, because a library has no machine code. | Provisional |
 | V29 | If the compiler cannot prove a use is safe, it refuses with the code of the rule that would be broken: `E0301`, `E0302` or `E0303`. `M32` itself names no new code. | Provisional |
 | V30 | A source file may be at most 1 MiB. Nesting may be at most 256. Blocks, brackets, patterns, types, unary operators, each operator in a chain and each postfix step count. A larger file or deeper nesting is refused. The specification names no error code for these limits. | Accepted |
 | V31 | After `.`, the keyword `new` is accepted as a name, because section 5.5 uses `String.new` and `Vec.new`. Other keywords after `.` are `E0001`. | Replaced by `B28` and `X9` |
@@ -276,10 +277,16 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V99 | `+=`, `-=`, `*=` and `/=` also work through `*`, because `G10` applies an operator and stores the result. | Provisional |
 | V100 | `tools/version.rs` is the one shared place for the Segl version. The `Cargo.toml` of the container tool keeps its own crate version 0.7.0. | Provisional |
 | V101 | `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code. The error has no code (`V35`) and names the function. The interpreter has no such limit. | Provisional |
+| V102 | The build record is `<stem>.build` with the fixed eight-line form in `J16` and a `format` key. | Provisional |
+| V103 | Packing a program accepts exactly one target in `segl.toml`. A refusal has no error code and uses exit code 2. | Provisional |
+| V104 | The program is stored at `builds/<target>/<stem>`. `toolchain.backend` is `cranelift <version>`. | Provisional |
+| V105 | Only `segl-test` packs programs. Programs with permissions, dependencies, bridges or the `embedded` profile are refused. | Provisional |
+| V106 | `seglc build` now fails when the source tree breaks `N4` or holds a symbolic link. | Provisional |
+| V107 | The tests for section 14.6 are `PB-1` to `PB-10` in `tools/segl-compiler/tests/pack.rs`. They call the container tool as a library and use the stored test policy `tests/keys/test-policy.cbor`. | Provisional |
 
 ## Crates used by the compiler
 
-`tools/segl-compiler/Cargo.lock` locks every version. `tools/segl-rt` uses no crates.
+`tools/segl-compiler/Cargo.lock` locks every version. `tools/segl-rt` uses no crates. The list includes crates that only the compiler tests use through `tools/segl-container`.
 
 | Crate | Version | Licence |
 |---|---|---|

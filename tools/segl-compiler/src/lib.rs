@@ -3,6 +3,8 @@
 use std::path::Path;
 
 mod ast;
+#[path = "../../build_record.rs"]
+mod build_record;
 mod check;
 mod codegen;
 mod error;

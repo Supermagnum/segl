@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 pub mod armor;
+#[path = "../../build_record.rs"]
+mod build_record;
 pub mod cbor;
 pub mod cli;
 pub mod container;

@@ -20,33 +20,19 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
         BuildKind::Release => "release",
     };
 
+    if container_kind == "program" && kind == BuildKind::Test {
+        return pack_program(dir, &t17_stem(&name));
+    }
+    if container_kind == "service" {
+        return Err(Error::Usage("packing a service is not supported yet".into()));
+    }
     let mut files = collect_files(dir, &container_kind)?;
     files.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     if files.is_empty() {
         return Err(Error::Usage("no files to pack".into()));
     }
 
-    let mut payload = Vec::new();
-    let mut entries = Vec::new();
-    for (path, data) in &files {
-        let offset = payload.len() as u64;
-        let hash = Sha256::digest(data);
-        let mut sha256 = [0u8; 32];
-        sha256.copy_from_slice(&hash);
-        entries.push(FileEntry {
-            path: path.clone(),
-            offset,
-            size: data.len() as u64,
-            sha256,
-        });
-        payload.extend_from_slice(data);
-        let pad = (4096 - (payload.len() % 4096)) % 4096;
-        payload.extend(std::iter::repeat(0).take(pad));
-    }
-    if let Some(last) = entries.last() {
-        let end = last.offset + last.size;
-        payload.truncate(end as usize);
-    }
+    let (payload, entries) = lay_out(&files);
 
     let source_hash = source_tree_hash(&files);
     let manifest = Manifest {
@@ -66,7 +52,36 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
         ));
     }
     let manifest_bytes = encode_manifest_with_hash(&manifest, source_hash);
+    write_container(dir, &manifest_bytes, &payload)
+}
 
+fn lay_out(files: &[(String, Vec<u8>)]) -> (Vec<u8>, Vec<FileEntry>) {
+    let mut payload = Vec::new();
+    let mut entries = Vec::new();
+    for (path, data) in files {
+        let offset = payload.len() as u64;
+        let hash = Sha256::digest(data);
+        let mut sha256 = [0u8; 32];
+        sha256.copy_from_slice(&hash);
+        entries.push(FileEntry {
+            path: path.clone(),
+            offset,
+            size: data.len() as u64,
+            sha256,
+        });
+        payload.extend_from_slice(data);
+        let pad = (4096 - (payload.len() % 4096)) % 4096;
+        payload.extend(std::iter::repeat(0).take(pad));
+    }
+    if let Some(last) = entries.last() {
+        let end = last.offset + last.size;
+        payload.truncate(end as usize);
+    }
+
+    (payload, entries)
+}
+
+fn write_container(dir: &Path, manifest_bytes: &[u8], payload: &[u8]) -> Result<PathBuf> {
     let sigs = encode_signatures(&[]);
     // Unsigned pack uses count 0. Verify refuses it.
     let header = write_header(
@@ -77,10 +92,10 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
     let payload_off = align4096(64 + manifest_bytes.len() as u64 + sigs.len() as u64)
         .ok_or(Error::Header)?;
     let mut out = header;
-    out.extend_from_slice(&manifest_bytes);
+    out.extend_from_slice(manifest_bytes);
     out.extend_from_slice(&sigs);
     out.resize(payload_off as usize, 0);
-    out.extend_from_slice(&payload);
+    out.extend_from_slice(payload);
 
     let folder = dir
         .file_name()
@@ -270,4 +285,204 @@ pub fn manifest_bytes(container: &[u8]) -> Result<&[u8]> {
     let start = header.manifest_off as usize;
     let end = start + header.manifest_len as usize;
     container.get(start..end).ok_or(Error::Header)
+}
+
+fn refuse<T>(m: impl Into<String>) -> Result<T> {
+    Err(Error::Usage(format!("packing refused: {}", m.into())))
+}
+
+/// Reads `kind` and `targets` of a program's `segl.toml` strictly.
+fn program_targets(toml: &str) -> Result<Vec<String>> {
+    let mut kind = None;
+    let mut targets = None;
+    let mut section = String::new();
+    let mut seen: Vec<String> = Vec::new();
+    let quoted = |v: &str| -> Option<String> {
+        let inner = v.trim().strip_prefix('"')?.strip_suffix('"')?;
+        (!inner.contains('"') && !inner.contains('\\')).then(|| inner.to_string())
+    };
+    if toml.contains('\r') {
+        return refuse("segl.toml must use LF line endings");
+    }
+    for raw in toml.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(s) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            section = s.trim().to_string();
+            if !matches!(section.as_str(), "embedded" | "supervisor") || seen.contains(&section) {
+                return refuse("unknown or repeated section in segl.toml");
+            }
+            seen.push(section.clone());
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            return refuse("bad segl.toml");
+        };
+        let full = format!("{section}.{}", k.trim());
+        if seen.contains(&full) {
+            return refuse("repeated key in segl.toml");
+        }
+        seen.push(full);
+        let v = v.trim();
+        match (section.as_str(), k.trim()) {
+            ("", "kind") if kind.is_none() => kind = Some(quoted(v)),
+            ("", "targets") if targets.is_none() => {
+                let Some(inner) = v.trim().strip_prefix('[').and_then(|v| v.strip_suffix(']')) else {
+                    return refuse("bad targets in segl.toml");
+                };
+                let list: Option<Vec<String>> = inner.split(',').map(quoted).collect();
+                let Some(list) = list else {
+                    return refuse("bad targets in segl.toml");
+                };
+                targets = Some(list);
+            }
+            ("embedded", "pool_bytes")
+                if v.bytes().all(|b| b.is_ascii_digit()) && v.parse::<u64>().unwrap_or(0) > 0 => {}
+            ("supervisor", "on_fault")
+                if matches!(quoted(v).as_deref(), Some("restart" | "stop" | "reboot")) => {}
+            _ => return refuse("unknown or repeated key in segl.toml"),
+        }
+    }
+    match (kind, targets) {
+        (Some(Some(k)), Some(t)) if k == "program" => Ok(t),
+        _ => refuse("segl.toml does not describe a program"),
+    }
+}
+
+/// A 64-bit little-endian position-independent ELF file for the target, with no interpreter.
+fn elf_matches(b: &[u8], target: &str) -> bool {
+    let machine = match target {
+        "linux-x86_64" => 62,
+        "linux-arm64" => 183,
+        "linux-rv64" => 243,
+        _ => return false,
+    };
+    if b.len() < 64 || &b[..7] != b"\x7fELF\x02\x01\x01" {
+        return false;
+    }
+    let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u64_at = |i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap());
+    if u16_at(16) != 3 || u16_at(18) != machine || u16_at(54) != 56 {
+        return false;
+    }
+    let (off, n) = (u64_at(32), u16_at(56) as u64);
+    let Some(end) = off.checked_add(n * 56) else {
+        return false;
+    };
+    if n == 0 || end > b.len() as u64 {
+        return false;
+    }
+    // PT_INTERP marks a dynamically linked program.
+    b[off as usize..end as usize]
+        .chunks(56)
+        .all(|h| u32::from_le_bytes([h[0], h[1], h[2], h[3]]) != 3)
+}
+
+/// Cuts a comment off a line. `--` inside a string does not start one.
+fn without_comment(line: &str) -> &str {
+    let b = line.as_bytes();
+    let (mut i, mut quoted) = (0, false);
+    while i < b.len() {
+        match b[i] {
+            b'\\' if quoted => i += 1,
+            b'"' => quoted = !quoted,
+            b'-' if !quoted && b.get(i + 1) == Some(&b'-') => return &line[..i],
+            _ => {}
+        }
+        i += 1;
+    }
+    line
+}
+
+/// Packs a program with its build record (section 14.6).
+fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
+    use crate::build_record as br;
+    let no = |m: String| Error::Usage(format!("packing refused: {m}"));
+    let tree = br::tree(dir, stem).map_err(no)?;
+    let text = |n: &str| -> Result<&str> {
+        std::str::from_utf8(&tree[n]).map_err(|_| no(format!("{n} is not UTF-8")))
+    };
+    let targets = program_targets(text("segl.toml")?)?;
+    let spec = text(&format!("{stem}.spec.segl"))?;
+    let (name, version, profile) = parse_spec_header(spec)?;
+    if t17_stem(&name) != stem {
+        return refuse("the source changed while packing");
+    }
+    let words: Vec<&str> = spec
+        .lines()
+        .flat_map(|l| without_comment(l).split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')))
+        .collect();
+    let count = |w: &str| words.iter().filter(|x| **x == w).count();
+    if count("container") != 1 || count("profile") != 1 || profile != "server" {
+        return refuse("the specification needs one header and profile server");
+    }
+    if count("requires") + count("use") + count("bridge") > 0
+        || tree.keys().any(|k| k == "segl.lock" || k.starts_with("bridges/"))
+    {
+        return refuse("permissions, dependencies and bridges are not supported yet");
+    }
+
+    let rec_bytes = br::read_plain(&dir.join(format!("{stem}.build")), br::MAX_RECORD)
+        .map_err(|m| no(format!("cannot read the build record: {m}")))?;
+    let rec = br::Record::parse(&rec_bytes).map_err(no)?;
+    let program = br::read_plain(&dir.join(stem), u64::MAX).map_err(no)?;
+    let source_hash = br::tree_hash(&tree);
+    let want_version = format!("{}.{}.{}", version[0], version[1], version[2]);
+    if rec.name != name {
+        return refuse("name in the build record does not match");
+    }
+    if rec.version != want_version {
+        return refuse("version in the build record does not match");
+    }
+    if targets != [rec.target.clone()] {
+        return refuse("target in the build record does not match segl.toml");
+    }
+    if rec.source_hash != br::hex(&source_hash) {
+        return refuse("source_hash in the build record does not match");
+    }
+    if rec.program_sha256 != br::hex(&br::sha256(&program)) {
+        return refuse("program_sha256 in the build record does not match");
+    }
+    if !elf_matches(&program, &rec.target) {
+        return refuse("the program is not a static ELF file for this target");
+    }
+
+    let path = format!("builds/{}/{stem}", rec.target);
+    let mut files: Vec<(String, Vec<u8>)> =
+        tree.into_iter().filter(|(k, _)| k.starts_with("assets/")).collect();
+    files.push((path.clone(), program));
+    files.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
+    let (payload, entries) = lay_out(&files);
+    let manifest = Manifest {
+        purpose: "test".into(),
+        name,
+        version,
+        kind: "program".into(),
+        profile,
+        builds: vec![crate::manifest::BuildEntry { target: rec.target, path }],
+        files: entries,
+        unsafe_bridges: Vec::new(),
+        source_hash,
+    };
+    let bytes = crate::manifest::encode_manifest_for(
+        &manifest,
+        true,
+        source_hash,
+        &rec.seglc,
+        &format!("cranelift {}", rec.cranelift),
+    );
+    if bytes.len() > crate::MAX_MANIFEST {
+        return refuse("the manifest is too large");
+    }
+    crate::manifest::parse_manifest(&bytes, BuildKind::Test)
+        .map_err(|_| no("the manifest would be invalid".into()))?;
+    if let Some(folder) = dir.file_name().and_then(|s| s.to_str()) {
+        let out = dir.join(format!("{folder}.sbx"));
+        if fs::symlink_metadata(&out).is_ok_and(|m| !m.is_file()) {
+            return refuse("the output path is not a regular file");
+        }
+    }
+    write_container(dir, &bytes, &payload)
 }

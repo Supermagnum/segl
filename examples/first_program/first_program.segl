@@ -1,0 +1,29 @@
+container body First_Program
+
+   fn add_steps(a: Count, b: Count) -> Result<Count, Count_Error>
+      post result.is_err() or a + b <= 100
+   is
+      let sum := a + b
+      if sum > 100 then
+         return Err(Too_Many)
+      end
+      return Ok(sum)
+   end
+
+   fn main() -> Result<(), Count_Error> is
+      let total := add_steps(20, 22)?
+      assert(total == 42)
+      return Ok(())
+   end
+
+   test "steps add up" is
+      match add_steps(20, 22) is
+         when Ok(n) => assert(n == 42)
+         when Err(_) => assert(false)
+      end
+   end
+
+   test "too many steps are refused" is
+      assert(add_steps(60, 60).is_err())
+   end
+end

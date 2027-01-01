@@ -27,7 +27,7 @@ pub struct Cranelift;
 
 impl Backend for Cranelift {
     fn name(&self) -> &'static str {
-        "cranelift 0.139.1"
+        concat!("cranelift ", env!("CRANELIFT_VERSION"))
     }
     fn target(&self) -> &'static str {
         "linux-x86_64"

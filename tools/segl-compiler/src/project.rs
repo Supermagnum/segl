@@ -19,6 +19,8 @@ pub struct Source {
     pub kind: Kind,
     pub targets: Vec<String>,
     pub dir: PathBuf,
+    /// SHA-256 of each file that was read.
+    pub read: Vec<(String, [u8; 32])>,
 }
 
 fn one(code: &'static str, msg: impl Into<String>, path: &Path) -> Vec<Error> {
@@ -36,6 +38,17 @@ fn read(path: &Path) -> Result<Vec<u8>, Vec<Error>> {
 
 pub fn parse(path: &Path) -> Result<File, Vec<Error>> {
     Ok(parse_bytes(&path.display().to_string(), &read(path)?)?.file)
+}
+
+fn parse_kept(path: &Path, kept: &mut Vec<(String, [u8; 32])>) -> Result<File, Vec<Error>> {
+    let b = read(path)?;
+    let n = path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    kept.push((n, crate::build_record::sha256(&b)));
+    Ok(parse_bytes(&path.display().to_string(), &b)?.file)
 }
 
 pub fn load(path: &Path) -> Result<Source, Vec<Error>> {
@@ -61,6 +74,7 @@ pub fn load(path: &Path) -> Result<Source, Vec<Error>> {
         kind: Kind::TestFile,
         targets: vec![],
         dir: dir.clone(),
+        read: vec![],
     };
     let here = path.display().to_string();
     match file.kind {
@@ -112,7 +126,8 @@ fn load_dir(dir: &Path, from_spec: bool) -> Result<Source, Vec<Error>> {
         return Err(one("E0405", "the folder has no specification file", dir));
     };
     let spec_path = dir.join(&spec_name);
-    let spec = parse(&spec_path)?;
+    let mut kept = Vec::new();
+    let spec = parse_kept(&spec_path, &mut kept)?;
     if spec.kind != FileKind::Spec {
         return Err(one("E0405", "expected a specification file", &spec_path));
     }
@@ -136,11 +151,11 @@ fn load_dir(dir: &Path, from_spec: bool) -> Result<Source, Vec<Error>> {
     if !body_path.is_file() {
         return Err(one("E0405", "the folder has no body file", &body_path));
     }
-    let body = parse(&body_path)?;
+    let body = parse_kept(&body_path, &mut kept)?;
     if body.kind != FileKind::Body {
         return Err(one("E0405", "expected a body file", &body_path));
     }
-    let (kind, targets) = read_toml(&dir.join("segl.toml"))?;
+    let (kind, targets) = read_toml(&dir.join("segl.toml"), &mut kept)?;
     Ok(Source {
         spec: Some(spec),
         body: Some(body),
@@ -150,11 +165,16 @@ fn load_dir(dir: &Path, from_spec: bool) -> Result<Source, Vec<Error>> {
         kind,
         targets,
         dir: dir.to_path_buf(),
+        read: kept,
     })
 }
 
-fn read_toml(path: &Path) -> Result<(Kind, Vec<String>), Vec<Error>> {
+fn read_toml(
+    path: &Path,
+    kept: &mut Vec<(String, [u8; 32])>,
+) -> Result<(Kind, Vec<String>), Vec<Error>> {
     let bytes = read(path)?;
+    kept.push(("segl.toml".into(), crate::build_record::sha256(&bytes)));
     let text = String::from_utf8(bytes).map_err(|_| one("", "segl.toml is not UTF-8", path))?;
     if text.contains('\r') {
         return Err(one("", "segl.toml must use LF line endings", path));

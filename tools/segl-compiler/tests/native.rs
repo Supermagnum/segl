@@ -132,6 +132,7 @@ fn run_files_agree() {
 fn projects_and_examples_agree() {
     let mut dirs = list(&root().join("tests/projects"));
     dirs.push(root().join("examples/step_counter"));
+    dirs.push(root().join("examples/first_program"));
     for lang in list(&root().join("examples/porting")) {
         if lang.is_dir() {
             dirs.extend(
@@ -228,7 +229,8 @@ fn build_works_without_rustc_and_is_repeatable() {
     fs::remove_file(&exe).unwrap();
     assert_eq!(build(&t, &d).status.code(), Some(0));
     assert_eq!(first, fs::read(&exe).unwrap());
-    assert_eq!(list(&d).len(), 4);
+    assert!(d.join("hello.build").is_file());
+    assert_eq!(list(&d).len(), 5);
 }
 
 #[test]

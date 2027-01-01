@@ -48,6 +48,14 @@ fn build(out: &str, cfg: Option<&str>) {
 
 fn main() {
     println!("cargo:rerun-if-changed=../segl-rt/src");
+    println!("cargo:rerun-if-changed=Cargo.lock");
+    let lock = std::fs::read_to_string("Cargo.lock").unwrap();
+    let v = lock
+        .split("name = \"cranelift-codegen\"\nversion = \"")
+        .nth(1)
+        .and_then(|r| r.split('"').next())
+        .expect("cranelift-codegen in Cargo.lock");
+    println!("cargo:rustc-env=CRANELIFT_VERSION={v}");
     build("segl_rt.o", None);
     build("segl_rt_count.o", Some("count"));
 }

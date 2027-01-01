@@ -1,0 +1,12 @@
+container First_Program version 1.0.0
+   profile server
+
+   type Count is range 0 .. 100
+
+   type Count_Error is enum
+      Too_Many
+   end
+
+   fn add_steps(a: Count, b: Count) -> Result<Count, Count_Error>
+      post result.is_err() or a + b <= 100
+end

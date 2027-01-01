@@ -448,7 +448,10 @@ fn deep_recursion_is_a_fault() {
 
 #[test]
 fn examples_run_or_need_an_unsupported_feature() {
-    let mut dirs = vec![root().join("examples/step_counter")];
+    let mut dirs = vec![
+        root().join("examples/step_counter"),
+        root().join("examples/first_program"),
+    ];
     for lang in list("examples/porting") {
         if lang.is_dir() {
             for d in fs::read_dir(lang).unwrap() {

@@ -35,11 +35,12 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/native.rs` | 13 | 13 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
+| `tools/segl-compiler/tests/pack.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
 | `tools/segl-compiler/tests/suite.rs` | 13 | 13 |
 
-All 63 Rust tests passed. None was ignored.
+All 77 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime counts allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
@@ -51,6 +52,7 @@ All 63 Rust tests passed. None was ignored.
 
 | Example | Expected | Actual |
 |---|---|---|
+| `examples/first_program` | 2 passed | 2 passed |
 | `examples/step_counter` | 3 passed | 3 passed |
 | `examples/porting/c/sum_list` | 1 passed | 1 passed |
 | `examples/porting/cmake/clamp` | 1 passed | 1 passed |
@@ -64,7 +66,25 @@ All 63 Rust tests passed. None was ignored.
 | `examples/porting/opencv/grey_image` | 1 passed | 1 passed |
 | `examples/porting/python/clamp` | 1 passed | 1 passed |
 
-No example needs an unsupported feature. All examples are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
+No example needs an unsupported feature. `examples/first_program` is a program. The others are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
+
+## Programs in test containers
+
+`tools/segl-compiler/tests/pack.rs` covers section 16.8. It calls the container tool as a library. `PB-10` uses the release rules inside that library.
+
+| ID | Case | Expected | Actual |
+|---|---|---|---|
+| PB-1 | Build, pack, sign with a test key, verify | Accepted | Accepted |
+| PB-2 | One byte of the program changed after signing | `L-HASH` | `L-HASH` |
+| PB-3 | Program changed after the build, before packing | Packing refused, exit code 2 | Packing refused, exit code 2 |
+| PB-4 | Source changed after the build, before packing | Packing refused, exit code 2 | Packing refused, exit code 2 |
+| PB-5 | Build record for another target | Packing refused, exit code 2 | Packing refused, exit code 2 |
+| PB-6 | Container without a build for this computer | `L-TARGET` | `L-TARGET` |
+| PB-7 | `verify-source` with the right source | Accepted | Accepted |
+| PB-8 | `verify-source` with changed source | `L-SOURCE` | `L-SOURCE` |
+| PB-9 | The same source built and packed twice | Identical files | Identical files |
+| PB-10 | The container in the release program | `L-SIG` | `L-SIG` |
+
 
 ## Supported
 
@@ -94,7 +114,7 @@ These give `not supported yet` with a position and exit code 1.
 ## Other limits
 
 - `C6` (`E0404`) is checked only with `seglc check --previous`. It compares `pre` and `post` only.
-- Built programs are unsigned, not sandboxed and not packed. There is no loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
+- Built programs are unsigned and not sandboxed. Only `segl-test` packs them, and only programs. A build record is not signed (`J20`). There is no loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
 - `seglc` has no `--json` and does not run files in a project's `tests/` folder.
 - `seglc test` uses the interpreter.
 - `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code (`V101`). The tests reach only the frame and instruction limits.

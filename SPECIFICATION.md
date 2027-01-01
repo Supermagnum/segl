@@ -1554,6 +1554,29 @@ gpg --local-user <fingerprint> --detach-sign --output manifest.sig manifest.cbor
 segl attach tank_control.sbx manifest.sig
 ```
 
+### 14.6 Build records and packing programs
+
+This section is a draft. It uses only the manifest fields and limits of section 9.
+
+```toml
+format = "segl-build-1"
+name = "First_Program"
+version = "1.0.0"
+target = "linux-x86_64"
+source_hash = "<64 hex digits>"
+program_sha256 = "<64 hex digits>"
+seglc = "0.9.0"
+cranelift = "0.139.1"
+```
+
+- **J15.** `seglc build` writes the program as `<stem>` in the project folder and a build record as `<stem>.build` next to it. `<stem>` is the name `T17` gives. Neither file is part of the source tree (`N8`). An existing file at either path is replaced only when it looks like an earlier output.
+- **J16.** A build record is ASCII text of at most 4096 bytes. It has exactly the eight lines above, in that order. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-1`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`) and `program_sha256` are 64 lowercase hex digits.
+- **J17.** `seglc` refuses to build when a file it compiled differs from the source tree it hashes, or when that tree holds a symbolic link, a device or a path that breaks `N4`.
+- **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2 and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha256` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
+- **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `permissions`, `dependencies`, `unsafe_bridges` and `hardening_off` are empty. A program with `requires`, `use`, `bridge`, `segl.lock`, files under `bridges/` or a profile other than `server` is refused.
+- **J20.** A build record is not signed. It catches mistakes between building and packing. It does not prove that the program was built from the source.
+- **J21.** The release program `segl` does not pack programs. Services are not packed. `segl run` stays unsupported until the sandbox is decided, and no command starts a program from a container.
+
 ---
 
 ## 15. Repository and contributions
@@ -1588,12 +1611,14 @@ segl-spec/
 │   ├── compiler-results.md
 │   ├── completeness-report.md
 │   ├── decisions.md
+│   ├── first-program.md
 │   ├── releasing.md
 │   ├── segl-for-dummies.md
 │   ├── source-check-results.md
 │   └── test-signing-results.md
 ├── rust-toolchain.toml
 ├── tools/
+│   ├── build_record.rs
 │   ├── version.rs
 │   ├── segl-compiler/
 │   ├── segl-container/
@@ -1629,6 +1654,7 @@ segl-spec/
 - `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 8 in part. `docs/compiler-results.md` records its tests and limits.
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
 - `tools/version.rs` holds the Segl version that `seglc` and the container tool both use.
+- `tools/build_record.rs` holds the build record format and source tree hash that both tools use.
 - `rust-toolchain.toml` pins the Rust version that builds the tools.
 - `docs/decisions.md` records provisional choices. They are not specification text.
 - `docs/releasing.md` describes how a compiler release would be built and signed. A release waits for a second maintainer.
@@ -1933,6 +1959,23 @@ The fuzzing requirement in section 16.4 stays. A fuzzer is not part of this draf
 - Every language test gives the same result with and without `--accel gpu`.
 - Every example gives byte-identical output with both.
 - With the GPU disabled during a build, the build finishes on the CPU.
+
+### 16.8 Programs in test containers
+
+These tests use the rules in section 14.6.
+
+| ID | Case | Expected |
+|---|---|---|
+| PB-1 | Build, pack, sign with a test key, verify | Accepted |
+| PB-2 | One byte of the program changed after signing | `L-HASH` |
+| PB-3 | Program changed after the build, before packing | Packing refused, exit code 2 |
+| PB-4 | Source changed after the build, before packing | Packing refused, exit code 2 |
+| PB-5 | Build record for another target | Packing refused, exit code 2 |
+| PB-6 | Container without a build for this computer | `L-TARGET` |
+| PB-7 | `verify-source` with the right source | Accepted |
+| PB-8 | `verify-source` with changed source | `L-SOURCE` |
+| PB-9 | The same source built and packed twice | Identical files |
+| PB-10 | The container in the release program | `L-SIG` |
 
 ---
 

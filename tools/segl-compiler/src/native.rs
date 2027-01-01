@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::build_record;
 use crate::check::Checked;
 use crate::error::Error;
 use crate::sir::{Kind, Program};
@@ -180,35 +181,78 @@ pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
             ))
         }
     };
-    let out = c.dir.join(prog.name.to_ascii_lowercase());
+    let stem = prog.name.to_ascii_lowercase();
+    let out = c.dir.join(&stem);
+    let rec_path = c.dir.join(format!("{stem}.build"));
+    // The record must describe the bytes that were compiled.
+    let tree = build_record::tree(&c.dir, &stem).map_err(|m| one(prog, "", m))?;
+    for (n, h) in &c.read {
+        if tree.get(n).map(|b| build_record::sha256(b)) != Some(*h) {
+            return Err(one(prog, "", format!("{n} changed during the build")));
+        }
+    }
+    let b = backend("linux-x86_64").ok_or_else(|| one(prog, INTERNAL, "no backend"))?;
+    let mut rec = build_record::Record {
+        name: prog.name.clone(),
+        version: prog.version.clone(),
+        target: b.target().into(),
+        source_hash: build_record::hex(&build_record::tree_hash(&tree)),
+        program_sha256: "0".repeat(64),
+        seglc: crate::VERSION.into(),
+        cranelift: b.name().rsplit(' ').next().unwrap_or("").into(),
+    };
+    rec.text().map_err(|m| one(prog, "", m))?;
     let bytes = link(prog, &[Entry(main)], RUNTIME)?;
-    let fail = |m: String| vec![Error::new("", m, out.display().to_string(), 1, 1)];
-    match fs::symlink_metadata(&out) {
+    rec.program_sha256 = build_record::hex(&build_record::sha256(&bytes));
+    let text = rec.text().map_err(|m| one(prog, "", m))?;
+    replaceable(&out, b"\x7fELF")?;
+    let magic = format!("format = \"{}\"\n", build_record::FORMAT);
+    replaceable(&rec_path, magic.as_bytes())?;
+    put(&c.dir, &out, &bytes, 0o755)?;
+    put(&c.dir, &rec_path, text.as_bytes(), 0o644)?;
+    Ok(out)
+}
+
+fn fail_at(out: &Path, m: String) -> Vec<Error> {
+    vec![Error::new("", m, out.display().to_string(), 1, 1)]
+}
+
+/// Only an earlier build output may be replaced.
+fn replaceable(out: &Path, start: &[u8]) -> Result<(), Vec<Error>> {
+    match fs::symlink_metadata(out) {
         Ok(meta) => {
-            let mut magic = [0u8; 4];
-            let elf = meta.is_file()
-                && fs::File::open(&out)
+            let mut magic = vec![0u8; start.len()];
+            let ours = meta.is_file()
+                && fs::File::open(out)
                     .and_then(|mut f| f.read_exact(&mut magic))
                     .is_ok()
-                && &magic == b"\x7fELF";
-            if !elf {
-                return Err(fail("this path exists and is not an earlier build".into()));
+                && magic == start;
+            if ours {
+                Ok(())
+            } else {
+                Err(fail_at(
+                    out,
+                    "this path exists and is not an earlier build".into(),
+                ))
             }
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(fail(e.to_string())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(fail_at(out, e.to_string())),
     }
-    let tmp = c.dir.join(format!(".seglc-build-{}", std::process::id()));
+}
+
+fn put(dir: &Path, out: &Path, bytes: &[u8], mode: u32) -> Result<(), Vec<Error>> {
+    let tmp = dir.join(format!(".seglc-build-{}", std::process::id()));
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .mode(0o755)
+        .mode(mode)
         .open(&tmp)
-        .map_err(|e| fail(e.to_string()))?;
-    let r = f.write_all(&bytes).and_then(|_| fs::rename(&tmp, &out));
+        .map_err(|e| fail_at(out, e.to_string()))?;
+    let r = f.write_all(bytes).and_then(|_| fs::rename(&tmp, out));
     if let Err(e) = r {
         let _ = fs::remove_file(&tmp);
-        return Err(fail(e.to_string()));
+        return Err(fail_at(out, e.to_string()));
     }
-    Ok(out)
+    Ok(())
 }

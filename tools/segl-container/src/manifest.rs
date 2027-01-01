@@ -30,6 +30,10 @@ pub struct Manifest {
 }
 
 pub fn encode_manifest(m: &Manifest, permissions_empty: bool) -> Vec<u8> {
+    encode_manifest_for(m, permissions_empty, [0u8; 32], crate::VERSION, "none")
+}
+
+pub fn encode_manifest_for(m: &Manifest, permissions_empty: bool, hash: [u8; 32], segl: &str, backend: &str) -> Vec<u8> {
     let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     pairs.push(text_pair("format", "segl-manifest-1"));
     pairs.push(text_pair("purpose", &m.purpose));
@@ -126,13 +130,13 @@ pub fn encode_manifest(m: &Manifest, permissions_empty: bool) -> Vec<u8> {
     }));
     pairs.push((text_key("source_hash"), {
         let mut v = Vec::new();
-        encode_bytes(&mut v, &[0u8; 32]);
+        encode_bytes(&mut v, &hash);
         v
     }));
     pairs.push((text_key("toolchain"), {
         let mut tp = vec![
-            text_pair("backend", "none"),
-            text_pair("segl", crate::VERSION),
+            text_pair("backend", backend),
+            text_pair("segl", segl),
         ];
         tp.sort_by(|a, b| a.0.cmp(&b.0));
         let mut inner = Vec::new();
