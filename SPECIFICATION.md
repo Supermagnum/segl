@@ -545,6 +545,16 @@ In the `embedded` profile:
 - **M20.** `Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` can use it.
 - **M21.** Version 1 has no printing trait.
 - **M22.** A method that takes `&self` may be called through a `&mut` reference. During that call the value counts as borrowed by a shared reference (`M2`).
+- **M23.** Ownership is checked on SIR, along every possible path through a function.
+- **M24.** A reference is in use from the instruction that creates it to its last possible use on SIR. It is not always in use until the end of its block.
+- **M25.** While a `&mut` reference is in use, its value MUST NOT be read, changed, moved or borrowed again in any other way. Such a use is `E0302`.
+- **M26.** While an `&` reference is in use, its value MUST NOT be changed, moved or dropped. Such a use is `E0302`.
+- **M27.** A value that is moved on any path counts as moved where the paths meet. Using it there is `E0301`.
+- **M28.** Moving a single field out of a record is not allowed in version 1. Such a move is `E0301`. Borrowing two different fields of the same record at the same time is allowed.
+- **M29.** Borrowing any element of an array, a slice or a `Vec` counts as borrowing all of it.
+- **M30.** A record or enum MUST NOT contain a reference in version 1. Such a type is `E0201`.
+- **M31.** A returned reference follows `M4`. Any other returned reference is `E0303`.
+- **M32.** If the compiler cannot prove that a use is safe under `M1` to `M31`, it refuses the program. It MUST NOT accept a program whose safety it cannot prove.
 
 ### 6.2 Contracts
 
@@ -1752,6 +1762,17 @@ end
 | T26-2 | Add a range whose base is `i32` to a range whose base is `i64` | `E0201` |
 | T27-1 | A declaration that uses the name `volatile` as a type | `E0101` |
 | N8-1 | Extra `.segl` file in the top folder of a project the compiler checks | `E0405` |
+| M23-1 | A value moved in one `if` branch, then used after the `if` | `E0301` |
+| M24-1 | Shared borrow ends after its last use, then the value is changed | `compile-pass` |
+| M25-1 | Read a value while a `&mut` borrow of it is still in use | `E0302` |
+| M26-1 | Change a value while an `&` borrow of it is still in use | `E0302` |
+| M27-1 | A value moved on one path and used after the paths meet | `E0301` |
+| M28-1 | Move one field out of a record | `E0301` |
+| M28-2 | Borrow two different fields of one record at the same time | `compile-pass` |
+| M29-1 | Borrow one array element, then change another element of the same array | `E0302` |
+| M30-1 | Record field whose type is `&i32` | `E0201` |
+| M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
+| M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
 
 ### 16.4 Container tests to write first
 

@@ -1,0 +1,9 @@
+-- test: M30-1
+-- expect: compile-fail
+-- error: E0201 at 7:10
+container body Test
+
+   type Hold is record
+      p: &i32
+   end
+end

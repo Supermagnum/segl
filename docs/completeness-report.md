@@ -20,7 +20,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. Linux TPM records are named. Xous storage stays open. |
 | 5. Sealing | Only after a loader path exists. | No | Slot message and recovery text are defined. `presence_key` bytes, Argon2id parameters and real-token settings still wait. |
 | 6. Lexer and parser | Yes. | No | No parser exists. Fragments are marked. |
-| 7. Names, types, ranges, SIR, ownership and contracts | Only after a parser. | No | Literal typing and SIR are defined. Tests are listed, not stored as files. |
+| 7. Names, types, ranges, SIR, ownership and contracts | Only after a parser. | No | Literal typing, SIR and ownership on SIR are defined. Ownership tests are stored. Most other tests are listed, not stored as files. |
 | 8. Machine code for `linux-x86_64` | Only after step 7. | No | Cranelift is named. No compiler exists. |
 | 9. Tasks, protected objects and channels | Only after step 8. | No | Channel rules are defined. Tests are not stored as files. |
 | 10. Bridges | Only after loaders exist. | No | Bridge interfaces are a proposal only. |
@@ -74,9 +74,10 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | U2, U5 | Challenge and seal commands. | Write numbered rules and commands. | partly closed | `U7` to `U13`, 14.5.1. `presence_key` bytes wait. |
 | major | 13.1 R2, R6 | Generated trait and bridge tests. | Wait for the bridge proposal. | waiting for a decision | `docs/proposals/bridges.md` |
 | major | 13.2 | `usize` and later loaders. | Already defined. | closed | 13.2 |
-| major | 14.3 | Missing error codes. | Add codes for new rules. | partly closed | 14.3. `E0405` names an extra or wrongly named top-level `.segl` file. Some old rules still share a general code. |
+| major | 14.3 | Missing error codes. | Add codes for new rules. | partly closed | 14.3. `E0405` names an extra or wrongly named top-level `.segl` file. `M32` refuses a program and names no new code (`V29`). Some old rules still share a general code. |
+| major | 4.6 `G11` | `G11` says unary `*` reads the referenced value. The grammar allows `*r := value`. The specification does not say whether a write through `*` is allowed. | Owner decision. | open | |
 | major | 14.5 | Command options. | Define seal and slot commands. | closed | 14.5, 14.5.1 |
-| major | 16.2, 16.3 | Tests without exact results. | Add table rows. | partly closed | 16. Test files are still not stored. |
+| major | 16.2, 16.3 | Tests without exact results. | Add table rows. | partly closed | 16. Ownership tests `M1-1`, `M2-1`, `M3-1` and `M23-1` to `M32-1` are stored. Most other tests are still not stored as files. |
 | major | 16.2 test T2-1 | Wrong column. | Already corrected. | closed | 16.2 |
 | major | 16.4 | Base container and fuzz limits. | Apply the 16 MiB limit. Base container waits. | partly closed | 16.4. Q30 |
 | major | 15 | Specification file name. | Apply decision 17. | closed | `SPECIFICATION.md` |
@@ -94,7 +95,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 
 ## Rules without a test
 
-Many rules still have no stored test file. Table rows now exist for the 0.7.0 source-check and language rules. Rules that still have no test ID include X4, G3, G4, T12, M5, M6, M10, M11, C2, F2, F3, F4, P1, P2, P6, D1, D2, D3, A1, A5, and most of sections 9 to 14.
+Many rules still have no stored test file. Table rows now exist for the 0.7.0 source-check and language rules. Rules that still have no test ID include X4, G3, G4, T12, M5, M6, M10, M11, C2, F2, F3, F4, P1, P2, P6, D1, D2, D3, A1, A5, and most of sections 9 to 14. `M23` to `M32` have table rows. The files are stored, and no compiler has run them.
 
 ## Owner decisions
 
@@ -108,7 +109,7 @@ Used in 0.6.0: index types, `len`, `Vec` and `String` methods, no map type, `T17
 
 Used in 0.7.0: `verify-source`, `D9`, and the language rules `G15`, `G16`, `M15`, `M22`, `T26` and `T27`.
 
-Used in this round: exact specification and body files in `N8`, extra top-level `.segl` files as `L-SOURCE` and `E0405`, the extra `T27` names, acceptance of `V19` to `V22`, and the own-compiler design (`B12`, `B13`).
+Used in this round: exact specification and body files in `N8`, extra top-level `.segl` files as `L-SOURCE` and `E0405`, the extra `T27` names, acceptance of `V19` to `V22`, the own-compiler design (`B12`, `B13`), and ownership checks on SIR (`M23` to `M32`).
 
 ## Gaps found by the porting guides
 

@@ -1,0 +1,15 @@
+-- test: M27-1
+-- expect: compile-fail
+-- error: E0301 at 13:16
+container body Test
+
+   fn f(c: bool) is
+      let s := String.new()
+      if c then
+         let t := s
+      else
+         let u := s
+      end
+      let v := s
+   end
+end

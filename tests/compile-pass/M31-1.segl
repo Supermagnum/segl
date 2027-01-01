@@ -1,0 +1,8 @@
+-- test: M31-1
+-- expect: compile-pass
+container body Test
+
+   fn first(x: &i32) -> &i32 is
+      return x
+   end
+end

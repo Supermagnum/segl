@@ -1,0 +1,16 @@
+-- test: M28-2
+-- expect: compile-pass
+container body Test
+
+   type Pair is record
+      a: i32
+      b: i32
+   end
+
+   fn f(p: &mut Pair) is
+      let x := &mut p.a
+      let y := &mut p.b
+      let a := *x
+      let b := *y
+   end
+end

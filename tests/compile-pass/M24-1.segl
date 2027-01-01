@@ -1,0 +1,12 @@
+-- test: M24-1
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let mut n := 1
+      let r := &n
+      let x := *r
+      n := 2
+      let y := n + x
+   end
+end
