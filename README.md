@@ -1,6 +1,6 @@
 # Segl
 
-Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It combines ownership, range types, contracts, and signed containers. Segl has its own compiler. That compiler checks Segl, lowers it to SIR, and produces machine code. It is written in Rust for now. A user of a finished compiler does not need Rust.
+Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It is based on Rust and Ada. From Rust it takes ownership, and from Ada it takes range types and contracts. It adds signed containers to these. Segl has its own compiler. That compiler checks Segl, lowers it to SIR, and produces machine code. It is written in Rust for now. A user of a finished compiler does not need Rust.
 
 Status: the specification is a draft. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. It produces no machine code. `C6` (`E0404`) is not checked. `Vec` and `String` are checked but do not run yet. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
@@ -38,6 +38,44 @@ A value outside `0 .. 5` must not be stored in `Level`. The `pre` contract is ch
 - **Sealed containers.** A sealed container stays encrypted until an enrolled key unlocks it. This is specified, not built.
 - **Post-quantum options.** Hybrid signatures and encryption are specified. Those algorithms are still `proposed`, so a release tool cannot use them yet.
 - **Optional GPU-accelerated compiling.** `--accel gpu` is a compiler option. It does not run Segl programs on a GPU. GPU support is not built.
+
+## What Segl borrows from Rust and Ada
+
+The specification names ownership from Rust, and range types, contracts and inclusive `for` ranges from Ada. The other features below also resemble those languages. Segl has its own rules for each of them, so check the specification for the exact behaviour.
+
+### From Rust
+
+- **Ownership and moves.** Each value has one owner. Assigning or passing a value moves it, unless its type is `Copy` (`M1`).
+- **Borrowing.** A value has either one `&mut` reference or any number of `&` references (`M2`, `M3`).
+- **Dropping values.** Values are dropped at the end of their block, so no garbage collector is needed (`M5`).
+- **Variables and functions.** `let`, `let mut`, `fn`, `->`, `&self` and `&mut self`.
+- **`Option` and `Result`.** `Some`, `None`, `Ok` and `Err`, and the `?` operator that passes on a failure (`T1`, `G12`).
+- **Enums with data and exhaustive `match`** (`T7`).
+- **Traits and generics.** `trait`, `impl Trait for Type`, and bounds such as `<T: Bound>`.
+- **Built-in types.** `i8` to `i128`, `u8` to `u128`, `usize`, `f32`, `f64`, `bool`, `str`, `String`, `Vec<T>`, `Duration`, `Instant`, arrays `[T; N]`, slices `[T]` and tuples.
+- **Conversions and arithmetic.** No implicit numeric conversions, `from` and `try_from`, and `wrapping_add` and `checked_add` (`T4`, `T6`).
+- **Channels.** `Sender<T>` and `Receiver<T>` (`P4`).
+
+### From Ada
+
+- **Range types.** `type Level is range 0 .. 5` limits the values a variable can hold (`T2`).
+- **Contracts.** Preconditions (`pre`), postconditions (`post`) and invariants (`invariant`), with `old(x)` and `result` (`C1`, `C4`).
+- **Derived and private types.** `type A is new B` makes a separate type (`T5`). `type A is private` hides its content (`T11`).
+- **Fixed-point types.** Declared with `delta` and `range` (`T8`).
+- **Records with a bit layout.** `record layout` gives each field a bit position (`T9`).
+- **Separate specification and body.** A container has a specification file and a `container body` file, as an Ada package does.
+- **Tasks and protected objects.** Tasks can have a stack size and a priority. Protected objects guard shared data (`P1`, `P2`). `select` waits for one of several events, with a time limit (`P5`).
+- **Syntax.** `--` comments, `:=` for assignment, `is` and `end`, `elsif`, `when`, `loop`, and the word operators `and`, `or` and `not`.
+- **Inclusive ranges.** `for i in a .. b` includes both ends.
+
+### Where Segl differs
+
+- Segl source has no `unsafe` (`M6`).
+- A failed range, bounds, overflow or contract check is a fault that ends the process. It cannot be caught (`F1`, `F2`).
+- Checks stay on in every build (`C2`, `H2`).
+- Lifetimes are inferred and cannot be written (`M4`).
+- Names are case-sensitive (`X2`).
+- Version 1 has no closures or function pointers (`T27`).
 
 ## Status
 
