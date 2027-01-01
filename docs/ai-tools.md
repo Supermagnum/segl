@@ -2,7 +2,7 @@
 
 This page tells people which instruction file each tool reads, what AI tools are useful for here, and where they stop.
 
-`seglc` checks Segl and runs tests in an interpreter. It produces no machine code. The specified compiler produces machine code itself. It does not translate Segl to Rust.
+`seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs. The specified compiler produces machine code itself. It does not translate Segl to Rust.
 
 ## Which file each tool reads
 

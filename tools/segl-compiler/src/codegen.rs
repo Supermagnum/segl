@@ -1,0 +1,992 @@
+//! Cranelift generator for `linux-x86_64`.
+//!
+//! Every scalar takes 8 bytes, extended to 64 bits. Enums start with an
+//! 8-byte tag. A slice or `str` is a pointer and a length. A function takes
+//! the address for its result and the address of its arguments.
+
+use std::collections::BTreeMap;
+
+use cranelift_codegen::ir::condcodes::IntCC;
+use cranelift_codegen::ir::{
+    types, AbiParam, Block, InstBuilder, MemFlagsData, Signature, StackSlotData, StackSlotKind,
+    TrapCode, Value,
+};
+use cranelift_codegen::settings::{self, Configurable};
+use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
+use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
+use cranelift_object::{ObjectBuilder, ObjectModule};
+
+use crate::native::{Backend, Entry};
+use crate::sir::*;
+
+pub struct Cranelift;
+
+impl Backend for Cranelift {
+    fn name(&self) -> &'static str {
+        "cranelift 0.134.4"
+    }
+    fn target(&self) -> &'static str {
+        "linux-x86_64"
+    }
+    fn object(&self, prog: &Program, entries: &[Entry]) -> Result<Vec<u8>, String> {
+        generate(prog, entries)
+    }
+}
+
+type R<T> = Result<T, String>;
+fn e<E: std::fmt::Debug>(x: E) -> String {
+    format!("{x:?}")
+}
+
+/// Largest stack frame of one function, in bytes.
+const MAX_FRAME: i64 = 64 << 20;
+pub const TOO_LARGE: &str = "not supported yet: a function with more than 64 MiB of local values";
+
+const I64: types::Type = types::I64;
+const MEM: MemFlagsData = MemFlagsData::trusted();
+
+struct G<'p> {
+    prog: &'p Program,
+    m: ObjectModule,
+    fctx: FunctionBuilderContext,
+    funcs: Vec<Option<FuncId>>,
+    data: BTreeMap<Vec<u8>, DataId>,
+    rt: BTreeMap<&'static str, FuncId>,
+    depth: DataId,
+    eq: Vec<(Ty, FuncId)>,
+    eq_done: usize,
+}
+
+fn sig(m: &ObjectModule, n: usize, ret: bool) -> Signature {
+    let mut s = m.make_signature();
+    s.params = vec![AbiParam::new(I64); n];
+    if ret {
+        s.returns.push(AbiParam::new(I64));
+    }
+    s
+}
+
+fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
+    let mut fl = settings::builder();
+    for (k, v) in [
+        ("is_pic", "true"),
+        ("opt_level", "speed"),
+        ("enable_probestack", "true"),
+        ("probestack_strategy", "inline"),
+        ("unwind_info", "false"),
+    ] {
+        fl.set(k, v).map_err(e)?;
+    }
+    let isa = cranelift_codegen::isa::lookup_by_name("x86_64-unknown-linux-gnu")
+        .map_err(e)?
+        .finish(settings::Flags::new(fl))
+        .map_err(e)?;
+    let mut ob =
+        ObjectBuilder::new(isa, "segl", cranelift_module::default_libcall_names()).map_err(e)?;
+    ob.unwind_info(false);
+    let mut m = ObjectModule::new(ob);
+    let mut rt = BTreeMap::new();
+    for (n, a, r) in [
+        ("segl_rt_fault", 2, false),
+        ("segl_rt_compare", 4, true),
+        ("segl_rt_move", 3, false),
+        ("segl_rt_stack_ok", 1, true),
+    ] {
+        let s = sig(&m, a, r);
+        rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
+    }
+    let depth = m
+        .declare_data("segl_depth", Linkage::Local, true, false)
+        .map_err(e)?;
+    let mut d = DataDescription::new();
+    d.define_zeroinit(8);
+    d.set_align(8);
+    m.define_data(depth, &d).map_err(e)?;
+    let fs = sig(&m, 2, false);
+    let mut g = G {
+        prog,
+        m,
+        fctx: FunctionBuilderContext::new(),
+        funcs: vec![None; prog.functions.len()],
+        data: BTreeMap::new(),
+        rt,
+        depth,
+        eq: vec![],
+        eq_done: 0,
+    };
+
+    // Only functions that can be reached are generated.
+    let mut seen = vec![false; prog.functions.len()];
+    let mut todo: Vec<usize> = entries.iter().map(|x| x.0).collect();
+    while let Some(i) = todo.pop() {
+        if std::mem::replace(&mut seen[i], true) {
+            continue;
+        }
+        for b in reachable(&prog.functions[i]) {
+            for inst in &prog.functions[i].blocks[b].insts {
+                if let InstKind::Call {
+                    callee: Callee::Fn(n),
+                    ..
+                } = inst.kind
+                {
+                    todo.push(n);
+                }
+            }
+        }
+    }
+    for i in 0..seen.len() {
+        if seen[i] {
+            g.funcs[i] = Some(
+                g.m.declare_function(&format!("segl_f{i}"), Linkage::Local, &fs)
+                    .map_err(e)?,
+            );
+        }
+    }
+    for (i, f) in prog.functions.iter().enumerate() {
+        if let Some(id) = g.funcs[i] {
+            g.define(id, &fs, |c, args| c.function(f, args[0], args[1]))?;
+        }
+    }
+    while g.eq_done < g.eq.len() {
+        let (t, id) = g.eq[g.eq_done].clone();
+        g.eq_done += 1;
+        let s = sig(&g.m, 2, true);
+        g.define(id, &s, |c, args| {
+            let no = c.b.create_block();
+            c.eq_into(&t, args[0], args[1], no)?;
+            let one = c.k(1);
+            c.b.ins().return_(&[one]);
+            c.b.switch_to_block(no);
+            let zero = c.k(0);
+            c.b.ins().return_(&[zero]);
+            Ok(())
+        })?;
+    }
+    let s = sig(&g.m, 1, true);
+    let id =
+        g.m.declare_function("segl_start", Linkage::Export, &s)
+            .map_err(e)?;
+    g.define(id, &s, |c, args| {
+        for (n, en) in entries.iter().enumerate() {
+            let (yes, next) = (c.b.create_block(), c.b.create_block());
+            // A program with one entry ignores its arguments.
+            let hit = if entries.len() == 1 {
+                c.k(1)
+            } else {
+                c.b.ins().icmp_imm_s(IntCC::Equal, args[0], n as i64)
+            };
+            c.b.ins().brif(hit, yes, &[], next, &[]);
+            c.b.switch_to_block(yes);
+            let t = &prog.functions[en.0].ret;
+            let size = c.g.size(t);
+            let out = c.scratch(size);
+            let d = c.global(c.g.depth);
+            c.store_k(d, 0, 1);
+            let f = c.g.funcs[en.0].ok_or("missing function")?;
+            c.call(f, &[out, out]);
+            let code = if matches!(t, Ty::Result(..)) {
+                let tag = c.load(out, 0);
+                let bad = c.b.ins().icmp_imm_s(IntCC::NotEqual, tag, 0);
+                c.wide(bad)
+            } else {
+                c.k(0)
+            };
+            c.b.ins().return_(&[code]);
+            c.b.switch_to_block(next);
+        }
+        let five = c.k(5);
+        c.b.ins().return_(&[five]);
+        Ok(())
+    })?;
+    g.m.finish().emit().map_err(e)
+}
+
+fn reachable(f: &Function) -> Vec<usize> {
+    let mut seen = vec![false; f.blocks.len()];
+    let mut todo = vec![0];
+    while let Some(b) = todo.pop() {
+        if !std::mem::replace(&mut seen[b], true) {
+            if let Some(i) = f.blocks[b].insts.last() {
+                todo.extend(i.kind.succ());
+            }
+        }
+    }
+    (0..seen.len()).filter(|b| seen[*b]).collect()
+}
+
+impl<'p> G<'p> {
+    fn size(&self, t: &Ty) -> i64 {
+        match t {
+            Ty::Slice(_) | Ty::SliceMut(_) | Ty::Str => 16,
+            Ty::Vec(_) | Ty::String => 24,
+            Ty::Array(x, n) => self.size(x).saturating_mul(*n as i64),
+            _ => {
+                if let Some(fs) = self.prog.fields(t) {
+                    fs.iter().map(|f| self.size(f)).fold(0, i64::saturating_add)
+                } else if let Some(vs) = self.prog.variants(t) {
+                    8 + vs
+                        .iter()
+                        .map(|v| v.1.iter().map(|f| self.size(f)).sum::<i64>())
+                        .max()
+                        .unwrap_or(0)
+                } else {
+                    8
+                }
+            }
+        }
+    }
+    fn offset(&self, fs: &[Ty], i: usize) -> i64 {
+        fs[..i].iter().map(|f| self.size(f)).sum()
+    }
+    fn bytes(&mut self, b: &[u8]) -> R<DataId> {
+        if let Some(d) = self.data.get(b) {
+            return Ok(*d);
+        }
+        let id = self
+            .m
+            .declare_data(
+                &format!("segl_d{}", self.data.len()),
+                Linkage::Local,
+                false,
+                false,
+            )
+            .map_err(e)?;
+        let mut d = DataDescription::new();
+        let mut v = b.to_vec();
+        v.push(0);
+        d.define(v.into_boxed_slice());
+        self.m.define_data(id, &d).map_err(e)?;
+        self.data.insert(b.to_vec(), id);
+        Ok(id)
+    }
+    fn define(
+        &mut self,
+        id: FuncId,
+        s: &Signature,
+        body: impl FnOnce(&mut C<'_, 'p, '_>, &[Value]) -> R<()>,
+    ) -> R<()> {
+        let mut ctx = self.m.make_context();
+        ctx.func.signature = s.clone();
+        let mut fctx = std::mem::take(&mut self.fctx);
+        let cfg = self.m.target_config();
+        let mut b = FunctionBuilder::new(&mut ctx.func, &mut fctx);
+        let entry = b.create_block();
+        b.append_block_params_for_function_params(entry);
+        b.switch_to_block(entry);
+        let args = b.block_params(entry).to_vec();
+        let mut c = C {
+            g: self,
+            b,
+            f: None,
+            frame: args[0],
+            offs: vec![],
+            pos: Pos { line: 1, column: 1 },
+        };
+        body(&mut c, &args)?;
+        c.b.seal_all_blocks();
+        c.b.finalize(cfg);
+        self.fctx = fctx;
+        self.m.define_function(id, &mut ctx).map_err(e)
+    }
+}
+
+struct C<'a, 'p, 'b> {
+    g: &'a mut G<'p>,
+    b: FunctionBuilder<'b>,
+    f: Option<&'p Function>,
+    frame: Value,
+    offs: Vec<i64>,
+    pos: Pos,
+}
+
+fn cond(c: Cmp, signed: bool) -> IntCC {
+    match (c, signed) {
+        (Cmp::Eq, _) => IntCC::Equal,
+        (Cmp::Ne, _) => IntCC::NotEqual,
+        (Cmp::Lt, true) => IntCC::SignedLessThan,
+        (Cmp::Le, true) => IntCC::SignedLessThanOrEqual,
+        (Cmp::Gt, true) => IntCC::SignedGreaterThan,
+        (Cmp::Ge, true) => IntCC::SignedGreaterThanOrEqual,
+        (Cmp::Lt, false) => IntCC::UnsignedLessThan,
+        (Cmp::Le, false) => IntCC::UnsignedLessThanOrEqual,
+        (Cmp::Gt, false) => IntCC::UnsignedGreaterThan,
+        (Cmp::Ge, false) => IntCC::UnsignedGreaterThanOrEqual,
+    }
+}
+
+impl<'p> C<'_, 'p, '_> {
+    fn k(&mut self, v: i128) -> Value {
+        self.b.ins().iconst(I64, v as i64)
+    }
+    fn wide(&mut self, v: Value) -> Value {
+        self.b.ins().uextend(I64, v)
+    }
+    fn load(&mut self, a: Value, o: i64) -> Value {
+        self.b.ins().load(I64, MEM, a, o as i32)
+    }
+    fn store(&mut self, v: Value, a: Value, o: i64) {
+        self.b.ins().store(MEM, v, a, o as i32);
+    }
+    fn store_k(&mut self, a: Value, o: i64, v: i128) {
+        let v = self.k(v);
+        self.store(v, a, o);
+    }
+    fn at(&mut self, a: Value, o: i64) -> Value {
+        if o == 0 {
+            a
+        } else {
+            self.b.ins().iadd_imm_s(a, o)
+        }
+    }
+    fn scratch(&mut self, size: i64) -> Value {
+        let s = self.b.create_sized_stack_slot(StackSlotData::new(
+            StackSlotKind::ExplicitSlot,
+            size.max(8) as u32,
+            3,
+        ));
+        self.b.ins().stack_addr(I64, s, 0)
+    }
+    fn global(&mut self, d: DataId) -> Value {
+        let gv = self.g.m.declare_data_in_func(d, self.b.func);
+        self.b.ins().symbol_value(I64, gv)
+    }
+    fn call(&mut self, f: FuncId, args: &[Value]) -> Option<Value> {
+        let r = self.g.m.declare_func_in_func(f, self.b.func);
+        // Everything is linked statically, so calls need no table of addresses.
+        self.b.func.dfg.ext_funcs[r].colocated = true;
+        let i = self.b.ins().call(r, args);
+        self.b.inst_results(i).first().copied()
+    }
+    fn rt(&mut self, n: &str, args: &[Value]) -> Value {
+        let f = self.g.rt[n];
+        self.call(f, args).unwrap_or(args[0])
+    }
+    fn copy(&mut self, d: Value, s: Value, n: i64) {
+        if n <= 64 {
+            let vs: Vec<Value> = (0..n / 8).map(|i| self.load(s, i * 8)).collect();
+            for (i, v) in vs.into_iter().enumerate() {
+                self.store(v, d, i as i64 * 8);
+            }
+        } else {
+            let n = self.k(n as i128);
+            self.rt("segl_rt_move", &[d, s, n]);
+        }
+    }
+    fn fault(&mut self, f: Fault) -> R<()> {
+        let text = self.g.prog.fault_text(f, self.pos) + "\n";
+        let d = self.g.bytes(text.as_bytes())?;
+        let p = self.global(d);
+        let n = self.k(text.len() as i128);
+        self.rt("segl_rt_fault", &[p, n]);
+        self.b.ins().trap(TrapCode::unwrap_user(1));
+        Ok(())
+    }
+    fn fault_if(&mut self, bad: Value, f: Fault) -> R<()> {
+        let (y, n) = (self.b.create_block(), self.b.create_block());
+        self.b.set_cold_block(y);
+        self.b.ins().brif(bad, y, &[], n, &[]);
+        self.b.switch_to_block(y);
+        self.fault(f)?;
+        self.b.switch_to_block(n);
+        Ok(())
+    }
+
+    fn func(&self) -> &'p Function {
+        self.f.unwrap()
+    }
+    fn ty(&self, p: &Place) -> R<Ty> {
+        self.g
+            .prog
+            .place_ty(self.func(), p)
+            .ok_or_else(|| "bad place".into())
+    }
+    fn op_ty(&self, o: &Op) -> R<Ty> {
+        match o {
+            Op::Const(Const::Unit) => Ok(Ty::Unit),
+            Op::Const(Const::Bool(_)) => Ok(Ty::Bool),
+            Op::Const(Const::Int(_, t)) => Ok(t.clone()),
+            Op::Const(Const::Str(_)) => Ok(Ty::Str),
+            Op::Load(p) | Op::Move(p) => self.ty(p),
+        }
+    }
+    fn signed(&self, o: &Op) -> R<bool> {
+        let t = self.op_ty(o)?;
+        Ok(self.g.prog.int_kind(&t).is_some_and(|k| k.signed()))
+    }
+    fn slot(&mut self, s: usize) -> Value {
+        let f = self.frame;
+        self.at(f, self.offs[s])
+    }
+
+    fn addr(&mut self, p: &Place) -> R<Value> {
+        let mut a = self.slot(p.slot);
+        let mut t = self.func().slots[p.slot].ty.clone();
+        for pr in &p.proj {
+            match pr {
+                Proj::Deref => {
+                    let Ty::Ref(_, i) = t else {
+                        return Err("bad deref".into());
+                    };
+                    a = self.load(a, 0);
+                    t = *i;
+                }
+                Proj::Field(i) => {
+                    let fs = self.g.prog.fields(&t).ok_or("bad field")?;
+                    a = self.at(a, self.g.offset(&fs, *i));
+                    t = fs[*i].clone();
+                }
+                Proj::Variant(v, i) => {
+                    let vs = self.g.prog.variants(&t).ok_or("bad variant")?;
+                    let fs = &vs[*v].1;
+                    a = self.at(a, 8 + self.g.offset(fs, *i));
+                    t = fs[*i].clone();
+                }
+                Proj::Index(k) => {
+                    let el = self.g.prog.elem(&t).ok_or("bad index")?;
+                    let base = if matches!(t, Ty::Array(..)) {
+                        a
+                    } else {
+                        self.load(a, 0)
+                    };
+                    let ka = self.slot(*k);
+                    let i = self.load(ka, 0);
+                    let sz = self.k(self.g.size(&el) as i128);
+                    let off = self.b.ins().imul(i, sz);
+                    a = self.b.ins().iadd(base, off);
+                    t = el;
+                }
+            }
+        }
+        Ok(a)
+    }
+    fn val(&mut self, o: &Op) -> R<Value> {
+        Ok(match o {
+            Op::Const(Const::Unit) => self.k(0),
+            Op::Const(Const::Bool(b)) => self.k(*b as i128),
+            Op::Const(Const::Int(v, _)) => self.k(*v),
+            Op::Const(Const::Str(_)) => return Err("str used as a scalar".into()),
+            Op::Load(p) | Op::Move(p) => {
+                let a = self.addr(p)?;
+                self.load(a, 0)
+            }
+        })
+    }
+    fn put(&mut self, d: Value, o: &Op) -> R<()> {
+        match o {
+            Op::Const(Const::Str(s)) => {
+                let id = self.g.bytes(s.as_bytes())?;
+                let p = self.global(id);
+                self.store(p, d, 0);
+                self.store_k(d, 8, s.len() as i128);
+            }
+            Op::Const(_) => {
+                let v = self.val(o)?;
+                self.store(v, d, 0);
+            }
+            Op::Load(p) | Op::Move(p) => {
+                let t = self.ty(p)?;
+                let s = self.addr(p)?;
+                let n = self.g.size(&t);
+                self.copy(d, s, n);
+            }
+        }
+        Ok(())
+    }
+    fn op_addr(&mut self, o: &Op) -> R<Value> {
+        match o {
+            Op::Load(p) | Op::Move(p) => self.addr(p),
+            _ => {
+                let t = self.op_ty(o)?;
+                let s = self.scratch(self.g.size(&t));
+                self.put(s, o)?;
+                Ok(s)
+            }
+        }
+    }
+    fn len(&mut self, p: &Place) -> R<Value> {
+        match self.ty(p)? {
+            Ty::Array(_, n) => Ok(self.k(n as i128)),
+            _ => {
+                let a = self.addr(p)?;
+                Ok(self.load(a, 8))
+            }
+        }
+    }
+    fn base(&mut self, p: &Place) -> R<(Value, Value)> {
+        let a = self.addr(p)?;
+        match self.ty(p)? {
+            Ty::Array(_, n) => Ok((a, self.k(n as i128))),
+            _ => Ok((self.load(a, 0), self.load(a, 8))),
+        }
+    }
+
+    /// Returns a condition that is true when `v` is outside `lo ..= hi`.
+    fn outside(&mut self, v: Value, signed: bool, lo: i128, hi: i128) -> Value {
+        let (min, max) = if signed {
+            (i64::MIN as i128, i64::MAX as i128)
+        } else {
+            (0, u64::MAX as i128)
+        };
+        if lo > max || hi < min {
+            let z = self.k(0);
+            return self.b.ins().icmp_imm_s(IntCC::Equal, z, 0);
+        }
+        let mut r: Option<Value> = None;
+        if lo > min {
+            let l = self.k(lo);
+            r = Some(self.b.ins().icmp(cond(Cmp::Lt, signed), v, l));
+        }
+        if hi < max {
+            let h = self.k(hi);
+            let c = self.b.ins().icmp(cond(Cmp::Gt, signed), v, h);
+            r = Some(match r {
+                Some(x) => self.b.ins().bor(x, c),
+                None => c,
+            });
+        }
+        r.unwrap_or_else(|| {
+            let z = self.k(0);
+            self.b.ins().icmp_imm_s(IntCC::NotEqual, z, 0)
+        })
+    }
+
+    fn wrap(&mut self, v: Value, k: IntK) -> Value {
+        let t = match k.bits() {
+            8 => types::I8,
+            16 => types::I16,
+            32 => types::I32,
+            _ => return v,
+        };
+        let n = self.b.ins().ireduce(t, v);
+        if k.signed() {
+            self.b.ins().sextend(I64, n)
+        } else {
+            self.b.ins().uextend(I64, n)
+        }
+    }
+
+    /// Same results as `sir::arith`.
+    fn arith(&mut self, op: Arith, k: IntK, a: Value, b: Value) -> (Value, Value) {
+        let s = k.signed();
+        let never = |c: &mut Self| {
+            let z = c.k(0);
+            c.b.ins().icmp_imm_s(IntCC::NotEqual, z, 0)
+        };
+        match op {
+            Arith::And => (self.b.ins().band(a, b), never(self)),
+            Arith::Or => (self.b.ins().bor(a, b), never(self)),
+            Arith::Xor => (self.b.ins().bxor(a, b), never(self)),
+            Arith::Add | Arith::Sub | Arith::Mul => {
+                if k.bits() == 64 {
+                    let i = self.b.ins();
+                    return match (op, s) {
+                        (Arith::Add, true) => i.sadd_overflow(a, b),
+                        (Arith::Add, false) => i.uadd_overflow(a, b),
+                        (Arith::Sub, true) => i.ssub_overflow(a, b),
+                        (Arith::Sub, false) => i.usub_overflow(a, b),
+                        (_, true) => i.smul_overflow(a, b),
+                        (_, false) => i.umul_overflow(a, b),
+                    };
+                }
+                let x = match op {
+                    Arith::Add => self.b.ins().iadd(a, b),
+                    Arith::Sub => self.b.ins().isub(a, b),
+                    _ => self.b.ins().imul(a, b),
+                };
+                let w = self.wrap(x, k);
+                (w, self.b.ins().icmp(IntCC::NotEqual, x, w))
+            }
+            Arith::Div | Arith::Rem => {
+                let div = op == Arith::Div;
+                if !s {
+                    let v = if div {
+                        self.b.ins().udiv(a, b)
+                    } else {
+                        self.b.ins().urem(a, b)
+                    };
+                    return (v, never(self));
+                }
+                let m1 = self.b.ins().icmp_imm_s(IntCC::Equal, b, -1);
+                let min = self.k(k.min());
+                let is_min = self.b.ins().icmp(IntCC::Equal, a, min);
+                let o = self.b.ins().band(m1, is_min);
+                let one = self.k(1);
+                let safe = self.b.ins().select(m1, one, b);
+                if div {
+                    let q = self.b.ins().sdiv(a, safe);
+                    let n = self.b.ins().ineg(a);
+                    let n = self.wrap(n, k);
+                    (self.b.ins().select(m1, n, q), o)
+                } else {
+                    (self.b.ins().srem(a, safe), o)
+                }
+            }
+            Arith::Shl | Arith::Shr => {
+                let far =
+                    self.b
+                        .ins()
+                        .icmp_imm_s(IntCC::UnsignedGreaterThanOrEqual, b, k.bits() as i64);
+                let z = self.k(0);
+                let n = self.b.ins().select(far, z, b);
+                if op == Arith::Shr {
+                    let v = if s {
+                        self.b.ins().sshr(a, n)
+                    } else {
+                        self.b.ins().ushr(a, n)
+                    };
+                    return (v, far);
+                }
+                let x = self.b.ins().ishl(a, n);
+                let w = self.wrap(x, k);
+                let back = if s {
+                    self.b.ins().sshr(w, n)
+                } else {
+                    self.b.ins().ushr(w, n)
+                };
+                let lost = self.b.ins().icmp(IntCC::NotEqual, back, a);
+                (w, self.b.ins().bor(far, lost))
+            }
+        }
+    }
+
+    fn compare_bytes(&mut self, a: Value, b: Value) -> Value {
+        let (ap, an, bp, bn) = (
+            self.load(a, 0),
+            self.load(a, 8),
+            self.load(b, 0),
+            self.load(b, 8),
+        );
+        self.rt("segl_rt_compare", &[ap, an, bp, bn])
+    }
+
+    fn jump_if(&mut self, c: Value, to: Block) {
+        let next = self.b.create_block();
+        self.b.ins().brif(c, to, &[], next, &[]);
+        self.b.switch_to_block(next);
+    }
+
+    /// Jumps to `no` when the values differ.
+    fn eq_into(&mut self, t: &Ty, a: Value, b: Value, no: Block) -> R<()> {
+        if matches!(t, Ty::Str | Ty::String) {
+            let c = self.compare_bytes(a, b);
+            self.jump_if(c, no);
+        } else if let Some(fs) = self.g.prog.fields(t) {
+            self.eq_fields(&fs, 0, a, b, no)?;
+        } else if let Some(vs) = self.g.prog.variants(t) {
+            let (x, y) = (self.load(a, 0), self.load(b, 0));
+            let c = self.b.ins().icmp(IntCC::NotEqual, x, y);
+            self.jump_if(c, no);
+            let done = self.b.create_block();
+            for (i, (_, fs)) in vs.iter().enumerate() {
+                if fs.is_empty() {
+                    continue;
+                }
+                let (yes, next) = (self.b.create_block(), self.b.create_block());
+                let hit = self.b.ins().icmp_imm_s(IntCC::Equal, x, i as i64);
+                self.b.ins().brif(hit, yes, &[], next, &[]);
+                self.b.switch_to_block(yes);
+                self.eq_fields(fs, 8, a, b, no)?;
+                self.b.ins().jump(done, &[]);
+                self.b.switch_to_block(next);
+            }
+            self.b.ins().jump(done, &[]);
+            self.b.switch_to_block(done);
+        } else {
+            let (x, y) = (self.load(a, 0), self.load(b, 0));
+            let c = self.b.ins().icmp(IntCC::NotEqual, x, y);
+            self.jump_if(c, no);
+        }
+        Ok(())
+    }
+    fn eq_fields(&mut self, fs: &[Ty], start: i64, a: Value, b: Value, no: Block) -> R<()> {
+        let mut o = start;
+        for f in fs {
+            let (x, y) = (self.at(a, o), self.at(b, o));
+            if matches!(f, Ty::Def(_)) && self.g.prog.int_kind(f).is_none() {
+                let r = self.eq_call(f, x, y)?;
+                let c = self.b.ins().icmp_imm_s(IntCC::Equal, r, 0);
+                self.jump_if(c, no);
+            } else {
+                self.eq_into(f, x, y, no)?;
+            }
+            o += self.g.size(f);
+        }
+        Ok(())
+    }
+    fn eq_call(&mut self, t: &Ty, a: Value, b: Value) -> R<Value> {
+        let id = match self.g.eq.iter().find(|x| x.0 == *t) {
+            Some(x) => x.1,
+            None => {
+                let s = sig(&self.g.m, 2, true);
+                let id = self
+                    .g
+                    .m
+                    .declare_function(&format!("segl_eq{}", self.g.eq.len()), Linkage::Local, &s)
+                    .map_err(e)?;
+                self.g.eq.push((t.clone(), id));
+                id
+            }
+        };
+        Ok(self.call(id, &[a, b]).unwrap())
+    }
+
+    fn function(&mut self, f: &'p Function, ret: Value, args: Value) -> R<()> {
+        self.f = Some(f);
+        self.pos = f.pos;
+        let mut total = 0;
+        for s in &f.slots {
+            self.offs.push(total);
+            total = total.saturating_add(self.g.size(&s.ty));
+        }
+        let mut argbuf = 0;
+        let order = reachable(f);
+        for &b in &order {
+            for i in &f.blocks[b].insts {
+                if let InstKind::Call {
+                    callee: Callee::Fn(n),
+                    ..
+                } = i.kind
+                {
+                    let g = &self.g.prog.functions[n];
+                    argbuf =
+                        argbuf.max(g.slots[..g.params].iter().map(|s| self.g.size(&s.ty)).sum());
+                }
+            }
+        }
+        if total.saturating_add(argbuf) > MAX_FRAME {
+            return Err(TOO_LARGE.into());
+        }
+        let need = self.k((total + argbuf) as i128 * 2 + 4096);
+        let ok = self.rt("segl_rt_stack_ok", &[need]);
+        let bad = self.b.ins().icmp_imm_s(IntCC::Equal, ok, 0);
+        self.fault_if(bad, Fault::Pool)?;
+        self.frame = self.scratch(total);
+        let params = self.offs.get(f.params).copied().unwrap_or(total);
+        let fr = self.frame;
+        self.copy(fr, args, params);
+        let buf = self.scratch(argbuf);
+
+        let mut blocks: Vec<Option<Block>> = vec![None; f.blocks.len()];
+        for &b in &order {
+            blocks[b] = Some(self.b.create_block());
+        }
+        let bl = |i: usize| blocks[i].unwrap();
+        self.b.ins().jump(bl(0), &[]);
+        for &b in &order {
+            self.b.switch_to_block(bl(b));
+            for inst in &f.blocks[b].insts {
+                self.pos = inst.pos;
+                match &inst.kind {
+                    InstKind::Jump(t) => {
+                        self.b.ins().jump(bl(*t), &[]);
+                    }
+                    InstKind::Branch { cond, yes, no } => {
+                        let c = self.val(cond)?;
+                        self.b.ins().brif(c, bl(*yes), &[], bl(*no), &[]);
+                    }
+                    InstKind::Return(o) => {
+                        self.put(ret, o)?;
+                        self.b.ins().return_(&[]);
+                    }
+                    InstKind::Fault(x) => self.fault(*x)?,
+                    k => self.inst(k, buf)?,
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn inst(&mut self, k: &InstKind, buf: Value) -> R<()> {
+        match k {
+            InstKind::Assign { dst, src } => {
+                let d = self.addr(dst)?;
+                self.put(d, src)?;
+            }
+            InstKind::Make {
+                dst,
+                variant,
+                fields,
+            } => {
+                let d = self.addr(dst)?;
+                let mut o = 0;
+                if let Some(v) = variant {
+                    self.store_k(d, 0, *v as i128);
+                    o = 8;
+                }
+                for x in fields {
+                    let a = self.at(d, o);
+                    self.put(a, x)?;
+                    o += self.g.size(&self.op_ty(x)?);
+                }
+            }
+            InstKind::Borrow { dst, place, .. } => {
+                let d = self.addr(dst)?;
+                if self.ty(dst)?.is_slice() {
+                    let (p, n) = self.base(place)?;
+                    self.store(p, d, 0);
+                    self.store(n, d, 8);
+                } else {
+                    let a = self.addr(place)?;
+                    self.store(a, d, 0);
+                }
+            }
+            InstKind::Slice { dst, place, lo, hi } => {
+                let el = self.g.prog.elem(&self.ty(place)?).ok_or("bad slice")?;
+                let (lo, hi) = (self.val(lo)?, self.val(hi)?);
+                let (p, _) = self.base(place)?;
+                let sz = self.k(self.g.size(&el) as i128);
+                let off = self.b.ins().imul(lo, sz);
+                let p = self.b.ins().iadd(p, off);
+                let empty = self.b.ins().icmp(IntCC::UnsignedLessThan, hi, lo);
+                let span = self.b.ins().isub(hi, lo);
+                let span = self.b.ins().iadd_imm_s(span, 1);
+                let z = self.k(0);
+                let n = self.b.ins().select(empty, z, span);
+                let d = self.addr(dst)?;
+                self.store(p, d, 0);
+                self.store(n, d, 8);
+            }
+            InstKind::Len { dst, place } => {
+                let n = self.len(place)?;
+                let d = self.addr(dst)?;
+                self.store(n, d, 0);
+            }
+            InstKind::IsVariant {
+                dst,
+                place,
+                variant,
+            } => {
+                let a = self.addr(place)?;
+                let t = self.load(a, 0);
+                let c = self.b.ins().icmp_imm_s(IntCC::Equal, t, *variant as i64);
+                let c = self.wide(c);
+                let d = self.addr(dst)?;
+                self.store(c, d, 0);
+            }
+            InstKind::Arith {
+                dst,
+                op,
+                mode,
+                kind,
+                a,
+                b,
+            } => {
+                let (x, y) = (self.val(a)?, self.val(b)?);
+                let (v, o) = self.arith(*op, *kind, x, y);
+                let d = self.addr(dst)?;
+                if *mode == Mode::Checked {
+                    let o = self.wide(o);
+                    self.store(o, d, 0);
+                    self.store(v, d, 8);
+                } else {
+                    self.store(v, d, 0);
+                }
+            }
+            InstKind::Not { dst, a } => {
+                let v = self.val(a)?;
+                let one = self.k(1);
+                let v = self.b.ins().bxor(v, one);
+                let d = self.addr(dst)?;
+                self.store(v, d, 0);
+            }
+            InstKind::Cmp { dst, op, a, b } => {
+                let t = self.op_ty(a)?;
+                let c = if matches!(t, Ty::Str | Ty::String) {
+                    let (x, y) = (self.op_addr(a)?, self.op_addr(b)?);
+                    let r = self.compare_bytes(x, y);
+                    self.b.ins().icmp_imm_s(cond(*op, true), r, 0)
+                } else if matches!(t, Ty::Def(_)) && self.g.prog.int_kind(&t).is_none() {
+                    let (x, y) = (self.op_addr(a)?, self.op_addr(b)?);
+                    let r = self.eq_call(&t, x, y)?;
+                    let cc = if *op == Cmp::Eq {
+                        IntCC::NotEqual
+                    } else {
+                        IntCC::Equal
+                    };
+                    self.b.ins().icmp_imm_s(cc, r, 0)
+                } else {
+                    let s = self.signed(a)?;
+                    let (x, y) = (self.val(a)?, self.val(b)?);
+                    self.b.ins().icmp(cond(*op, s), x, y)
+                };
+                let c = self.wide(c);
+                let d = self.addr(dst)?;
+                self.store(c, d, 0);
+            }
+            InstKind::Convert { dst, a, checked } => {
+                let v = self.val(a)?;
+                let d = self.addr(dst)?;
+                if *checked {
+                    let Ty::Result(t, _) = self.ty(dst)? else {
+                        return Err("bad try_from".into());
+                    };
+                    let (lo, hi) = self.g.prog.bounds(&t).ok_or("bad try_from")?;
+                    let s = self.signed(a)?;
+                    let o = self.outside(v, s, lo, hi);
+                    let o = self.wide(o);
+                    self.store(o, d, 0);
+                    self.store(v, d, 8);
+                } else {
+                    self.store(v, d, 0);
+                }
+            }
+            InstKind::Call { dst, callee, args } => {
+                let Callee::Fn(n) = callee else {
+                    return Err("Vec and String are not generated yet".into());
+                };
+                let mut o = 0;
+                for x in args {
+                    let a = self.at(buf, o);
+                    self.put(a, x)?;
+                    o += self.g.size(&self.op_ty(x)?);
+                }
+                let dp = self.global(self.g.depth);
+                let depth = self.load(dp, 0);
+                let deep = self.b.ins().icmp_imm_s(
+                    IntCC::UnsignedGreaterThanOrEqual,
+                    depth,
+                    crate::MAX_CALL_DEPTH as i64,
+                );
+                self.fault_if(deep, Fault::Pool)?;
+                let more = self.b.ins().iadd_imm_s(depth, 1);
+                self.store(more, dp, 0);
+                let d = self.addr(dst)?;
+                let f = self.g.funcs[*n].ok_or("missing function")?;
+                self.call(f, &[d, buf]);
+                self.store(depth, dp, 0);
+            }
+            InstKind::Drop { .. } => return Err("drop is not generated yet".into()),
+            InstKind::End { .. } => {}
+            InstKind::CheckRange { val, lo, hi } => {
+                let s = self.signed(val)?;
+                let v = self.val(val)?;
+                let o = self.outside(v, s, *lo, *hi);
+                self.fault_if(o, Fault::Range)?;
+            }
+            InstKind::CheckOverflow { op, kind, a, b } => {
+                let (x, y) = (self.val(a)?, self.val(b)?);
+                let (_, o) = self.arith(*op, *kind, x, y);
+                self.fault_if(o, Fault::Overflow)?;
+            }
+            InstKind::CheckDivZero { val } => {
+                let v = self.val(val)?;
+                let o = self.b.ins().icmp_imm_s(IntCC::Equal, v, 0);
+                self.fault_if(o, Fault::DivZero)?;
+            }
+            InstKind::CheckBounds { idx, place } => {
+                let i = self.val(idx)?;
+                let n = self.len(place)?;
+                // A negative index is huge when read as unsigned.
+                let o = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, n);
+                self.fault_if(o, Fault::Bounds)?;
+            }
+            InstKind::Check { fault, val } => {
+                let v = self.val(val)?;
+                let o = self.b.ins().icmp_imm_s(IntCC::Equal, v, 0);
+                self.fault_if(o, *fault)?;
+            }
+            _ => return Err("misplaced instruction".into()),
+        }
+        Ok(())
+    }
+}

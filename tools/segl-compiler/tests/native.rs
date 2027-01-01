@@ -1,0 +1,326 @@
+//! Machine code must give the same result as the interpreter.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use segl_compiler::native::{link_tests, Entry};
+use segl_compiler::sir::FnKind;
+use segl_compiler::{lower_path, run_main, run_sir, runnable, End, Program};
+
+fn root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn list(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    v.sort();
+    v
+}
+
+struct Tmp(PathBuf);
+impl Tmp {
+    fn new() -> Tmp {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let d = std::env::temp_dir().join(format!(
+            "seglc-native-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        fs::create_dir_all(&d).unwrap();
+        Tmp(d)
+    }
+}
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn outcome(o: std::process::Output) -> Result<End, String> {
+    let err = String::from_utf8_lossy(&o.stderr).trim_end().to_string();
+    match (o.status.code(), err.is_empty()) {
+        (Some(0), true) => Ok(End::Normal),
+        (Some(1), true) => Ok(End::Failed),
+        (Some(1), false) => Ok(End::Fault(err)),
+        _ => Err(format!("{:?}: {err}", o.status)),
+    }
+}
+
+/// Runs every test and `main` both ways. Returns the number of runs.
+fn compare(prog: &Program) -> Result<usize, String> {
+    let show = |e: Vec<segl_compiler::Error>| format!("{e:?}");
+    let mut entries = Vec::new();
+    let mut want = Vec::new();
+    let mut rs = run_sir(prog).map_err(show)?.into_iter();
+    for (i, f) in prog.functions.iter().enumerate() {
+        if f.kind == FnKind::Test {
+            entries.push(Entry(i));
+            want.push(match rs.next().unwrap().fault {
+                Some(f) => End::Fault(f),
+                None => End::Normal,
+            });
+        }
+    }
+    if let Some(m) = prog.main {
+        entries.push(Entry(m));
+        want.push(run_main(prog).map_err(show)?);
+    }
+    let t = Tmp::new();
+    let exe = t.0.join("prog");
+    link_tests(prog, &entries, &exe).map_err(show)?;
+    for (i, w) in want.iter().enumerate() {
+        let o = loop {
+            match Command::new(&exe).arg(i.to_string()).output() {
+                // Another thread may briefly hold the file open between fork and exec.
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::yield_now()
+                }
+                r => break r.map_err(|e| e.to_string())?,
+            }
+        };
+        let got = outcome(o)?;
+        if got != *w {
+            return Err(format!("entry {i}: interpreter {w:?}, native {got:?}"));
+        }
+    }
+    Ok(want.len())
+}
+
+fn compare_all(paths: Vec<PathBuf>) -> usize {
+    let next = AtomicUsize::new(0);
+    let total = AtomicUsize::new(0);
+    let bad = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(|| loop {
+                let i = next.fetch_add(1, Ordering::SeqCst);
+                let Some(p) = paths.get(i) else { break };
+                let Ok(prog) = lower_path(p) else { continue };
+                if runnable(&prog).is_err() {
+                    continue;
+                }
+                match compare(&prog) {
+                    Ok(n) => {
+                        total.fetch_add(n, Ordering::SeqCst);
+                    }
+                    Err(e) => bad.lock().unwrap().push(format!("{}: {e}", p.display())),
+                }
+            });
+        }
+    });
+    let bad = bad.into_inner().unwrap();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    total.into_inner()
+}
+
+#[test]
+fn run_files_agree() {
+    let mut files = list(&root().join("tests/run"));
+    files.retain(|f| !f.to_string_lossy().ends_with(".spec.segl"));
+    let n = files.len();
+    assert!(compare_all(files) >= n);
+}
+
+#[test]
+fn projects_and_examples_agree() {
+    let mut dirs = list(&root().join("tests/projects"));
+    dirs.push(root().join("examples/step_counter"));
+    for lang in list(&root().join("examples/porting")) {
+        if lang.is_dir() {
+            dirs.extend(
+                list(&lang)
+                    .into_iter()
+                    .filter(|d| d.join("segl.toml").exists()),
+            );
+        }
+    }
+    assert!(compare_all(dirs) >= 10);
+}
+
+fn source(t: &Tmp, body: &str) -> Program {
+    let p = t.0.join("t.segl");
+    fs::write(&p, format!("container body Test\n{body}\nend\n")).unwrap();
+    lower_path(&p).unwrap_or_else(|e| panic!("{e:?}"))
+}
+
+#[test]
+fn deep_recursion_agrees() {
+    let t = Tmp::new();
+    let p = source(
+        &t,
+        "fn f(n: i32) -> i32 is\nreturn f(n)\nend\ntest \"t\" is\nlet x := f(1)\nend",
+    );
+    assert_eq!(compare(&p), Ok(1));
+}
+
+fn project(t: &Tmp, kind: &str, target: &str, body: &str) -> PathBuf {
+    let d = t.0.join("hello");
+    fs::create_dir_all(&d).unwrap();
+    fs::write(
+        d.join("segl.toml"),
+        format!("kind = \"{kind}\"\ntargets = [\"{target}\"]\n"),
+    )
+    .unwrap();
+    fs::write(
+        d.join("hello.spec.segl"),
+        "container Hello version 1.2.3\nprofile server\nend\n",
+    )
+    .unwrap();
+    fs::write(
+        d.join("hello.segl"),
+        format!("container body Hello\n{body}\nend\n"),
+    )
+    .unwrap();
+    d
+}
+
+/// Builds with a PATH that holds only the linker.
+fn build(t: &Tmp, d: &Path) -> std::process::Output {
+    let bin = t.0.join("bin");
+    if !bin.exists() {
+        fs::create_dir(&bin).unwrap();
+        let ld = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+            .map(|p| p.join("ld"))
+            .find(|p| p.is_file())
+            .unwrap();
+        std::os::unix::fs::symlink(ld, bin.join("ld")).unwrap();
+    }
+    Command::new(env!("CARGO_BIN_EXE_seglc"))
+        .arg("build")
+        .arg(d)
+        .env_clear()
+        .env("PATH", &bin)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn build_works_without_rustc_and_is_repeatable() {
+    let t = Tmp::new();
+    let d = project(
+        &t,
+        "program",
+        "linux-x86_64",
+        "fn main() is\nassert(1 < 2)\nend",
+    );
+    let o = build(&t, &d);
+    let text = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+    assert_eq!(o.status.code(), Some(0), "{text}");
+    assert!(
+        text.contains("unsigned") && text.contains("not sandboxed"),
+        "{text}"
+    );
+    let exe = d.join("hello");
+    let first = fs::read(&exe).unwrap();
+    assert_eq!(&first[..4], b"\x7fELF");
+    assert_eq!(first[16], 3, "expected a position-independent file");
+    assert_eq!(
+        outcome(Command::new(&exe).output().unwrap()),
+        Ok(End::Normal)
+    );
+    fs::remove_file(&exe).unwrap();
+    assert_eq!(build(&t, &d).status.code(), Some(0));
+    assert_eq!(first, fs::read(&exe).unwrap());
+    assert_eq!(list(&d).len(), 4);
+}
+
+#[test]
+fn built_programs_report_their_end() {
+    for (body, want) in [
+        (
+            "fn main() -> Result<(), i32> is\nreturn Err(3)\nend",
+            End::Failed,
+        ),
+        (
+            "fn main() is\nassert(false)\nend",
+            End::Fault("F-ASSERT Hello 1.2.3 hello.segl:3:1".into()),
+        ),
+    ] {
+        let t = Tmp::new();
+        let d = project(&t, "program", "linux-x86_64", body);
+        assert_eq!(build(&t, &d).status.code(), Some(0));
+        assert_eq!(
+            outcome(Command::new(d.join("hello")).output().unwrap()),
+            Ok(want)
+        );
+    }
+}
+
+#[test]
+fn build_refuses_what_it_cannot_build() {
+    for (kind, target, body, what) in [
+        (
+            "program",
+            "xous-rv32",
+            "fn main() is\nend",
+            "not supported yet: target xous-rv32",
+        ),
+        (
+            "program",
+            "linux-arm64",
+            "fn main() is\nend",
+            "not supported yet: target linux-arm64",
+        ),
+        ("library", "linux-x86_64", "fn f() is\nend", "library"),
+        (
+            "program",
+            "linux-x86_64",
+            "fn main() is\nlet x: i32 := true\nend",
+            "E0201",
+        ),
+    ] {
+        let t = Tmp::new();
+        let d = project(&t, kind, target, body);
+        let o = build(&t, &d);
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(1), "{err}");
+        assert!(err.contains(what), "{err}");
+        assert!(!d.join("hello").exists());
+    }
+    let t = Tmp::new();
+    let d = project(&t, "program", "linux-x86_64", "fn main() is\nend");
+    fs::write(d.join("hello"), "keep").unwrap();
+    assert_eq!(build(&t, &d).status.code(), Some(1));
+    assert_eq!(fs::read(d.join("hello")).unwrap(), b"keep");
+}
+
+#[test]
+fn built_programs_ignore_arguments() {
+    let t = Tmp::new();
+    let d = project(&t, "program", "linux-x86_64", "fn main() is\nend");
+    assert_eq!(build(&t, &d).status.code(), Some(0));
+    assert_eq!(
+        outcome(Command::new(d.join("hello")).arg("x").output().unwrap()),
+        Ok(End::Normal)
+    );
+}
+
+#[test]
+fn runtime_follows_the_unsafe_rule() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../segl-rt/src");
+    let out = Tmp::new();
+    let o = Command::new("cargo")
+        .env("CARGO_TARGET_DIR", &out.0)
+        .current_dir(dir.join(".."))
+        .args([
+            "clippy",
+            "--offline",
+            "--",
+            "-D",
+            "clippy::undocumented_unsafe_blocks",
+            "-D",
+            "clippy::missing_safety_doc",
+        ])
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!fs::read_to_string(dir.join("lib.rs"))
+        .unwrap()
+        .contains("unsafe {"));
+}

@@ -1,0 +1,33 @@
+-- test: T4-138
+-- expect: fault
+-- fault: F-DIVZERO
+container body Test
+
+   fn oadd(a: u8, b: u8) -> u8 is
+      return a + b
+   end
+   fn osub(a: u8, b: u8) -> u8 is
+      return a - b
+   end
+   fn omul(a: u8, b: u8) -> u8 is
+      return a * b
+   end
+   fn odiv(a: u8, b: u8) -> u8 is
+      return a / b
+   end
+   fn orem(a: u8, b: u8) -> u8 is
+      return a % b
+   end
+   fn oshl(a: u8, b: u8) -> u8 is
+      return a << b
+   end
+   fn oshr(a: u8, b: u8) -> u8 is
+      return a >> b
+   end
+   fn id(a: u8) -> u8 is
+      return a
+   end
+   test "t" is
+      let x := odiv(1, 0)
+   end
+end

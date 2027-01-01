@@ -1244,7 +1244,7 @@ bridges/usb_device/
 - **R1.** Each bridge runs as a service in its own process.
 - **R2.** The bridge declaration is the interface. The bridge program implements that interface. The Segl compiler does not generate Rust for a bridge.
 - **R3.** A bridge MUST check every length and value from outside before passing it on.
-- **R4.** `unsafe` is allowed only in bridge crates. Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
+- **R4.** `unsafe` is allowed only in bridge crates and in the compiler runtime library. The runtime uses it only for system calls, start-up and memory. Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
 - **R5.** A bridge that contains `unsafe` is listed in `unsafe_bridges`.
 - **R6.** A bridge that is missing for a target is a compile error.
 - **R7.** The secure boot bridge can't change boot keys or turn off verification.

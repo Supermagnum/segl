@@ -2,7 +2,7 @@
 
 These guides show how a small part of a project can be written as Segl.
 
-`seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
+`seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
 
 ## Guides
 

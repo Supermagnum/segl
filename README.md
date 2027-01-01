@@ -2,11 +2,11 @@
 
 Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It is based on Rust and Ada. From Rust it takes ownership, and from Ada it takes range types and contracts. It adds signed containers to these. Segl has its own compiler. That compiler checks Segl, lowers it to SIR, and produces machine code. It is written in Rust for now. A user of a finished compiler does not need Rust.
 
-Status: the specification is a draft. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. It produces no machine code. `C6` (`E0404`) is not checked. `Vec` and `String` are checked but do not run yet. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `C6` (`E0404`) is not checked. `Vec` and `String` are checked but do not run yet. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
-This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. The examples in `examples/` pass `seglc check`. Those without `Vec` or `String` run their tests in the interpreter. None has been compiled to machine code.
+This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. The examples in `examples/` pass `seglc check`. Those without `Vec` or `String` run their tests in the interpreter and, in the compiler tests, as machine code.
 
 ```segl
 type Level is range 0 .. 5
@@ -91,7 +91,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 | Linux sandbox | Proposed | [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
 | Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
 | GPU-accelerated compiling | Specified | Section 14.4 |
-| Segl compiler | Partly built | Checks, SIR and an interpreter exist. Machine code is not built |
+| Segl compiler | Partly built | Checks, SIR, an interpreter and `linux-x86_64` machine code exist. Programs are unsigned and not packed | |
 | Licence | Open | [docs/decisions.md](docs/decisions.md) |
 
 ## Protection against tampering
@@ -126,7 +126,7 @@ Rust and Cargo do have integrity checks. The difference is who is named, and whe
 
 ## Example use: computer vision
 
-A computer vision library such as OpenCV reads image files from untrusted sources. [docs/porting/opencv.md](docs/porting/opencv.md) is a plan for moving the parts that read those files first. It is a plan, not a finished port. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code. OpenCV has not been ported.
+A computer vision library such as OpenCV reads image files from untrusted sources. [docs/porting/opencv.md](docs/porting/opencv.md) is a plan for moving the parts that read those files first. It is a plan, not a finished port. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs. OpenCV has not been ported.
 
 ## Porting guides
 

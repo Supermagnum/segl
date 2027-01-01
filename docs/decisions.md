@@ -85,6 +85,8 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B15 | The compiler program is `seglc` in `tools/segl-compiler`. Section 14.5 still names `segl` for check and build. | 14.5 | Used. The owner asked for `seglc`. |
 | B16 | Section 14.2 said that a check follows the operation it guards. A check now comes before the operation. `T2` forbids storing a value outside its range, and an access outside an array or a division by zero cannot be undone afterwards. | 14.2 | Smallest correction |
 | B17 | `tools/segl-compiler` uses Cranelift 0.134.4, because newer versions need a newer `rustc` than 1.94.0. | 14.1 | Approved by the owner |
+| B18 | `unsafe` is allowed in bridge crates and in the runtime library `tools/segl-rt`. | 13.1 `R4` | Used in the draft |
+| B19 | `seglc build` links with the `ld` found in `PATH`. It was tested with GNU ld 2.42. | 14.1 | Used. `Q34` stays open |
 
 ## Open questions
 
@@ -106,7 +108,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q31 | Byte form of `presence_key` | Raw public key bytes, or an OpenPGP or COSE encoding | Choose one form per slot type before sealing is implemented | 12.3, 12.5 `U10` | Waiting for the owner |
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
-| Q34 | Own linker or included linker | Use a linker already on the computer, or ship a linker with the compiler | Record the linker that is used. Leave the choice open | 14.1 | Waiting for the owner |
+| Q34 | Own linker or included linker | Use a linker already on the computer, or ship a linker with the compiler | Leave the choice open. `seglc` now uses `ld` from `PATH`, tested with GNU ld 2.42 (`B19`) | 14.1 | Waiting for the owner |
 | Q35 | Where `C6` gets the previous version of a contract, and how "stricter" and "weaker" are decided | A new option, a stored copy, or a registry lookup | Define the input and the comparison. Until then `seglc` does not check `C6`, and `C6-1` is not stored | 6.2 `C6`, 14.5, 16.3 | Waiting for the owner |
 | Q36 | `Y1-1` expects `let r := Ok(1)` to run, but section 5.5 says `Ok` without context is `E0201` | Give `Y1-1` a written type, or define a default error type | Write `let r: Result<i32, i32> := Ok(1)` in `Y1-1`. Until then `seglc` follows section 5.5 and `Y1-1` is not stored. `Y1-10` holds the typed form | 5.5, 16.3 | Waiting for the owner |
 | Q37 | `M30` and section 14.2 forbid references in enums, while `Vec.get` returns `Option<&T>` | Read `M30` as covering only declared enums, or change `get` | Say that `M30` covers declared records and enums. `seglc` uses that reading (`V44`) | 5.5, 6.1 `M30`, 14.2 | Waiting for the owner |
@@ -234,3 +236,63 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V75 | Tests that need `segl.toml` or two files live in `tests/projects/<ID>/`. The line `-- main: 0`, `1` or a fault code gives the result of `main`. | Provisional |
 | V76 | `seglc test` starts one child process per test and selects it with the variable `SEGLC_TEST`. A file without tests is exit code 1. | Provisional |
 | V77 | SIR adds `make`, `slice`, `len`, `is_variant`, `convert`, `end` and the bit operations. `and` and `or` become branches (`G3`). | Provisional |
+| V78 | `seglc build` writes the program to `<folder>/<container name in lower case>`. It replaces an existing ELF file there and refuses any other existing path. | Provisional |
+| V79 | `seglc build` refuses a single file and a library with exit code 1. It needs every target in `segl.toml` to be supported (`J2`). | Provisional |
+| V80 | A built program exits with 0 after a normal end, 1 after `Err` and 1 after a fault, as `W10` says for `segl run`. The fault report goes to standard error. Command-line arguments are ignored. | Provisional |
+| V81 | A missing `ld` is exit code 1. A failing `ld` is an internal error, exit code 5. | Provisional |
+| V82 | Native code stores each scalar in 8 bytes. An enum starts with an 8-byte tag. Functions that cannot be reached are left out. | Provisional |
+| V83 | The runtime reserves 1 GiB of address space for the stack. Running out of it is `F-POOL`. A function with more than 64 MiB of local values is not supported yet. | Provisional |
+| V84 | The runtime applies relative relocations itself at start-up. Any other relocation, or a panic in the runtime, ends the process with exit code 5. | Provisional |
+| V85 | The compiler tests link each test file once with `segl_compiler::native::link_tests` and select a test by argument. `seglc test` still uses the interpreter. | Provisional |
+
+## Crates used by the compiler
+
+`tools/segl-compiler/Cargo.lock` locks every version. `tools/segl-rt` uses no crates.
+
+| Crate | Version | Licence |
+|---|---|---|
+| `allocator-api2` | 0.2.22 | MIT OR Apache-2.0 |
+| `anyhow` | 1.0.106 | MIT OR Apache-2.0 |
+| `arbitrary` | 1.5.0 | MIT OR Apache-2.0 |
+| `bumpalo` | 3.20.4 | MIT OR Apache-2.0 |
+| `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |
+| `cranelift-assembler-x64` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-assembler-x64-meta` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-bforest` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-bitset` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-codegen` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-codegen-meta` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-codegen-shared` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-control` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-entity` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-frontend` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-isle` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-module` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-object` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-srcgen` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `crc32fast` | 1.5.6 | MIT OR Apache-2.0 |
+| `equivalent` | 1.0.3 | Apache-2.0 OR MIT |
+| `fnv` | 1.0.7 | Apache-2.0 / MIT |
+| `foldhash` | 0.2.0 | Zlib |
+| `gimli` | 0.33.0 | MIT OR Apache-2.0 |
+| `hashbrown` | 0.16.1 | MIT OR Apache-2.0 |
+| `hashbrown` | 0.17.2 | MIT OR Apache-2.0 |
+| `heck` | 0.5.0 | MIT OR Apache-2.0 |
+| `indexmap` | 2.15.0 | Apache-2.0 OR MIT |
+| `libm` | 0.2.16 | MIT |
+| `log` | 0.4.35 | MIT OR Apache-2.0 |
+| `memchr` | 2.8.4 | Unlicense OR MIT |
+| `object` | 0.39.1 | Apache-2.0 OR MIT |
+| `proc-macro2` | 1.0.113 | MIT OR Apache-2.0 |
+| `quote` | 1.0.47 | MIT OR Apache-2.0 |
+| `regalloc2` | 0.15.4 | Apache-2.0 WITH LLVM-exception |
+| `rustc-hash` | 2.1.5 | Apache-2.0 OR MIT |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 |
+| `serde_core` | 1.0.230 | MIT OR Apache-2.0 |
+| `serde_derive` | 1.0.230 | MIT OR Apache-2.0 |
+| `smallvec` | 1.16.8 | MIT OR Apache-2.0 |
+| `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 |
+| `syn` | 3.0.15 | MIT OR Apache-2.0 |
+| `target-lexicon` | 0.13.6 | Apache-2.0 WITH LLVM-exception |
+| `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| `wasmtime-internal-core` | 47.0.4 | Apache-2.0 WITH LLVM-exception |

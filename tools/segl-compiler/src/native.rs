@@ -1,0 +1,184 @@
+//! Machine code generation and linking. Generators sit behind `Backend`.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use crate::check::Checked;
+use crate::error::Error;
+use crate::sir::{Kind, Program};
+use crate::sircheck::INTERNAL;
+
+/// A function without parameters that a built program can start.
+#[derive(Clone, Copy, Debug)]
+pub struct Entry(pub usize);
+
+/// A machine code generator. `object` returns one relocatable object file
+/// that defines `segl_start(entry) -> exit code`.
+pub trait Backend: Send + Sync {
+    /// Name and version, as `toolchain.backend` records it.
+    fn name(&self) -> &'static str;
+    fn target(&self) -> &'static str;
+    fn object(&self, prog: &Program, entries: &[Entry]) -> Result<Vec<u8>, String>;
+}
+
+pub fn backend(target: &str) -> Option<Box<dyn Backend>> {
+    match target {
+        "linux-x86_64" => Some(Box::new(crate::codegen::Cranelift)),
+        _ => None,
+    }
+}
+
+static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt.o"));
+
+fn one(prog: &Program, code: &'static str, m: impl Into<String>) -> Vec<Error> {
+    vec![Error::new(code, m, prog.path.clone(), 1, 1)]
+}
+
+struct Scratch(PathBuf);
+impl Scratch {
+    fn new() -> std::io::Result<Scratch> {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let d = std::env::temp_dir().join(format!(
+                "seglc-{}-{}",
+                std::process::id(),
+                N.fetch_add(1, Ordering::SeqCst)
+            ));
+            match fs::DirBuilder::new().mode(0o700).create(&d) {
+                Ok(()) => return Ok(Scratch(d)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn link(prog: &Program, entries: &[Entry], runtime: &[u8]) -> Result<Vec<u8>, Vec<Error>> {
+    crate::runnable(prog)?;
+    crate::check_sir(prog)?;
+    let internal = |m: String| one(prog, INTERNAL, m);
+    let b = backend("linux-x86_64").ok_or_else(|| internal("no backend".into()))?;
+    let obj = crate::on_big_stack(|| {
+        b.object(prog, entries).map_err(|m| {
+            if m.starts_with("not supported yet") {
+                one(prog, "", m)
+            } else {
+                internal(m)
+            }
+        })
+    })?;
+    let io = |e: std::io::Error| internal(e.to_string());
+    let s = Scratch::new().map_err(io)?;
+    fs::write(s.0.join("prog.o"), obj).map_err(io)?;
+    fs::write(s.0.join("rt.o"), runtime).map_err(io)?;
+    let o = Command::new("ld")
+        .current_dir(&s.0)
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .args([
+            "-pie",
+            "--no-dynamic-linker",
+            "-static",
+            "--build-id=none",
+            "-z",
+            "noexecstack",
+            "-z",
+            "relro",
+            "-z",
+            "now",
+            "-z",
+            "text",
+            "-s",
+            "-e",
+            "_start",
+            "-o",
+            "out",
+            "rt.o",
+            "prog.o",
+        ])
+        .output()
+        .map_err(|e| one(prog, "", format!("cannot start the linker ld: {e}")))?;
+    if !o.status.success() {
+        return Err(internal(format!(
+            "ld failed: {}",
+            String::from_utf8_lossy(&o.stderr)
+        )));
+    }
+    fs::read(s.0.join("out")).map_err(io)
+}
+
+/// Links a program whose first argument selects one of `entries`.
+pub fn link_tests(prog: &Program, entries: &[Entry], out: &Path) -> Result<(), Vec<Error>> {
+    let bytes = link(prog, entries, RUNTIME)?;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o700)
+        .open(out)
+        .map_err(|e| one(prog, INTERNAL, e.to_string()))?;
+    f.write_all(&bytes)
+        .map_err(|e| one(prog, INTERNAL, e.to_string()))
+}
+
+/// Builds the program of a checked folder and returns the path of the result.
+pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
+    let prog = &c.program;
+    if c.targets.is_empty() {
+        return Err(one(prog, "", "build needs a folder with segl.toml"));
+    }
+    for t in &c.targets {
+        if backend(t).is_none() {
+            return Err(one(prog, "", format!("not supported yet: target {t}")));
+        }
+    }
+    let main = match (prog.kind, prog.main) {
+        (Kind::Program | Kind::Service, Some(m)) => m,
+        _ => {
+            return Err(one(
+                prog,
+                "",
+                "a library has no main and cannot be built as a program",
+            ))
+        }
+    };
+    let out = c.dir.join(prog.name.to_ascii_lowercase());
+    let bytes = link(prog, &[Entry(main)], RUNTIME)?;
+    let fail = |m: String| vec![Error::new("", m, out.display().to_string(), 1, 1)];
+    match fs::symlink_metadata(&out) {
+        Ok(meta) => {
+            let mut magic = [0u8; 4];
+            let elf = meta.is_file()
+                && fs::File::open(&out)
+                    .and_then(|mut f| f.read_exact(&mut magic))
+                    .is_ok()
+                && &magic == b"\x7fELF";
+            if !elf {
+                return Err(fail("this path exists and is not an earlier build".into()));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(fail(e.to_string())),
+    }
+    let tmp = c.dir.join(format!(".seglc-build-{}", std::process::id()));
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o755)
+        .open(&tmp)
+        .map_err(|e| fail(e.to_string()))?;
+    let r = f.write_all(&bytes).and_then(|_| fs::rename(&tmp, &out));
+    if let Err(e) = r {
+        let _ = fs::remove_file(&tmp);
+        return Err(fail(e.to_string()));
+    }
+    Ok(out)
+}

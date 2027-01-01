@@ -1,6 +1,6 @@
 # Porting a CMake project to Segl
 
-CMake is a build system. This guide ports the project structure, not CMake language features. The example is in `examples/porting/cmake/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
+CMake is a build system. This guide ports the project structure, not CMake language features. The example is in `examples/porting/cmake/`. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
 
 ## Concept map
 

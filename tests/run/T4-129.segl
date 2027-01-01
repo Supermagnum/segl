@@ -1,0 +1,33 @@
+-- test: T4-129
+-- expect: fault
+-- fault: F-OVERFLOW
+container body Test
+
+   fn oadd(a: i64, b: i64) -> i64 is
+      return a + b
+   end
+   fn osub(a: i64, b: i64) -> i64 is
+      return a - b
+   end
+   fn omul(a: i64, b: i64) -> i64 is
+      return a * b
+   end
+   fn odiv(a: i64, b: i64) -> i64 is
+      return a / b
+   end
+   fn orem(a: i64, b: i64) -> i64 is
+      return a % b
+   end
+   fn oshl(a: i64, b: i64) -> i64 is
+      return a << b
+   end
+   fn oshr(a: i64, b: i64) -> i64 is
+      return a >> b
+   end
+   fn id(a: i64) -> i64 is
+      return a
+   end
+   test "t" is
+      let x := orem(-9223372036854775808, -1)
+   end
+end

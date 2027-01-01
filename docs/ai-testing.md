@@ -104,7 +104,7 @@ Test the last valid value and the first invalid value.
 
 Segl source has no `unsafe` (`M6`). There is no null (`T1`). A local needs a value. So Segl source cannot free twice, read uninitialised memory, or follow a null reference. A test that tries to write those operations must see a compile error, not a run.
 
-Bridges may use `unsafe` only in their Rust crates (`R4`). Those crates still need tests for double free, uninitialised reads and null pointers.
+Bridges and the compiler runtime may use `unsafe` (`R4`). Those crates still need tests for double free, uninitialised reads and null pointers.
 
 ### After a fault
 
@@ -135,7 +135,7 @@ This repository has no fuzzer. Do not write, generate, install or run one unless
 | Lexer | Segl source | Never crash or hang. Report `E0001` or `E0002` for bad input. | Now, with `seglc` |
 | Parser | Segl source | Never crash or hang. Report a syntax error. | Now, with `seglc` |
 | Type checker | Parsed source | Never crash or hang. Report the listed error code. | Now, with `seglc` |
-| SIR and machine code | Checked Segl | Segl source has no `unsafe` (`M6`). The same input gives the same SIR and the same machine code (`V6`). | Now for SIR. Machine code later |
+| SIR and machine code | Checked Segl | Segl source has no `unsafe` (`M6`). The same input gives the same SIR and the same machine code (`V6`). | Now, with `seglc` |
 | Channel messages | CBOR bytes | Refuse a bad message. Do not fault the process for a decode error (`P13`). | After a compiler and a service exist |
 | Sealed container header | Sealed bytes | Refuse a bad header with `L-SEAL`. Never crash or hang. | After sealing is built |
 | CPU compared with GPU output | Same compiler input | CPU and GPU give identical files and errors (`GA2`). | After GPU compiling exists |

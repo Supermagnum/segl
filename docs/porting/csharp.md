@@ -1,6 +1,6 @@
 # Porting C# to Segl
 
-This guide uses the example in `examples/porting/csharp/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
+This guide uses the example in `examples/porting/csharp/`. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
 
 ## Concept map
 
@@ -100,4 +100,4 @@ C# ignores integer overflow by default. Segl overflow is a fault in every build 
 - Garbage collection.
 - `async` and `await`.
 - LINQ, reflection and C# `unsafe`.
-- Any claim that this port compiles. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
+- Any claim that this port compiles. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.

@@ -1,0 +1,2310 @@
+-- test: T4-101
+-- expect: run-pass
+container body Test
+
+   fn oadd(a: i16, b: i16) -> i16 is
+      return a + b
+   end
+   fn osub(a: i16, b: i16) -> i16 is
+      return a - b
+   end
+   fn omul(a: i16, b: i16) -> i16 is
+      return a * b
+   end
+   fn odiv(a: i16, b: i16) -> i16 is
+      return a / b
+   end
+   fn orem(a: i16, b: i16) -> i16 is
+      return a % b
+   end
+   fn oshl(a: i16, b: i16) -> i16 is
+      return a << b
+   end
+   fn oshr(a: i16, b: i16) -> i16 is
+      return a >> b
+   end
+   fn id(a: i16) -> i16 is
+      return a
+   end
+   test "t0" is
+      assert(wrapping_add(id(-32768), id(-32768)) == 0)
+      match checked_add(id(-32768), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(-32768), id(-32768)) == 0)
+      assert(osub(-32768, -32768) == 0)
+      match checked_sub(id(-32768), id(-32768)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-32768), id(-32768)) == 0)
+      match checked_mul(id(-32768), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(-32768), id(-32768)) == 1)
+      assert(odiv(-32768, -32768) == 1)
+      match checked_div(id(-32768), id(-32768)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(orem(-32768, -32768) == 0)
+      assert((id(-32768) == id(-32768)) == true)
+      assert((id(-32768) != id(-32768)) == false)
+      assert((id(-32768) < id(-32768)) == false)
+      assert((id(-32768) <= id(-32768)) == true)
+      assert((id(-32768) > id(-32768)) == false)
+      assert((id(-32768) >= id(-32768)) == true)
+      assert((id(-32768) & id(-32768)) == -32768)
+      assert((id(-32768) | id(-32768)) == -32768)
+      assert((id(-32768) ^ id(-32768)) == 0)
+      assert(wrapping_add(id(-32768), id(32767)) == -1)
+      assert(oadd(-32768, 32767) == -1)
+      match checked_add(id(-32768), id(32767)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-32768), id(32767)) == 1)
+      match checked_sub(id(-32768), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(-32768), id(32767)) == -32768)
+      match checked_mul(id(-32768), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(-32768), id(32767)) == -1)
+      assert(odiv(-32768, 32767) == -1)
+      match checked_div(id(-32768), id(32767)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(orem(-32768, 32767) == -1)
+      assert((id(-32768) == id(32767)) == false)
+      assert((id(-32768) != id(32767)) == true)
+      assert((id(-32768) < id(32767)) == true)
+      assert((id(-32768) <= id(32767)) == true)
+      assert((id(-32768) > id(32767)) == false)
+      assert((id(-32768) >= id(32767)) == false)
+   end
+   test "t1" is
+      assert((id(-32768) & id(32767)) == 0)
+      assert((id(-32768) | id(32767)) == -1)
+      assert((id(-32768) ^ id(32767)) == -1)
+      assert(wrapping_add(id(-32768), id(0)) == -32768)
+      assert(oadd(-32768, 0) == -32768)
+      match checked_add(id(-32768), id(0)) is
+         when Some(v) => assert(v == -32768)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-32768), id(0)) == -32768)
+      assert(osub(-32768, 0) == -32768)
+      match checked_sub(id(-32768), id(0)) is
+         when Some(v) => assert(v == -32768)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-32768), id(0)) == 0)
+      assert(omul(-32768, 0) == 0)
+      match checked_mul(id(-32768), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert((id(-32768) == id(0)) == false)
+      assert((id(-32768) != id(0)) == true)
+      assert((id(-32768) < id(0)) == true)
+      assert((id(-32768) <= id(0)) == true)
+      assert((id(-32768) > id(0)) == false)
+      assert((id(-32768) >= id(0)) == false)
+      assert((id(-32768) & id(0)) == 0)
+      assert((id(-32768) | id(0)) == -32768)
+      assert((id(-32768) ^ id(0)) == -32768)
+      assert(wrapping_add(id(-32768), id(1)) == -32767)
+      assert(oadd(-32768, 1) == -32767)
+      match checked_add(id(-32768), id(1)) is
+         when Some(v) => assert(v == -32767)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-32768), id(1)) == 32767)
+      match checked_sub(id(-32768), id(1)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(-32768), id(1)) == -32768)
+      assert(omul(-32768, 1) == -32768)
+      match checked_mul(id(-32768), id(1)) is
+         when Some(v) => assert(v == -32768)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-32768), id(1)) == -32768)
+      assert(odiv(-32768, 1) == -32768)
+      match checked_div(id(-32768), id(1)) is
+         when Some(v) => assert(v == -32768)
+         when None => assert(false)
+      end
+      assert(orem(-32768, 1) == 0)
+      assert((id(-32768) == id(1)) == false)
+      assert((id(-32768) != id(1)) == true)
+      assert((id(-32768) < id(1)) == true)
+      assert((id(-32768) <= id(1)) == true)
+      assert((id(-32768) > id(1)) == false)
+      assert((id(-32768) >= id(1)) == false)
+      assert((id(-32768) & id(1)) == 0)
+   end
+   test "t2" is
+      assert((id(-32768) | id(1)) == -32767)
+      assert((id(-32768) ^ id(1)) == -32767)
+      assert(wrapping_add(id(-32768), id(3)) == -32765)
+      assert(oadd(-32768, 3) == -32765)
+      match checked_add(id(-32768), id(3)) is
+         when Some(v) => assert(v == -32765)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-32768), id(3)) == 32765)
+      match checked_sub(id(-32768), id(3)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(-32768), id(3)) == -32768)
+      match checked_mul(id(-32768), id(3)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(-32768), id(3)) == -10922)
+      assert(odiv(-32768, 3) == -10922)
+      match checked_div(id(-32768), id(3)) is
+         when Some(v) => assert(v == -10922)
+         when None => assert(false)
+      end
+      assert(orem(-32768, 3) == -2)
+      assert((id(-32768) == id(3)) == false)
+      assert((id(-32768) != id(3)) == true)
+      assert((id(-32768) < id(3)) == true)
+      assert((id(-32768) <= id(3)) == true)
+      assert((id(-32768) > id(3)) == false)
+      assert((id(-32768) >= id(3)) == false)
+      assert((id(-32768) & id(3)) == 0)
+      assert((id(-32768) | id(3)) == -32765)
+      assert((id(-32768) ^ id(3)) == -32765)
+      assert(wrapping_add(id(-32768), id(10922)) == -21846)
+      assert(oadd(-32768, 10922) == -21846)
+      match checked_add(id(-32768), id(10922)) is
+         when Some(v) => assert(v == -21846)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-32768), id(10922)) == 21846)
+      match checked_sub(id(-32768), id(10922)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(-32768), id(10922)) == 0)
+      match checked_mul(id(-32768), id(10922)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(-32768), id(10922)) == -3)
+      assert(odiv(-32768, 10922) == -3)
+      match checked_div(id(-32768), id(10922)) is
+         when Some(v) => assert(v == -3)
+         when None => assert(false)
+      end
+      assert(orem(-32768, 10922) == -2)
+      assert((id(-32768) == id(10922)) == false)
+      assert((id(-32768) != id(10922)) == true)
+      assert((id(-32768) < id(10922)) == true)
+      assert((id(-32768) <= id(10922)) == true)
+   end
+   test "t3" is
+      assert((id(-32768) > id(10922)) == false)
+      assert((id(-32768) >= id(10922)) == false)
+      assert((id(-32768) & id(10922)) == 0)
+      assert((id(-32768) | id(10922)) == -21846)
+      assert((id(-32768) ^ id(10922)) == -21846)
+      assert(wrapping_add(id(-32768), id(-1)) == 32767)
+      match checked_add(id(-32768), id(-1)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(-32768), id(-1)) == -32767)
+      assert(osub(-32768, -1) == -32767)
+      match checked_sub(id(-32768), id(-1)) is
+         when Some(v) => assert(v == -32767)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-32768), id(-1)) == -32768)
+      match checked_mul(id(-32768), id(-1)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(-32768), id(-1)) == -32768)
+      match checked_div(id(-32768), id(-1)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert((id(-32768) == id(-1)) == false)
+      assert((id(-32768) != id(-1)) == true)
+      assert((id(-32768) < id(-1)) == true)
+      assert((id(-32768) <= id(-1)) == true)
+      assert((id(-32768) > id(-1)) == false)
+      assert((id(-32768) >= id(-1)) == false)
+      assert((id(-32768) & id(-1)) == -32768)
+      assert((id(-32768) | id(-1)) == -1)
+      assert((id(-32768) ^ id(-1)) == 32767)
+      assert(wrapping_add(id(-32768), id(-7)) == 32761)
+      match checked_add(id(-32768), id(-7)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(-32768), id(-7)) == -32761)
+      assert(osub(-32768, -7) == -32761)
+      match checked_sub(id(-32768), id(-7)) is
+         when Some(v) => assert(v == -32761)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-32768), id(-7)) == -32768)
+      match checked_mul(id(-32768), id(-7)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(-32768), id(-7)) == 4681)
+      assert(odiv(-32768, -7) == 4681)
+      match checked_div(id(-32768), id(-7)) is
+         when Some(v) => assert(v == 4681)
+         when None => assert(false)
+      end
+      assert(orem(-32768, -7) == -1)
+      assert((id(-32768) == id(-7)) == false)
+      assert((id(-32768) != id(-7)) == true)
+      assert((id(-32768) < id(-7)) == true)
+   end
+   test "t4" is
+      assert((id(-32768) <= id(-7)) == true)
+      assert((id(-32768) > id(-7)) == false)
+      assert((id(-32768) >= id(-7)) == false)
+      assert((id(-32768) & id(-7)) == -32768)
+      assert((id(-32768) | id(-7)) == -7)
+      assert((id(-32768) ^ id(-7)) == 32761)
+      assert(oshr(-32768, 0) == -32768)
+      assert(oshl(-32768, 0) == -32768)
+      assert(oshr(-32768, 1) == -16384)
+      assert(oshr(-32768, 15) == -1)
+      assert(i8.try_from(id(-32768)).is_err())
+      assert(u8.try_from(id(-32768)).is_err())
+      match i64.try_from(id(-32768)) is
+         when Ok(v) => assert(v == -32768)
+         when Err(_) => assert(false)
+      end
+      assert(u64.try_from(id(-32768)).is_err())
+      assert(wrapping_add(id(32767), id(-32768)) == -1)
+      assert(oadd(32767, -32768) == -1)
+      match checked_add(id(32767), id(-32768)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(32767), id(-32768)) == -1)
+      match checked_sub(id(32767), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(32767), id(-32768)) == -32768)
+      match checked_mul(id(32767), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(32767), id(-32768)) == 0)
+      assert(odiv(32767, -32768) == 0)
+      match checked_div(id(32767), id(-32768)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(32767, -32768) == 32767)
+      assert((id(32767) == id(-32768)) == false)
+      assert((id(32767) != id(-32768)) == true)
+      assert((id(32767) < id(-32768)) == false)
+      assert((id(32767) <= id(-32768)) == false)
+      assert((id(32767) > id(-32768)) == true)
+      assert((id(32767) >= id(-32768)) == true)
+      assert((id(32767) & id(-32768)) == 0)
+      assert((id(32767) | id(-32768)) == -1)
+      assert((id(32767) ^ id(-32768)) == -1)
+      assert(wrapping_add(id(32767), id(32767)) == -2)
+      match checked_add(id(32767), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(32767), id(32767)) == 0)
+      assert(osub(32767, 32767) == 0)
+      match checked_sub(id(32767), id(32767)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(32767), id(32767)) == 1)
+   end
+   test "t5" is
+      match checked_mul(id(32767), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(32767), id(32767)) == 1)
+      assert(odiv(32767, 32767) == 1)
+      match checked_div(id(32767), id(32767)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(orem(32767, 32767) == 0)
+      assert((id(32767) == id(32767)) == true)
+      assert((id(32767) != id(32767)) == false)
+      assert((id(32767) < id(32767)) == false)
+      assert((id(32767) <= id(32767)) == true)
+      assert((id(32767) > id(32767)) == false)
+      assert((id(32767) >= id(32767)) == true)
+      assert((id(32767) & id(32767)) == 32767)
+      assert((id(32767) | id(32767)) == 32767)
+      assert((id(32767) ^ id(32767)) == 0)
+      assert(wrapping_add(id(32767), id(0)) == 32767)
+      assert(oadd(32767, 0) == 32767)
+      match checked_add(id(32767), id(0)) is
+         when Some(v) => assert(v == 32767)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(32767), id(0)) == 32767)
+      assert(osub(32767, 0) == 32767)
+      match checked_sub(id(32767), id(0)) is
+         when Some(v) => assert(v == 32767)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(32767), id(0)) == 0)
+      assert(omul(32767, 0) == 0)
+      match checked_mul(id(32767), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert((id(32767) == id(0)) == false)
+      assert((id(32767) != id(0)) == true)
+      assert((id(32767) < id(0)) == false)
+      assert((id(32767) <= id(0)) == false)
+      assert((id(32767) > id(0)) == true)
+      assert((id(32767) >= id(0)) == true)
+      assert((id(32767) & id(0)) == 0)
+      assert((id(32767) | id(0)) == 32767)
+      assert((id(32767) ^ id(0)) == 32767)
+      assert(wrapping_add(id(32767), id(1)) == -32768)
+      match checked_add(id(32767), id(1)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(32767), id(1)) == 32766)
+      assert(osub(32767, 1) == 32766)
+      match checked_sub(id(32767), id(1)) is
+         when Some(v) => assert(v == 32766)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(32767), id(1)) == 32767)
+      assert(omul(32767, 1) == 32767)
+      match checked_mul(id(32767), id(1)) is
+         when Some(v) => assert(v == 32767)
+         when None => assert(false)
+      end
+   end
+   test "t6" is
+      assert(wrapping_div(id(32767), id(1)) == 32767)
+      assert(odiv(32767, 1) == 32767)
+      match checked_div(id(32767), id(1)) is
+         when Some(v) => assert(v == 32767)
+         when None => assert(false)
+      end
+      assert(orem(32767, 1) == 0)
+      assert((id(32767) == id(1)) == false)
+      assert((id(32767) != id(1)) == true)
+      assert((id(32767) < id(1)) == false)
+      assert((id(32767) <= id(1)) == false)
+      assert((id(32767) > id(1)) == true)
+      assert((id(32767) >= id(1)) == true)
+      assert((id(32767) & id(1)) == 1)
+      assert((id(32767) | id(1)) == 32767)
+      assert((id(32767) ^ id(1)) == 32766)
+      assert(wrapping_add(id(32767), id(3)) == -32766)
+      match checked_add(id(32767), id(3)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(32767), id(3)) == 32764)
+      assert(osub(32767, 3) == 32764)
+      match checked_sub(id(32767), id(3)) is
+         when Some(v) => assert(v == 32764)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(32767), id(3)) == 32765)
+      match checked_mul(id(32767), id(3)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(32767), id(3)) == 10922)
+      assert(odiv(32767, 3) == 10922)
+      match checked_div(id(32767), id(3)) is
+         when Some(v) => assert(v == 10922)
+         when None => assert(false)
+      end
+      assert(orem(32767, 3) == 1)
+      assert((id(32767) == id(3)) == false)
+      assert((id(32767) != id(3)) == true)
+      assert((id(32767) < id(3)) == false)
+      assert((id(32767) <= id(3)) == false)
+      assert((id(32767) > id(3)) == true)
+      assert((id(32767) >= id(3)) == true)
+      assert((id(32767) & id(3)) == 3)
+      assert((id(32767) | id(3)) == 32767)
+      assert((id(32767) ^ id(3)) == 32764)
+      assert(wrapping_add(id(32767), id(10922)) == -21847)
+      match checked_add(id(32767), id(10922)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(32767), id(10922)) == 21845)
+      assert(osub(32767, 10922) == 21845)
+      match checked_sub(id(32767), id(10922)) is
+         when Some(v) => assert(v == 21845)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(32767), id(10922)) == -10922)
+      match checked_mul(id(32767), id(10922)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+   end
+   test "t7" is
+      assert(wrapping_div(id(32767), id(10922)) == 3)
+      assert(odiv(32767, 10922) == 3)
+      match checked_div(id(32767), id(10922)) is
+         when Some(v) => assert(v == 3)
+         when None => assert(false)
+      end
+      assert(orem(32767, 10922) == 1)
+      assert((id(32767) == id(10922)) == false)
+      assert((id(32767) != id(10922)) == true)
+      assert((id(32767) < id(10922)) == false)
+      assert((id(32767) <= id(10922)) == false)
+      assert((id(32767) > id(10922)) == true)
+      assert((id(32767) >= id(10922)) == true)
+      assert((id(32767) & id(10922)) == 10922)
+      assert((id(32767) | id(10922)) == 32767)
+      assert((id(32767) ^ id(10922)) == 21845)
+      assert(wrapping_add(id(32767), id(-1)) == 32766)
+      assert(oadd(32767, -1) == 32766)
+      match checked_add(id(32767), id(-1)) is
+         when Some(v) => assert(v == 32766)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(32767), id(-1)) == -32768)
+      match checked_sub(id(32767), id(-1)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(32767), id(-1)) == -32767)
+      assert(omul(32767, -1) == -32767)
+      match checked_mul(id(32767), id(-1)) is
+         when Some(v) => assert(v == -32767)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(32767), id(-1)) == -32767)
+      assert(odiv(32767, -1) == -32767)
+      match checked_div(id(32767), id(-1)) is
+         when Some(v) => assert(v == -32767)
+         when None => assert(false)
+      end
+      assert(orem(32767, -1) == 0)
+      assert((id(32767) == id(-1)) == false)
+      assert((id(32767) != id(-1)) == true)
+      assert((id(32767) < id(-1)) == false)
+      assert((id(32767) <= id(-1)) == false)
+      assert((id(32767) > id(-1)) == true)
+      assert((id(32767) >= id(-1)) == true)
+      assert((id(32767) & id(-1)) == 32767)
+      assert((id(32767) | id(-1)) == -1)
+      assert((id(32767) ^ id(-1)) == -32768)
+      assert(wrapping_add(id(32767), id(-7)) == 32760)
+      assert(oadd(32767, -7) == 32760)
+      match checked_add(id(32767), id(-7)) is
+         when Some(v) => assert(v == 32760)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(32767), id(-7)) == -32762)
+      match checked_sub(id(32767), id(-7)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(32767), id(-7)) == -32761)
+   end
+   test "t8" is
+      match checked_mul(id(32767), id(-7)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(32767), id(-7)) == -4681)
+      assert(odiv(32767, -7) == -4681)
+      match checked_div(id(32767), id(-7)) is
+         when Some(v) => assert(v == -4681)
+         when None => assert(false)
+      end
+      assert(orem(32767, -7) == 0)
+      assert((id(32767) == id(-7)) == false)
+      assert((id(32767) != id(-7)) == true)
+      assert((id(32767) < id(-7)) == false)
+      assert((id(32767) <= id(-7)) == false)
+      assert((id(32767) > id(-7)) == true)
+      assert((id(32767) >= id(-7)) == true)
+      assert((id(32767) & id(-7)) == 32761)
+      assert((id(32767) | id(-7)) == -1)
+      assert((id(32767) ^ id(-7)) == -32762)
+      assert(oshr(32767, 0) == 32767)
+      assert(oshl(32767, 0) == 32767)
+      assert(oshr(32767, 1) == 16383)
+      assert(oshr(32767, 15) == 0)
+      assert(i8.try_from(id(32767)).is_err())
+      assert(u8.try_from(id(32767)).is_err())
+      match i64.try_from(id(32767)) is
+         when Ok(v) => assert(v == 32767)
+         when Err(_) => assert(false)
+      end
+      match u64.try_from(id(32767)) is
+         when Ok(v) => assert(v == 32767)
+         when Err(_) => assert(false)
+      end
+      assert(wrapping_add(id(0), id(-32768)) == -32768)
+      assert(oadd(0, -32768) == -32768)
+      match checked_add(id(0), id(-32768)) is
+         when Some(v) => assert(v == -32768)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(0), id(-32768)) == -32768)
+      match checked_sub(id(0), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(0), id(-32768)) == 0)
+      assert(omul(0, -32768) == 0)
+      match checked_mul(id(0), id(-32768)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(0), id(-32768)) == 0)
+      assert(odiv(0, -32768) == 0)
+      match checked_div(id(0), id(-32768)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(0, -32768) == 0)
+      assert((id(0) == id(-32768)) == false)
+      assert((id(0) != id(-32768)) == true)
+      assert((id(0) < id(-32768)) == false)
+   end
+   test "t9" is
+      assert((id(0) <= id(-32768)) == false)
+      assert((id(0) > id(-32768)) == true)
+      assert((id(0) >= id(-32768)) == true)
+      assert((id(0) & id(-32768)) == 0)
+      assert((id(0) | id(-32768)) == -32768)
+      assert((id(0) ^ id(-32768)) == -32768)
+      assert(wrapping_add(id(0), id(32767)) == 32767)
+      assert(oadd(0, 32767) == 32767)
+      match checked_add(id(0), id(32767)) is
+         when Some(v) => assert(v == 32767)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(0), id(32767)) == -32767)
+      assert(osub(0, 32767) == -32767)
+      match checked_sub(id(0), id(32767)) is
+         when Some(v) => assert(v == -32767)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(0), id(32767)) == 0)
+      assert(omul(0, 32767) == 0)
+      match checked_mul(id(0), id(32767)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(0), id(32767)) == 0)
+      assert(odiv(0, 32767) == 0)
+      match checked_div(id(0), id(32767)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(0, 32767) == 0)
+      assert((id(0) == id(32767)) == false)
+      assert((id(0) != id(32767)) == true)
+      assert((id(0) < id(32767)) == true)
+      assert((id(0) <= id(32767)) == true)
+      assert((id(0) > id(32767)) == false)
+      assert((id(0) >= id(32767)) == false)
+      assert((id(0) & id(32767)) == 0)
+      assert((id(0) | id(32767)) == 32767)
+      assert((id(0) ^ id(32767)) == 32767)
+      assert(wrapping_add(id(0), id(0)) == 0)
+      assert(oadd(0, 0) == 0)
+      match checked_add(id(0), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(0), id(0)) == 0)
+      assert(osub(0, 0) == 0)
+      match checked_sub(id(0), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(0), id(0)) == 0)
+      assert(omul(0, 0) == 0)
+      match checked_mul(id(0), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert((id(0) == id(0)) == true)
+      assert((id(0) != id(0)) == false)
+      assert((id(0) < id(0)) == false)
+   end
+   test "t10" is
+      assert((id(0) <= id(0)) == true)
+      assert((id(0) > id(0)) == false)
+      assert((id(0) >= id(0)) == true)
+      assert((id(0) & id(0)) == 0)
+      assert((id(0) | id(0)) == 0)
+      assert((id(0) ^ id(0)) == 0)
+      assert(wrapping_add(id(0), id(1)) == 1)
+      assert(oadd(0, 1) == 1)
+      match checked_add(id(0), id(1)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(0), id(1)) == -1)
+      assert(osub(0, 1) == -1)
+      match checked_sub(id(0), id(1)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(0), id(1)) == 0)
+      assert(omul(0, 1) == 0)
+      match checked_mul(id(0), id(1)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(0), id(1)) == 0)
+      assert(odiv(0, 1) == 0)
+      match checked_div(id(0), id(1)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(0, 1) == 0)
+      assert((id(0) == id(1)) == false)
+      assert((id(0) != id(1)) == true)
+      assert((id(0) < id(1)) == true)
+      assert((id(0) <= id(1)) == true)
+      assert((id(0) > id(1)) == false)
+      assert((id(0) >= id(1)) == false)
+      assert((id(0) & id(1)) == 0)
+      assert((id(0) | id(1)) == 1)
+      assert((id(0) ^ id(1)) == 1)
+      assert(wrapping_add(id(0), id(3)) == 3)
+      assert(oadd(0, 3) == 3)
+      match checked_add(id(0), id(3)) is
+         when Some(v) => assert(v == 3)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(0), id(3)) == -3)
+      assert(osub(0, 3) == -3)
+      match checked_sub(id(0), id(3)) is
+         when Some(v) => assert(v == -3)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(0), id(3)) == 0)
+      assert(omul(0, 3) == 0)
+      match checked_mul(id(0), id(3)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(0), id(3)) == 0)
+      assert(odiv(0, 3) == 0)
+      match checked_div(id(0), id(3)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+   end
+   test "t11" is
+      assert(orem(0, 3) == 0)
+      assert((id(0) == id(3)) == false)
+      assert((id(0) != id(3)) == true)
+      assert((id(0) < id(3)) == true)
+      assert((id(0) <= id(3)) == true)
+      assert((id(0) > id(3)) == false)
+      assert((id(0) >= id(3)) == false)
+      assert((id(0) & id(3)) == 0)
+      assert((id(0) | id(3)) == 3)
+      assert((id(0) ^ id(3)) == 3)
+      assert(wrapping_add(id(0), id(10922)) == 10922)
+      assert(oadd(0, 10922) == 10922)
+      match checked_add(id(0), id(10922)) is
+         when Some(v) => assert(v == 10922)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(0), id(10922)) == -10922)
+      assert(osub(0, 10922) == -10922)
+      match checked_sub(id(0), id(10922)) is
+         when Some(v) => assert(v == -10922)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(0), id(10922)) == 0)
+      assert(omul(0, 10922) == 0)
+      match checked_mul(id(0), id(10922)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(0), id(10922)) == 0)
+      assert(odiv(0, 10922) == 0)
+      match checked_div(id(0), id(10922)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(0, 10922) == 0)
+      assert((id(0) == id(10922)) == false)
+      assert((id(0) != id(10922)) == true)
+      assert((id(0) < id(10922)) == true)
+      assert((id(0) <= id(10922)) == true)
+      assert((id(0) > id(10922)) == false)
+      assert((id(0) >= id(10922)) == false)
+      assert((id(0) & id(10922)) == 0)
+      assert((id(0) | id(10922)) == 10922)
+      assert((id(0) ^ id(10922)) == 10922)
+      assert(wrapping_add(id(0), id(-1)) == -1)
+      assert(oadd(0, -1) == -1)
+      match checked_add(id(0), id(-1)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(0), id(-1)) == 1)
+      assert(osub(0, -1) == 1)
+      match checked_sub(id(0), id(-1)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(0), id(-1)) == 0)
+      assert(omul(0, -1) == 0)
+      match checked_mul(id(0), id(-1)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+   end
+   test "t12" is
+      assert(wrapping_div(id(0), id(-1)) == 0)
+      assert(odiv(0, -1) == 0)
+      match checked_div(id(0), id(-1)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(0, -1) == 0)
+      assert((id(0) == id(-1)) == false)
+      assert((id(0) != id(-1)) == true)
+      assert((id(0) < id(-1)) == false)
+      assert((id(0) <= id(-1)) == false)
+      assert((id(0) > id(-1)) == true)
+      assert((id(0) >= id(-1)) == true)
+      assert((id(0) & id(-1)) == 0)
+      assert((id(0) | id(-1)) == -1)
+      assert((id(0) ^ id(-1)) == -1)
+      assert(wrapping_add(id(0), id(-7)) == -7)
+      assert(oadd(0, -7) == -7)
+      match checked_add(id(0), id(-7)) is
+         when Some(v) => assert(v == -7)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(0), id(-7)) == 7)
+      assert(osub(0, -7) == 7)
+      match checked_sub(id(0), id(-7)) is
+         when Some(v) => assert(v == 7)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(0), id(-7)) == 0)
+      assert(omul(0, -7) == 0)
+      match checked_mul(id(0), id(-7)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(0), id(-7)) == 0)
+      assert(odiv(0, -7) == 0)
+      match checked_div(id(0), id(-7)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(0, -7) == 0)
+      assert((id(0) == id(-7)) == false)
+      assert((id(0) != id(-7)) == true)
+      assert((id(0) < id(-7)) == false)
+      assert((id(0) <= id(-7)) == false)
+      assert((id(0) > id(-7)) == true)
+      assert((id(0) >= id(-7)) == true)
+      assert((id(0) & id(-7)) == 0)
+      assert((id(0) | id(-7)) == -7)
+      assert((id(0) ^ id(-7)) == -7)
+      assert(oshr(0, 0) == 0)
+      assert(oshl(0, 0) == 0)
+      assert(oshr(0, 1) == 0)
+      assert(oshl(0, 1) == 0)
+      assert(oshr(0, 15) == 0)
+      assert(oshl(0, 15) == 0)
+      assert(oshl(1, 14) == 16384)
+      match i8.try_from(id(0)) is
+         when Ok(v) => assert(v == 0)
+         when Err(_) => assert(false)
+      end
+   end
+   test "t13" is
+      match u8.try_from(id(0)) is
+         when Ok(v) => assert(v == 0)
+         when Err(_) => assert(false)
+      end
+      match i64.try_from(id(0)) is
+         when Ok(v) => assert(v == 0)
+         when Err(_) => assert(false)
+      end
+      match u64.try_from(id(0)) is
+         when Ok(v) => assert(v == 0)
+         when Err(_) => assert(false)
+      end
+      assert(wrapping_add(id(1), id(-32768)) == -32767)
+      assert(oadd(1, -32768) == -32767)
+      match checked_add(id(1), id(-32768)) is
+         when Some(v) => assert(v == -32767)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(1), id(-32768)) == -32767)
+      match checked_sub(id(1), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(1), id(-32768)) == -32768)
+      assert(omul(1, -32768) == -32768)
+      match checked_mul(id(1), id(-32768)) is
+         when Some(v) => assert(v == -32768)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(1), id(-32768)) == 0)
+      assert(odiv(1, -32768) == 0)
+      match checked_div(id(1), id(-32768)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(1, -32768) == 1)
+      assert((id(1) == id(-32768)) == false)
+      assert((id(1) != id(-32768)) == true)
+      assert((id(1) < id(-32768)) == false)
+      assert((id(1) <= id(-32768)) == false)
+      assert((id(1) > id(-32768)) == true)
+      assert((id(1) >= id(-32768)) == true)
+      assert((id(1) & id(-32768)) == 0)
+      assert((id(1) | id(-32768)) == -32767)
+      assert((id(1) ^ id(-32768)) == -32767)
+      assert(wrapping_add(id(1), id(32767)) == -32768)
+      match checked_add(id(1), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(1), id(32767)) == -32766)
+      assert(osub(1, 32767) == -32766)
+      match checked_sub(id(1), id(32767)) is
+         when Some(v) => assert(v == -32766)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(1), id(32767)) == 32767)
+      assert(omul(1, 32767) == 32767)
+      match checked_mul(id(1), id(32767)) is
+         when Some(v) => assert(v == 32767)
+         when None => assert(false)
+      end
+   end
+   test "t14" is
+      assert(wrapping_div(id(1), id(32767)) == 0)
+      assert(odiv(1, 32767) == 0)
+      match checked_div(id(1), id(32767)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(1, 32767) == 1)
+      assert((id(1) == id(32767)) == false)
+      assert((id(1) != id(32767)) == true)
+      assert((id(1) < id(32767)) == true)
+      assert((id(1) <= id(32767)) == true)
+      assert((id(1) > id(32767)) == false)
+      assert((id(1) >= id(32767)) == false)
+      assert((id(1) & id(32767)) == 1)
+      assert((id(1) | id(32767)) == 32767)
+      assert((id(1) ^ id(32767)) == 32766)
+      assert(wrapping_add(id(1), id(0)) == 1)
+      assert(oadd(1, 0) == 1)
+      match checked_add(id(1), id(0)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(1), id(0)) == 1)
+      assert(osub(1, 0) == 1)
+      match checked_sub(id(1), id(0)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(1), id(0)) == 0)
+      assert(omul(1, 0) == 0)
+      match checked_mul(id(1), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert((id(1) == id(0)) == false)
+      assert((id(1) != id(0)) == true)
+      assert((id(1) < id(0)) == false)
+      assert((id(1) <= id(0)) == false)
+      assert((id(1) > id(0)) == true)
+      assert((id(1) >= id(0)) == true)
+      assert((id(1) & id(0)) == 0)
+      assert((id(1) | id(0)) == 1)
+      assert((id(1) ^ id(0)) == 1)
+      assert(wrapping_add(id(1), id(1)) == 2)
+      assert(oadd(1, 1) == 2)
+      match checked_add(id(1), id(1)) is
+         when Some(v) => assert(v == 2)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(1), id(1)) == 0)
+      assert(osub(1, 1) == 0)
+      match checked_sub(id(1), id(1)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(1), id(1)) == 1)
+      assert(omul(1, 1) == 1)
+      match checked_mul(id(1), id(1)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+   end
+   test "t15" is
+      assert(wrapping_div(id(1), id(1)) == 1)
+      assert(odiv(1, 1) == 1)
+      match checked_div(id(1), id(1)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(orem(1, 1) == 0)
+      assert((id(1) == id(1)) == true)
+      assert((id(1) != id(1)) == false)
+      assert((id(1) < id(1)) == false)
+      assert((id(1) <= id(1)) == true)
+      assert((id(1) > id(1)) == false)
+      assert((id(1) >= id(1)) == true)
+      assert((id(1) & id(1)) == 1)
+      assert((id(1) | id(1)) == 1)
+      assert((id(1) ^ id(1)) == 0)
+      assert(wrapping_add(id(1), id(3)) == 4)
+      assert(oadd(1, 3) == 4)
+      match checked_add(id(1), id(3)) is
+         when Some(v) => assert(v == 4)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(1), id(3)) == -2)
+      assert(osub(1, 3) == -2)
+      match checked_sub(id(1), id(3)) is
+         when Some(v) => assert(v == -2)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(1), id(3)) == 3)
+      assert(omul(1, 3) == 3)
+      match checked_mul(id(1), id(3)) is
+         when Some(v) => assert(v == 3)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(1), id(3)) == 0)
+      assert(odiv(1, 3) == 0)
+      match checked_div(id(1), id(3)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(1, 3) == 1)
+      assert((id(1) == id(3)) == false)
+      assert((id(1) != id(3)) == true)
+      assert((id(1) < id(3)) == true)
+      assert((id(1) <= id(3)) == true)
+      assert((id(1) > id(3)) == false)
+      assert((id(1) >= id(3)) == false)
+      assert((id(1) & id(3)) == 1)
+      assert((id(1) | id(3)) == 3)
+      assert((id(1) ^ id(3)) == 2)
+      assert(wrapping_add(id(1), id(10922)) == 10923)
+      assert(oadd(1, 10922) == 10923)
+      match checked_add(id(1), id(10922)) is
+         when Some(v) => assert(v == 10923)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(1), id(10922)) == -10921)
+      assert(osub(1, 10922) == -10921)
+      match checked_sub(id(1), id(10922)) is
+         when Some(v) => assert(v == -10921)
+         when None => assert(false)
+      end
+   end
+   test "t16" is
+      assert(wrapping_mul(id(1), id(10922)) == 10922)
+      assert(omul(1, 10922) == 10922)
+      match checked_mul(id(1), id(10922)) is
+         when Some(v) => assert(v == 10922)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(1), id(10922)) == 0)
+      assert(odiv(1, 10922) == 0)
+      match checked_div(id(1), id(10922)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(1, 10922) == 1)
+      assert((id(1) == id(10922)) == false)
+      assert((id(1) != id(10922)) == true)
+      assert((id(1) < id(10922)) == true)
+      assert((id(1) <= id(10922)) == true)
+      assert((id(1) > id(10922)) == false)
+      assert((id(1) >= id(10922)) == false)
+      assert((id(1) & id(10922)) == 0)
+      assert((id(1) | id(10922)) == 10923)
+      assert((id(1) ^ id(10922)) == 10923)
+      assert(wrapping_add(id(1), id(-1)) == 0)
+      assert(oadd(1, -1) == 0)
+      match checked_add(id(1), id(-1)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(1), id(-1)) == 2)
+      assert(osub(1, -1) == 2)
+      match checked_sub(id(1), id(-1)) is
+         when Some(v) => assert(v == 2)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(1), id(-1)) == -1)
+      assert(omul(1, -1) == -1)
+      match checked_mul(id(1), id(-1)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(1), id(-1)) == -1)
+      assert(odiv(1, -1) == -1)
+      match checked_div(id(1), id(-1)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(orem(1, -1) == 0)
+      assert((id(1) == id(-1)) == false)
+      assert((id(1) != id(-1)) == true)
+      assert((id(1) < id(-1)) == false)
+      assert((id(1) <= id(-1)) == false)
+      assert((id(1) > id(-1)) == true)
+      assert((id(1) >= id(-1)) == true)
+      assert((id(1) & id(-1)) == 1)
+      assert((id(1) | id(-1)) == -1)
+      assert((id(1) ^ id(-1)) == -2)
+      assert(wrapping_add(id(1), id(-7)) == -6)
+      assert(oadd(1, -7) == -6)
+      match checked_add(id(1), id(-7)) is
+         when Some(v) => assert(v == -6)
+         when None => assert(false)
+      end
+   end
+   test "t17" is
+      assert(wrapping_sub(id(1), id(-7)) == 8)
+      assert(osub(1, -7) == 8)
+      match checked_sub(id(1), id(-7)) is
+         when Some(v) => assert(v == 8)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(1), id(-7)) == -7)
+      assert(omul(1, -7) == -7)
+      match checked_mul(id(1), id(-7)) is
+         when Some(v) => assert(v == -7)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(1), id(-7)) == 0)
+      assert(odiv(1, -7) == 0)
+      match checked_div(id(1), id(-7)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(1, -7) == 1)
+      assert((id(1) == id(-7)) == false)
+      assert((id(1) != id(-7)) == true)
+      assert((id(1) < id(-7)) == false)
+      assert((id(1) <= id(-7)) == false)
+      assert((id(1) > id(-7)) == true)
+      assert((id(1) >= id(-7)) == true)
+      assert((id(1) & id(-7)) == 1)
+      assert((id(1) | id(-7)) == -7)
+      assert((id(1) ^ id(-7)) == -8)
+      assert(oshr(1, 0) == 1)
+      assert(oshl(1, 0) == 1)
+      assert(oshr(1, 1) == 0)
+      assert(oshl(1, 1) == 2)
+      assert(oshr(1, 15) == 0)
+      match i8.try_from(id(1)) is
+         when Ok(v) => assert(v == 1)
+         when Err(_) => assert(false)
+      end
+      match u8.try_from(id(1)) is
+         when Ok(v) => assert(v == 1)
+         when Err(_) => assert(false)
+      end
+      match i64.try_from(id(1)) is
+         when Ok(v) => assert(v == 1)
+         when Err(_) => assert(false)
+      end
+      match u64.try_from(id(1)) is
+         when Ok(v) => assert(v == 1)
+         when Err(_) => assert(false)
+      end
+      assert(wrapping_add(id(3), id(-32768)) == -32765)
+      assert(oadd(3, -32768) == -32765)
+      match checked_add(id(3), id(-32768)) is
+         when Some(v) => assert(v == -32765)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(3), id(-32768)) == -32765)
+      match checked_sub(id(3), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(3), id(-32768)) == -32768)
+   end
+   test "t18" is
+      match checked_mul(id(3), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(3), id(-32768)) == 0)
+      assert(odiv(3, -32768) == 0)
+      match checked_div(id(3), id(-32768)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(3, -32768) == 3)
+      assert((id(3) == id(-32768)) == false)
+      assert((id(3) != id(-32768)) == true)
+      assert((id(3) < id(-32768)) == false)
+      assert((id(3) <= id(-32768)) == false)
+      assert((id(3) > id(-32768)) == true)
+      assert((id(3) >= id(-32768)) == true)
+      assert((id(3) & id(-32768)) == 0)
+      assert((id(3) | id(-32768)) == -32765)
+      assert((id(3) ^ id(-32768)) == -32765)
+      assert(wrapping_add(id(3), id(32767)) == -32766)
+      match checked_add(id(3), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(3), id(32767)) == -32764)
+      assert(osub(3, 32767) == -32764)
+      match checked_sub(id(3), id(32767)) is
+         when Some(v) => assert(v == -32764)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(3), id(32767)) == 32765)
+      match checked_mul(id(3), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(3), id(32767)) == 0)
+      assert(odiv(3, 32767) == 0)
+      match checked_div(id(3), id(32767)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(3, 32767) == 3)
+      assert((id(3) == id(32767)) == false)
+      assert((id(3) != id(32767)) == true)
+      assert((id(3) < id(32767)) == true)
+      assert((id(3) <= id(32767)) == true)
+      assert((id(3) > id(32767)) == false)
+      assert((id(3) >= id(32767)) == false)
+      assert((id(3) & id(32767)) == 3)
+      assert((id(3) | id(32767)) == 32767)
+      assert((id(3) ^ id(32767)) == 32764)
+      assert(wrapping_add(id(3), id(0)) == 3)
+      assert(oadd(3, 0) == 3)
+      match checked_add(id(3), id(0)) is
+         when Some(v) => assert(v == 3)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(3), id(0)) == 3)
+      assert(osub(3, 0) == 3)
+      match checked_sub(id(3), id(0)) is
+         when Some(v) => assert(v == 3)
+         when None => assert(false)
+      end
+   end
+   test "t19" is
+      assert(wrapping_mul(id(3), id(0)) == 0)
+      assert(omul(3, 0) == 0)
+      match checked_mul(id(3), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert((id(3) == id(0)) == false)
+      assert((id(3) != id(0)) == true)
+      assert((id(3) < id(0)) == false)
+      assert((id(3) <= id(0)) == false)
+      assert((id(3) > id(0)) == true)
+      assert((id(3) >= id(0)) == true)
+      assert((id(3) & id(0)) == 0)
+      assert((id(3) | id(0)) == 3)
+      assert((id(3) ^ id(0)) == 3)
+      assert(wrapping_add(id(3), id(1)) == 4)
+      assert(oadd(3, 1) == 4)
+      match checked_add(id(3), id(1)) is
+         when Some(v) => assert(v == 4)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(3), id(1)) == 2)
+      assert(osub(3, 1) == 2)
+      match checked_sub(id(3), id(1)) is
+         when Some(v) => assert(v == 2)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(3), id(1)) == 3)
+      assert(omul(3, 1) == 3)
+      match checked_mul(id(3), id(1)) is
+         when Some(v) => assert(v == 3)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(3), id(1)) == 3)
+      assert(odiv(3, 1) == 3)
+      match checked_div(id(3), id(1)) is
+         when Some(v) => assert(v == 3)
+         when None => assert(false)
+      end
+      assert(orem(3, 1) == 0)
+      assert((id(3) == id(1)) == false)
+      assert((id(3) != id(1)) == true)
+      assert((id(3) < id(1)) == false)
+      assert((id(3) <= id(1)) == false)
+      assert((id(3) > id(1)) == true)
+      assert((id(3) >= id(1)) == true)
+      assert((id(3) & id(1)) == 1)
+      assert((id(3) | id(1)) == 3)
+      assert((id(3) ^ id(1)) == 2)
+      assert(wrapping_add(id(3), id(3)) == 6)
+      assert(oadd(3, 3) == 6)
+      match checked_add(id(3), id(3)) is
+         when Some(v) => assert(v == 6)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(3), id(3)) == 0)
+      assert(osub(3, 3) == 0)
+      match checked_sub(id(3), id(3)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+   end
+   test "t20" is
+      assert(wrapping_mul(id(3), id(3)) == 9)
+      assert(omul(3, 3) == 9)
+      match checked_mul(id(3), id(3)) is
+         when Some(v) => assert(v == 9)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(3), id(3)) == 1)
+      assert(odiv(3, 3) == 1)
+      match checked_div(id(3), id(3)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(orem(3, 3) == 0)
+      assert((id(3) == id(3)) == true)
+      assert((id(3) != id(3)) == false)
+      assert((id(3) < id(3)) == false)
+      assert((id(3) <= id(3)) == true)
+      assert((id(3) > id(3)) == false)
+      assert((id(3) >= id(3)) == true)
+      assert((id(3) & id(3)) == 3)
+      assert((id(3) | id(3)) == 3)
+      assert((id(3) ^ id(3)) == 0)
+      assert(wrapping_add(id(3), id(10922)) == 10925)
+      assert(oadd(3, 10922) == 10925)
+      match checked_add(id(3), id(10922)) is
+         when Some(v) => assert(v == 10925)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(3), id(10922)) == -10919)
+      assert(osub(3, 10922) == -10919)
+      match checked_sub(id(3), id(10922)) is
+         when Some(v) => assert(v == -10919)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(3), id(10922)) == 32766)
+      assert(omul(3, 10922) == 32766)
+      match checked_mul(id(3), id(10922)) is
+         when Some(v) => assert(v == 32766)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(3), id(10922)) == 0)
+      assert(odiv(3, 10922) == 0)
+      match checked_div(id(3), id(10922)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(3, 10922) == 3)
+      assert((id(3) == id(10922)) == false)
+      assert((id(3) != id(10922)) == true)
+      assert((id(3) < id(10922)) == true)
+      assert((id(3) <= id(10922)) == true)
+      assert((id(3) > id(10922)) == false)
+      assert((id(3) >= id(10922)) == false)
+      assert((id(3) & id(10922)) == 2)
+      assert((id(3) | id(10922)) == 10923)
+      assert((id(3) ^ id(10922)) == 10921)
+      assert(wrapping_add(id(3), id(-1)) == 2)
+      assert(oadd(3, -1) == 2)
+      match checked_add(id(3), id(-1)) is
+         when Some(v) => assert(v == 2)
+         when None => assert(false)
+      end
+   end
+   test "t21" is
+      assert(wrapping_sub(id(3), id(-1)) == 4)
+      assert(osub(3, -1) == 4)
+      match checked_sub(id(3), id(-1)) is
+         when Some(v) => assert(v == 4)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(3), id(-1)) == -3)
+      assert(omul(3, -1) == -3)
+      match checked_mul(id(3), id(-1)) is
+         when Some(v) => assert(v == -3)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(3), id(-1)) == -3)
+      assert(odiv(3, -1) == -3)
+      match checked_div(id(3), id(-1)) is
+         when Some(v) => assert(v == -3)
+         when None => assert(false)
+      end
+      assert(orem(3, -1) == 0)
+      assert((id(3) == id(-1)) == false)
+      assert((id(3) != id(-1)) == true)
+      assert((id(3) < id(-1)) == false)
+      assert((id(3) <= id(-1)) == false)
+      assert((id(3) > id(-1)) == true)
+      assert((id(3) >= id(-1)) == true)
+      assert((id(3) & id(-1)) == 3)
+      assert((id(3) | id(-1)) == -1)
+      assert((id(3) ^ id(-1)) == -4)
+      assert(wrapping_add(id(3), id(-7)) == -4)
+      assert(oadd(3, -7) == -4)
+      match checked_add(id(3), id(-7)) is
+         when Some(v) => assert(v == -4)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(3), id(-7)) == 10)
+      assert(osub(3, -7) == 10)
+      match checked_sub(id(3), id(-7)) is
+         when Some(v) => assert(v == 10)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(3), id(-7)) == -21)
+      assert(omul(3, -7) == -21)
+      match checked_mul(id(3), id(-7)) is
+         when Some(v) => assert(v == -21)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(3), id(-7)) == 0)
+      assert(odiv(3, -7) == 0)
+      match checked_div(id(3), id(-7)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(3, -7) == 3)
+      assert((id(3) == id(-7)) == false)
+      assert((id(3) != id(-7)) == true)
+      assert((id(3) < id(-7)) == false)
+      assert((id(3) <= id(-7)) == false)
+      assert((id(3) > id(-7)) == true)
+      assert((id(3) >= id(-7)) == true)
+      assert((id(3) & id(-7)) == 1)
+      assert((id(3) | id(-7)) == -5)
+   end
+   test "t22" is
+      assert((id(3) ^ id(-7)) == -6)
+      assert(oshr(3, 0) == 3)
+      assert(oshl(3, 0) == 3)
+      assert(oshr(3, 1) == 1)
+      assert(oshl(3, 1) == 6)
+      assert(oshr(3, 15) == 0)
+      match i8.try_from(id(3)) is
+         when Ok(v) => assert(v == 3)
+         when Err(_) => assert(false)
+      end
+      match u8.try_from(id(3)) is
+         when Ok(v) => assert(v == 3)
+         when Err(_) => assert(false)
+      end
+      match i64.try_from(id(3)) is
+         when Ok(v) => assert(v == 3)
+         when Err(_) => assert(false)
+      end
+      match u64.try_from(id(3)) is
+         when Ok(v) => assert(v == 3)
+         when Err(_) => assert(false)
+      end
+      assert(wrapping_add(id(10922), id(-32768)) == -21846)
+      assert(oadd(10922, -32768) == -21846)
+      match checked_add(id(10922), id(-32768)) is
+         when Some(v) => assert(v == -21846)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(10922), id(-32768)) == -21846)
+      match checked_sub(id(10922), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(10922), id(-32768)) == 0)
+      match checked_mul(id(10922), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(10922), id(-32768)) == 0)
+      assert(odiv(10922, -32768) == 0)
+      match checked_div(id(10922), id(-32768)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(10922, -32768) == 10922)
+      assert((id(10922) == id(-32768)) == false)
+      assert((id(10922) != id(-32768)) == true)
+      assert((id(10922) < id(-32768)) == false)
+      assert((id(10922) <= id(-32768)) == false)
+      assert((id(10922) > id(-32768)) == true)
+      assert((id(10922) >= id(-32768)) == true)
+      assert((id(10922) & id(-32768)) == 0)
+      assert((id(10922) | id(-32768)) == -21846)
+      assert((id(10922) ^ id(-32768)) == -21846)
+      assert(wrapping_add(id(10922), id(32767)) == -21847)
+      match checked_add(id(10922), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(10922), id(32767)) == -21845)
+      assert(osub(10922, 32767) == -21845)
+   end
+   test "t23" is
+      match checked_sub(id(10922), id(32767)) is
+         when Some(v) => assert(v == -21845)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(10922), id(32767)) == -10922)
+      match checked_mul(id(10922), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(10922), id(32767)) == 0)
+      assert(odiv(10922, 32767) == 0)
+      match checked_div(id(10922), id(32767)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(10922, 32767) == 10922)
+      assert((id(10922) == id(32767)) == false)
+      assert((id(10922) != id(32767)) == true)
+      assert((id(10922) < id(32767)) == true)
+      assert((id(10922) <= id(32767)) == true)
+      assert((id(10922) > id(32767)) == false)
+      assert((id(10922) >= id(32767)) == false)
+      assert((id(10922) & id(32767)) == 10922)
+      assert((id(10922) | id(32767)) == 32767)
+      assert((id(10922) ^ id(32767)) == 21845)
+      assert(wrapping_add(id(10922), id(0)) == 10922)
+      assert(oadd(10922, 0) == 10922)
+      match checked_add(id(10922), id(0)) is
+         when Some(v) => assert(v == 10922)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(10922), id(0)) == 10922)
+      assert(osub(10922, 0) == 10922)
+      match checked_sub(id(10922), id(0)) is
+         when Some(v) => assert(v == 10922)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(10922), id(0)) == 0)
+      assert(omul(10922, 0) == 0)
+      match checked_mul(id(10922), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert((id(10922) == id(0)) == false)
+      assert((id(10922) != id(0)) == true)
+      assert((id(10922) < id(0)) == false)
+      assert((id(10922) <= id(0)) == false)
+      assert((id(10922) > id(0)) == true)
+      assert((id(10922) >= id(0)) == true)
+      assert((id(10922) & id(0)) == 0)
+      assert((id(10922) | id(0)) == 10922)
+      assert((id(10922) ^ id(0)) == 10922)
+      assert(wrapping_add(id(10922), id(1)) == 10923)
+      assert(oadd(10922, 1) == 10923)
+      match checked_add(id(10922), id(1)) is
+         when Some(v) => assert(v == 10923)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(10922), id(1)) == 10921)
+      assert(osub(10922, 1) == 10921)
+      match checked_sub(id(10922), id(1)) is
+         when Some(v) => assert(v == 10921)
+         when None => assert(false)
+      end
+   end
+   test "t24" is
+      assert(wrapping_mul(id(10922), id(1)) == 10922)
+      assert(omul(10922, 1) == 10922)
+      match checked_mul(id(10922), id(1)) is
+         when Some(v) => assert(v == 10922)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(10922), id(1)) == 10922)
+      assert(odiv(10922, 1) == 10922)
+      match checked_div(id(10922), id(1)) is
+         when Some(v) => assert(v == 10922)
+         when None => assert(false)
+      end
+      assert(orem(10922, 1) == 0)
+      assert((id(10922) == id(1)) == false)
+      assert((id(10922) != id(1)) == true)
+      assert((id(10922) < id(1)) == false)
+      assert((id(10922) <= id(1)) == false)
+      assert((id(10922) > id(1)) == true)
+      assert((id(10922) >= id(1)) == true)
+      assert((id(10922) & id(1)) == 0)
+      assert((id(10922) | id(1)) == 10923)
+      assert((id(10922) ^ id(1)) == 10923)
+      assert(wrapping_add(id(10922), id(3)) == 10925)
+      assert(oadd(10922, 3) == 10925)
+      match checked_add(id(10922), id(3)) is
+         when Some(v) => assert(v == 10925)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(10922), id(3)) == 10919)
+      assert(osub(10922, 3) == 10919)
+      match checked_sub(id(10922), id(3)) is
+         when Some(v) => assert(v == 10919)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(10922), id(3)) == 32766)
+      assert(omul(10922, 3) == 32766)
+      match checked_mul(id(10922), id(3)) is
+         when Some(v) => assert(v == 32766)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(10922), id(3)) == 3640)
+      assert(odiv(10922, 3) == 3640)
+      match checked_div(id(10922), id(3)) is
+         when Some(v) => assert(v == 3640)
+         when None => assert(false)
+      end
+      assert(orem(10922, 3) == 2)
+      assert((id(10922) == id(3)) == false)
+      assert((id(10922) != id(3)) == true)
+      assert((id(10922) < id(3)) == false)
+      assert((id(10922) <= id(3)) == false)
+      assert((id(10922) > id(3)) == true)
+      assert((id(10922) >= id(3)) == true)
+      assert((id(10922) & id(3)) == 2)
+      assert((id(10922) | id(3)) == 10923)
+      assert((id(10922) ^ id(3)) == 10921)
+      assert(wrapping_add(id(10922), id(10922)) == 21844)
+      assert(oadd(10922, 10922) == 21844)
+      match checked_add(id(10922), id(10922)) is
+         when Some(v) => assert(v == 21844)
+         when None => assert(false)
+      end
+   end
+   test "t25" is
+      assert(wrapping_sub(id(10922), id(10922)) == 0)
+      assert(osub(10922, 10922) == 0)
+      match checked_sub(id(10922), id(10922)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(10922), id(10922)) == 14564)
+      match checked_mul(id(10922), id(10922)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(10922), id(10922)) == 1)
+      assert(odiv(10922, 10922) == 1)
+      match checked_div(id(10922), id(10922)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(orem(10922, 10922) == 0)
+      assert((id(10922) == id(10922)) == true)
+      assert((id(10922) != id(10922)) == false)
+      assert((id(10922) < id(10922)) == false)
+      assert((id(10922) <= id(10922)) == true)
+      assert((id(10922) > id(10922)) == false)
+      assert((id(10922) >= id(10922)) == true)
+      assert((id(10922) & id(10922)) == 10922)
+      assert((id(10922) | id(10922)) == 10922)
+      assert((id(10922) ^ id(10922)) == 0)
+      assert(wrapping_add(id(10922), id(-1)) == 10921)
+      assert(oadd(10922, -1) == 10921)
+      match checked_add(id(10922), id(-1)) is
+         when Some(v) => assert(v == 10921)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(10922), id(-1)) == 10923)
+      assert(osub(10922, -1) == 10923)
+      match checked_sub(id(10922), id(-1)) is
+         when Some(v) => assert(v == 10923)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(10922), id(-1)) == -10922)
+      assert(omul(10922, -1) == -10922)
+      match checked_mul(id(10922), id(-1)) is
+         when Some(v) => assert(v == -10922)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(10922), id(-1)) == -10922)
+      assert(odiv(10922, -1) == -10922)
+      match checked_div(id(10922), id(-1)) is
+         when Some(v) => assert(v == -10922)
+         when None => assert(false)
+      end
+      assert(orem(10922, -1) == 0)
+      assert((id(10922) == id(-1)) == false)
+      assert((id(10922) != id(-1)) == true)
+      assert((id(10922) < id(-1)) == false)
+      assert((id(10922) <= id(-1)) == false)
+      assert((id(10922) > id(-1)) == true)
+      assert((id(10922) >= id(-1)) == true)
+      assert((id(10922) & id(-1)) == 10922)
+      assert((id(10922) | id(-1)) == -1)
+      assert((id(10922) ^ id(-1)) == -10923)
+   end
+   test "t26" is
+      assert(wrapping_add(id(10922), id(-7)) == 10915)
+      assert(oadd(10922, -7) == 10915)
+      match checked_add(id(10922), id(-7)) is
+         when Some(v) => assert(v == 10915)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(10922), id(-7)) == 10929)
+      assert(osub(10922, -7) == 10929)
+      match checked_sub(id(10922), id(-7)) is
+         when Some(v) => assert(v == 10929)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(10922), id(-7)) == -10918)
+      match checked_mul(id(10922), id(-7)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(10922), id(-7)) == -1560)
+      assert(odiv(10922, -7) == -1560)
+      match checked_div(id(10922), id(-7)) is
+         when Some(v) => assert(v == -1560)
+         when None => assert(false)
+      end
+      assert(orem(10922, -7) == 2)
+      assert((id(10922) == id(-7)) == false)
+      assert((id(10922) != id(-7)) == true)
+      assert((id(10922) < id(-7)) == false)
+      assert((id(10922) <= id(-7)) == false)
+      assert((id(10922) > id(-7)) == true)
+      assert((id(10922) >= id(-7)) == true)
+      assert((id(10922) & id(-7)) == 10920)
+      assert((id(10922) | id(-7)) == -5)
+      assert((id(10922) ^ id(-7)) == -10925)
+      assert(oshr(10922, 0) == 10922)
+      assert(oshl(10922, 0) == 10922)
+      assert(oshr(10922, 1) == 5461)
+      assert(oshl(10922, 1) == 21844)
+      assert(oshr(10922, 15) == 0)
+      assert(i8.try_from(id(10922)).is_err())
+      assert(u8.try_from(id(10922)).is_err())
+      match i64.try_from(id(10922)) is
+         when Ok(v) => assert(v == 10922)
+         when Err(_) => assert(false)
+      end
+      match u64.try_from(id(10922)) is
+         when Ok(v) => assert(v == 10922)
+         when Err(_) => assert(false)
+      end
+      assert(wrapping_add(id(-1), id(-32768)) == 32767)
+      match checked_add(id(-1), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(-1), id(-32768)) == 32767)
+      assert(osub(-1, -32768) == 32767)
+      match checked_sub(id(-1), id(-32768)) is
+         when Some(v) => assert(v == 32767)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-1), id(-32768)) == -32768)
+      match checked_mul(id(-1), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+   end
+   test "t27" is
+      assert(wrapping_div(id(-1), id(-32768)) == 0)
+      assert(odiv(-1, -32768) == 0)
+      match checked_div(id(-1), id(-32768)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(-1, -32768) == -1)
+      assert((id(-1) == id(-32768)) == false)
+      assert((id(-1) != id(-32768)) == true)
+      assert((id(-1) < id(-32768)) == false)
+      assert((id(-1) <= id(-32768)) == false)
+      assert((id(-1) > id(-32768)) == true)
+      assert((id(-1) >= id(-32768)) == true)
+      assert((id(-1) & id(-32768)) == -32768)
+      assert((id(-1) | id(-32768)) == -1)
+      assert((id(-1) ^ id(-32768)) == 32767)
+      assert(wrapping_add(id(-1), id(32767)) == 32766)
+      assert(oadd(-1, 32767) == 32766)
+      match checked_add(id(-1), id(32767)) is
+         when Some(v) => assert(v == 32766)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-1), id(32767)) == -32768)
+      assert(osub(-1, 32767) == -32768)
+      match checked_sub(id(-1), id(32767)) is
+         when Some(v) => assert(v == -32768)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-1), id(32767)) == -32767)
+      assert(omul(-1, 32767) == -32767)
+      match checked_mul(id(-1), id(32767)) is
+         when Some(v) => assert(v == -32767)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-1), id(32767)) == 0)
+      assert(odiv(-1, 32767) == 0)
+      match checked_div(id(-1), id(32767)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(-1, 32767) == -1)
+      assert((id(-1) == id(32767)) == false)
+      assert((id(-1) != id(32767)) == true)
+      assert((id(-1) < id(32767)) == true)
+      assert((id(-1) <= id(32767)) == true)
+      assert((id(-1) > id(32767)) == false)
+      assert((id(-1) >= id(32767)) == false)
+      assert((id(-1) & id(32767)) == 32767)
+      assert((id(-1) | id(32767)) == -1)
+      assert((id(-1) ^ id(32767)) == -32768)
+      assert(wrapping_add(id(-1), id(0)) == -1)
+      assert(oadd(-1, 0) == -1)
+      match checked_add(id(-1), id(0)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-1), id(0)) == -1)
+      assert(osub(-1, 0) == -1)
+      match checked_sub(id(-1), id(0)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+   end
+   test "t28" is
+      assert(wrapping_mul(id(-1), id(0)) == 0)
+      assert(omul(-1, 0) == 0)
+      match checked_mul(id(-1), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert((id(-1) == id(0)) == false)
+      assert((id(-1) != id(0)) == true)
+      assert((id(-1) < id(0)) == true)
+      assert((id(-1) <= id(0)) == true)
+      assert((id(-1) > id(0)) == false)
+      assert((id(-1) >= id(0)) == false)
+      assert((id(-1) & id(0)) == 0)
+      assert((id(-1) | id(0)) == -1)
+      assert((id(-1) ^ id(0)) == -1)
+      assert(wrapping_add(id(-1), id(1)) == 0)
+      assert(oadd(-1, 1) == 0)
+      match checked_add(id(-1), id(1)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-1), id(1)) == -2)
+      assert(osub(-1, 1) == -2)
+      match checked_sub(id(-1), id(1)) is
+         when Some(v) => assert(v == -2)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-1), id(1)) == -1)
+      assert(omul(-1, 1) == -1)
+      match checked_mul(id(-1), id(1)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-1), id(1)) == -1)
+      assert(odiv(-1, 1) == -1)
+      match checked_div(id(-1), id(1)) is
+         when Some(v) => assert(v == -1)
+         when None => assert(false)
+      end
+      assert(orem(-1, 1) == 0)
+      assert((id(-1) == id(1)) == false)
+      assert((id(-1) != id(1)) == true)
+      assert((id(-1) < id(1)) == true)
+      assert((id(-1) <= id(1)) == true)
+      assert((id(-1) > id(1)) == false)
+      assert((id(-1) >= id(1)) == false)
+      assert((id(-1) & id(1)) == 1)
+      assert((id(-1) | id(1)) == -1)
+      assert((id(-1) ^ id(1)) == -2)
+      assert(wrapping_add(id(-1), id(3)) == 2)
+      assert(oadd(-1, 3) == 2)
+      match checked_add(id(-1), id(3)) is
+         when Some(v) => assert(v == 2)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-1), id(3)) == -4)
+      assert(osub(-1, 3) == -4)
+      match checked_sub(id(-1), id(3)) is
+         when Some(v) => assert(v == -4)
+         when None => assert(false)
+      end
+   end
+   test "t29" is
+      assert(wrapping_mul(id(-1), id(3)) == -3)
+      assert(omul(-1, 3) == -3)
+      match checked_mul(id(-1), id(3)) is
+         when Some(v) => assert(v == -3)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-1), id(3)) == 0)
+      assert(odiv(-1, 3) == 0)
+      match checked_div(id(-1), id(3)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(-1, 3) == -1)
+      assert((id(-1) == id(3)) == false)
+      assert((id(-1) != id(3)) == true)
+      assert((id(-1) < id(3)) == true)
+      assert((id(-1) <= id(3)) == true)
+      assert((id(-1) > id(3)) == false)
+      assert((id(-1) >= id(3)) == false)
+      assert((id(-1) & id(3)) == 3)
+      assert((id(-1) | id(3)) == -1)
+      assert((id(-1) ^ id(3)) == -4)
+      assert(wrapping_add(id(-1), id(10922)) == 10921)
+      assert(oadd(-1, 10922) == 10921)
+      match checked_add(id(-1), id(10922)) is
+         when Some(v) => assert(v == 10921)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-1), id(10922)) == -10923)
+      assert(osub(-1, 10922) == -10923)
+      match checked_sub(id(-1), id(10922)) is
+         when Some(v) => assert(v == -10923)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-1), id(10922)) == -10922)
+      assert(omul(-1, 10922) == -10922)
+      match checked_mul(id(-1), id(10922)) is
+         when Some(v) => assert(v == -10922)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-1), id(10922)) == 0)
+      assert(odiv(-1, 10922) == 0)
+      match checked_div(id(-1), id(10922)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(-1, 10922) == -1)
+      assert((id(-1) == id(10922)) == false)
+      assert((id(-1) != id(10922)) == true)
+      assert((id(-1) < id(10922)) == true)
+      assert((id(-1) <= id(10922)) == true)
+      assert((id(-1) > id(10922)) == false)
+      assert((id(-1) >= id(10922)) == false)
+      assert((id(-1) & id(10922)) == 10922)
+      assert((id(-1) | id(10922)) == -1)
+      assert((id(-1) ^ id(10922)) == -10923)
+      assert(wrapping_add(id(-1), id(-1)) == -2)
+      assert(oadd(-1, -1) == -2)
+      match checked_add(id(-1), id(-1)) is
+         when Some(v) => assert(v == -2)
+         when None => assert(false)
+      end
+   end
+   test "t30" is
+      assert(wrapping_sub(id(-1), id(-1)) == 0)
+      assert(osub(-1, -1) == 0)
+      match checked_sub(id(-1), id(-1)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-1), id(-1)) == 1)
+      assert(omul(-1, -1) == 1)
+      match checked_mul(id(-1), id(-1)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-1), id(-1)) == 1)
+      assert(odiv(-1, -1) == 1)
+      match checked_div(id(-1), id(-1)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(orem(-1, -1) == 0)
+      assert((id(-1) == id(-1)) == true)
+      assert((id(-1) != id(-1)) == false)
+      assert((id(-1) < id(-1)) == false)
+      assert((id(-1) <= id(-1)) == true)
+      assert((id(-1) > id(-1)) == false)
+      assert((id(-1) >= id(-1)) == true)
+      assert((id(-1) & id(-1)) == -1)
+      assert((id(-1) | id(-1)) == -1)
+      assert((id(-1) ^ id(-1)) == 0)
+      assert(wrapping_add(id(-1), id(-7)) == -8)
+      assert(oadd(-1, -7) == -8)
+      match checked_add(id(-1), id(-7)) is
+         when Some(v) => assert(v == -8)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-1), id(-7)) == 6)
+      assert(osub(-1, -7) == 6)
+      match checked_sub(id(-1), id(-7)) is
+         when Some(v) => assert(v == 6)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-1), id(-7)) == 7)
+      assert(omul(-1, -7) == 7)
+      match checked_mul(id(-1), id(-7)) is
+         when Some(v) => assert(v == 7)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-1), id(-7)) == 0)
+      assert(odiv(-1, -7) == 0)
+      match checked_div(id(-1), id(-7)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(-1, -7) == -1)
+      assert((id(-1) == id(-7)) == false)
+      assert((id(-1) != id(-7)) == true)
+      assert((id(-1) < id(-7)) == false)
+      assert((id(-1) <= id(-7)) == false)
+      assert((id(-1) > id(-7)) == true)
+      assert((id(-1) >= id(-7)) == true)
+      assert((id(-1) & id(-7)) == -7)
+      assert((id(-1) | id(-7)) == -1)
+   end
+   test "t31" is
+      assert((id(-1) ^ id(-7)) == 6)
+      assert(oshr(-1, 0) == -1)
+      assert(oshl(-1, 0) == -1)
+      assert(oshr(-1, 1) == -1)
+      assert(oshl(-1, 1) == -2)
+      assert(oshr(-1, 15) == -1)
+      assert(oshl(-1, 15) == -32768)
+      match i8.try_from(id(-1)) is
+         when Ok(v) => assert(v == -1)
+         when Err(_) => assert(false)
+      end
+      assert(u8.try_from(id(-1)).is_err())
+      match i64.try_from(id(-1)) is
+         when Ok(v) => assert(v == -1)
+         when Err(_) => assert(false)
+      end
+      assert(u64.try_from(id(-1)).is_err())
+      assert(wrapping_add(id(-7), id(-32768)) == 32761)
+      match checked_add(id(-7), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_sub(id(-7), id(-32768)) == 32761)
+      assert(osub(-7, -32768) == 32761)
+      match checked_sub(id(-7), id(-32768)) is
+         when Some(v) => assert(v == 32761)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-7), id(-32768)) == -32768)
+      match checked_mul(id(-7), id(-32768)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(-7), id(-32768)) == 0)
+      assert(odiv(-7, -32768) == 0)
+      match checked_div(id(-7), id(-32768)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(-7, -32768) == -7)
+      assert((id(-7) == id(-32768)) == false)
+      assert((id(-7) != id(-32768)) == true)
+      assert((id(-7) < id(-32768)) == false)
+      assert((id(-7) <= id(-32768)) == false)
+      assert((id(-7) > id(-32768)) == true)
+      assert((id(-7) >= id(-32768)) == true)
+      assert((id(-7) & id(-32768)) == -32768)
+      assert((id(-7) | id(-32768)) == -7)
+      assert((id(-7) ^ id(-32768)) == 32761)
+      assert(wrapping_add(id(-7), id(32767)) == 32760)
+      assert(oadd(-7, 32767) == 32760)
+      match checked_add(id(-7), id(32767)) is
+         when Some(v) => assert(v == 32760)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-7), id(32767)) == 32762)
+      match checked_sub(id(-7), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_mul(id(-7), id(32767)) == -32761)
+   end
+   test "t32" is
+      match checked_mul(id(-7), id(32767)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(-7), id(32767)) == 0)
+      assert(odiv(-7, 32767) == 0)
+      match checked_div(id(-7), id(32767)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(-7, 32767) == -7)
+      assert((id(-7) == id(32767)) == false)
+      assert((id(-7) != id(32767)) == true)
+      assert((id(-7) < id(32767)) == true)
+      assert((id(-7) <= id(32767)) == true)
+      assert((id(-7) > id(32767)) == false)
+      assert((id(-7) >= id(32767)) == false)
+      assert((id(-7) & id(32767)) == 32761)
+      assert((id(-7) | id(32767)) == -1)
+      assert((id(-7) ^ id(32767)) == -32762)
+      assert(wrapping_add(id(-7), id(0)) == -7)
+      assert(oadd(-7, 0) == -7)
+      match checked_add(id(-7), id(0)) is
+         when Some(v) => assert(v == -7)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-7), id(0)) == -7)
+      assert(osub(-7, 0) == -7)
+      match checked_sub(id(-7), id(0)) is
+         when Some(v) => assert(v == -7)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-7), id(0)) == 0)
+      assert(omul(-7, 0) == 0)
+      match checked_mul(id(-7), id(0)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert((id(-7) == id(0)) == false)
+      assert((id(-7) != id(0)) == true)
+      assert((id(-7) < id(0)) == true)
+      assert((id(-7) <= id(0)) == true)
+      assert((id(-7) > id(0)) == false)
+      assert((id(-7) >= id(0)) == false)
+      assert((id(-7) & id(0)) == 0)
+      assert((id(-7) | id(0)) == -7)
+      assert((id(-7) ^ id(0)) == -7)
+      assert(wrapping_add(id(-7), id(1)) == -6)
+      assert(oadd(-7, 1) == -6)
+      match checked_add(id(-7), id(1)) is
+         when Some(v) => assert(v == -6)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-7), id(1)) == -8)
+      assert(osub(-7, 1) == -8)
+      match checked_sub(id(-7), id(1)) is
+         when Some(v) => assert(v == -8)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-7), id(1)) == -7)
+      assert(omul(-7, 1) == -7)
+   end
+   test "t33" is
+      match checked_mul(id(-7), id(1)) is
+         when Some(v) => assert(v == -7)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-7), id(1)) == -7)
+      assert(odiv(-7, 1) == -7)
+      match checked_div(id(-7), id(1)) is
+         when Some(v) => assert(v == -7)
+         when None => assert(false)
+      end
+      assert(orem(-7, 1) == 0)
+      assert((id(-7) == id(1)) == false)
+      assert((id(-7) != id(1)) == true)
+      assert((id(-7) < id(1)) == true)
+      assert((id(-7) <= id(1)) == true)
+      assert((id(-7) > id(1)) == false)
+      assert((id(-7) >= id(1)) == false)
+      assert((id(-7) & id(1)) == 1)
+      assert((id(-7) | id(1)) == -7)
+      assert((id(-7) ^ id(1)) == -8)
+      assert(wrapping_add(id(-7), id(3)) == -4)
+      assert(oadd(-7, 3) == -4)
+      match checked_add(id(-7), id(3)) is
+         when Some(v) => assert(v == -4)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-7), id(3)) == -10)
+      assert(osub(-7, 3) == -10)
+      match checked_sub(id(-7), id(3)) is
+         when Some(v) => assert(v == -10)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-7), id(3)) == -21)
+      assert(omul(-7, 3) == -21)
+      match checked_mul(id(-7), id(3)) is
+         when Some(v) => assert(v == -21)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-7), id(3)) == -2)
+      assert(odiv(-7, 3) == -2)
+      match checked_div(id(-7), id(3)) is
+         when Some(v) => assert(v == -2)
+         when None => assert(false)
+      end
+      assert(orem(-7, 3) == -1)
+      assert((id(-7) == id(3)) == false)
+      assert((id(-7) != id(3)) == true)
+      assert((id(-7) < id(3)) == true)
+      assert((id(-7) <= id(3)) == true)
+      assert((id(-7) > id(3)) == false)
+      assert((id(-7) >= id(3)) == false)
+      assert((id(-7) & id(3)) == 1)
+      assert((id(-7) | id(3)) == -5)
+      assert((id(-7) ^ id(3)) == -6)
+      assert(wrapping_add(id(-7), id(10922)) == 10915)
+      assert(oadd(-7, 10922) == 10915)
+      match checked_add(id(-7), id(10922)) is
+         when Some(v) => assert(v == 10915)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-7), id(10922)) == -10929)
+   end
+   test "t34" is
+      assert(osub(-7, 10922) == -10929)
+      match checked_sub(id(-7), id(10922)) is
+         when Some(v) => assert(v == -10929)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-7), id(10922)) == -10918)
+      match checked_mul(id(-7), id(10922)) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(wrapping_div(id(-7), id(10922)) == 0)
+      assert(odiv(-7, 10922) == 0)
+      match checked_div(id(-7), id(10922)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(orem(-7, 10922) == -7)
+      assert((id(-7) == id(10922)) == false)
+      assert((id(-7) != id(10922)) == true)
+      assert((id(-7) < id(10922)) == true)
+      assert((id(-7) <= id(10922)) == true)
+      assert((id(-7) > id(10922)) == false)
+      assert((id(-7) >= id(10922)) == false)
+      assert((id(-7) & id(10922)) == 10920)
+      assert((id(-7) | id(10922)) == -5)
+      assert((id(-7) ^ id(10922)) == -10925)
+      assert(wrapping_add(id(-7), id(-1)) == -8)
+      assert(oadd(-7, -1) == -8)
+      match checked_add(id(-7), id(-1)) is
+         when Some(v) => assert(v == -8)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-7), id(-1)) == -6)
+      assert(osub(-7, -1) == -6)
+      match checked_sub(id(-7), id(-1)) is
+         when Some(v) => assert(v == -6)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-7), id(-1)) == 7)
+      assert(omul(-7, -1) == 7)
+      match checked_mul(id(-7), id(-1)) is
+         when Some(v) => assert(v == 7)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-7), id(-1)) == 7)
+      assert(odiv(-7, -1) == 7)
+      match checked_div(id(-7), id(-1)) is
+         when Some(v) => assert(v == 7)
+         when None => assert(false)
+      end
+      assert(orem(-7, -1) == 0)
+      assert((id(-7) == id(-1)) == false)
+      assert((id(-7) != id(-1)) == true)
+      assert((id(-7) < id(-1)) == true)
+      assert((id(-7) <= id(-1)) == true)
+      assert((id(-7) > id(-1)) == false)
+      assert((id(-7) >= id(-1)) == false)
+      assert((id(-7) & id(-1)) == -7)
+      assert((id(-7) | id(-1)) == -1)
+      assert((id(-7) ^ id(-1)) == 6)
+      assert(wrapping_add(id(-7), id(-7)) == -14)
+   end
+   test "t35" is
+      assert(oadd(-7, -7) == -14)
+      match checked_add(id(-7), id(-7)) is
+         when Some(v) => assert(v == -14)
+         when None => assert(false)
+      end
+      assert(wrapping_sub(id(-7), id(-7)) == 0)
+      assert(osub(-7, -7) == 0)
+      match checked_sub(id(-7), id(-7)) is
+         when Some(v) => assert(v == 0)
+         when None => assert(false)
+      end
+      assert(wrapping_mul(id(-7), id(-7)) == 49)
+      assert(omul(-7, -7) == 49)
+      match checked_mul(id(-7), id(-7)) is
+         when Some(v) => assert(v == 49)
+         when None => assert(false)
+      end
+      assert(wrapping_div(id(-7), id(-7)) == 1)
+      assert(odiv(-7, -7) == 1)
+      match checked_div(id(-7), id(-7)) is
+         when Some(v) => assert(v == 1)
+         when None => assert(false)
+      end
+      assert(orem(-7, -7) == 0)
+      assert((id(-7) == id(-7)) == true)
+      assert((id(-7) != id(-7)) == false)
+      assert((id(-7) < id(-7)) == false)
+      assert((id(-7) <= id(-7)) == true)
+      assert((id(-7) > id(-7)) == false)
+      assert((id(-7) >= id(-7)) == true)
+      assert((id(-7) & id(-7)) == -7)
+      assert((id(-7) | id(-7)) == -7)
+      assert((id(-7) ^ id(-7)) == 0)
+      assert(oshr(-7, 0) == -7)
+      assert(oshl(-7, 0) == -7)
+      assert(oshr(-7, 1) == -4)
+      assert(oshl(-7, 1) == -14)
+      assert(oshr(-7, 15) == -1)
+      match i8.try_from(id(-7)) is
+         when Ok(v) => assert(v == -7)
+         when Err(_) => assert(false)
+      end
+      assert(u8.try_from(id(-7)).is_err())
+      match i64.try_from(id(-7)) is
+         when Ok(v) => assert(v == -7)
+         when Err(_) => assert(false)
+      end
+      assert(u64.try_from(id(-7)).is_err())
+   end
+end

@@ -1,6 +1,6 @@
 # Porting C to Segl
 
-This guide uses the example in `examples/porting/c/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
+This guide uses the example in `examples/porting/c/`. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
 
 ## Concept map
 
@@ -93,4 +93,4 @@ C `volatile` access to a hardware register has no Segl keyword. Version 1 reache
 - Macros, unions and header files as C writes them.
 - Function pointers, `goto` and `volatile` as C writes them.
 - Hardware access, until a bridge interface is accepted.
-- Any claim that this port compiles. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
+- Any claim that this port compiles. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.

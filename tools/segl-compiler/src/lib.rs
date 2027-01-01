@@ -4,10 +4,12 @@ use std::path::Path;
 
 mod ast;
 mod check;
+mod codegen;
 mod error;
 mod interp;
 mod lex;
 mod lower;
+pub mod native;
 mod own;
 mod parse;
 mod project;

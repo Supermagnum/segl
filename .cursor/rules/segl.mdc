@@ -17,5 +17,5 @@ alwaysApply: false
 - `match` must cover every case (`T7`).
 - An unused `Result` is a compile error (`T13`).
 - Range values must stay inside the declared range (`T2`).
-- `seglc` checks Segl and runs tests in an interpreter. It produces no machine code. The compiler produces machine code itself. It does not translate Segl to Rust.
+- `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs. The compiler produces machine code itself. It does not translate Segl to Rust.
 - Do not add keys, PINs, recovery keys, or signatures to examples.

@@ -1,6 +1,6 @@
 # Moving a computer vision library toward Segl
 
-This guide is a plan. It is not a finished port. OpenCV has not been ported. The example in `examples/porting/opencv/` was written from scratch. It does not copy OpenCV code. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
+This guide is a plan. It is not a finished port. OpenCV has not been ported. The example in `examples/porting/opencv/` was written from scratch. It does not copy OpenCV code. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
 
 ## Why it matters
 
@@ -132,4 +132,4 @@ The example uses a small `Side` so the product fits in `i32` and in `usize` on e
 - A full OpenCV port.
 - Camera capture, GPU kernels and SIMD (`T27`).
 - A decoder service, until services and an accepted sandbox exist.
-- Any claim that the example compiles. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
+- Any claim that the example compiles. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.

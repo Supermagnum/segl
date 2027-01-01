@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use segl_compiler::sir::FnKind;
-use segl_compiler::{lower_path, run_one, runnable, Error, Program, INTERNAL};
+use segl_compiler::{compile, run_one, runnable, Error, Program, INTERNAL};
 
 fn usage(m: &str) -> ExitCode {
     eprintln!("{m}");
@@ -28,16 +28,23 @@ fn main() -> ExitCode {
         eprintln!("{path}: no such file or folder");
         return ExitCode::from(2);
     }
-    let prog = match lower_path(Path::new(path)) {
-        Ok(p) => p,
+    let checked = match compile(Path::new(path)) {
+        Ok(c) => c,
         Err(e) => return print_errs(&e),
     };
+    if cmd == "build" {
+        return match segl_compiler::native::build(&checked) {
+            Ok(out) => {
+                println!("built {}", out.display());
+                eprintln!("warning: this program is unsigned and not sandboxed");
+                ExitCode::SUCCESS
+            }
+            Err(e) => print_errs(&e),
+        };
+    }
+    let prog = checked.program;
     if cmd == "check" {
         return ExitCode::SUCCESS;
-    }
-    if cmd == "build" {
-        eprintln!("{path}:1:1: not supported yet: build");
-        return ExitCode::from(1);
     }
     if let Err(e) = runnable(&prog) {
         return print_errs(&e);

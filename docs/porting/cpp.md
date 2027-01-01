@@ -1,6 +1,6 @@
 # Porting C++ to Segl
 
-This guide uses the example in `examples/porting/cpp/`. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code.
+This guide uses the example in `examples/porting/cpp/`. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
 
 ## Concept map
 

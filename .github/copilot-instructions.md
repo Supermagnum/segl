@@ -1,6 +1,6 @@
 # Copilot instructions for Segl
 
-The specification is `SPECIFICATION.md`. It is the only source of truth. `seglc` checks Segl and runs tests in an interpreter. It produces no machine code. The specified compiler produces machine code itself. It does not translate Segl to Rust.
+The specification is `SPECIFICATION.md`. It is the only source of truth. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs. The specified compiler produces machine code itself. It does not translate Segl to Rust.
 
 Never invent language features, functions, error codes, or file fields. If the specification has no answer, report a gap. Do not fill gaps from Rust or Ada unless the specification says Segl behaves the same way.
 

@@ -1,0 +1,12 @@
+[package]
+name = "segl-rt"
+version = "0.7.0"
+edition = "2021"
+publish = false
+description = "Runtime for Segl programs on linux-x86_64. tools/segl-compiler/build.rs builds it."
+license = "UNLICENSED"
+
+[lib]
+crate-type = ["lib"]
+test = false
+doctest = false
