@@ -1,0 +1,17 @@
+[package]
+name = "segl-compiler"
+version = "0.7.0"
+edition = "2021"
+publish = false
+description = "Segl compiler. Stage 1 is the lexer and parser."
+license = "UNLICENSED"
+
+[lib]
+name = "segl_compiler"
+path = "src/lib.rs"
+
+[[bin]]
+name = "seglc"
+path = "src/bin/seglc.rs"
+
+[dependencies]

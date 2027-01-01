@@ -1,0 +1,9 @@
+-- test: G1-1
+-- expect: compile-fail
+-- error: E0001 at 7:22
+container body Test
+
+   fn f() is
+      let x := 1 < 2 < 3
+   end
+end

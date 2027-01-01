@@ -2,11 +2,11 @@
 
 Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It combines ownership, range types, contracts, and signed containers. Segl has its own compiler. That compiler checks Segl, lowers it to SIR, and produces machine code. It is written in Rust for now. A user of a finished compiler does not need Rust.
 
-Status: the specification is a draft. No Segl compiler exists. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft. A lexer and parser exist in `tools/segl-compiler`. They do not yet check names, types or ownership, and they do not produce machine code. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
-This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. It has not been compiled, because no compiler exists.
+This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. It has been parsed. It has not been compiled.
 
 ```segl
 type Level is range 0 .. 5
@@ -37,7 +37,7 @@ A value outside `0 .. 5` must not be stored in `Level`. The `pre` contract is ch
 - **Signed containers.** A loader refuses a container whose signature or file hashes do not match (`L-SIG`, `L-HASH`).
 - **Sealed containers.** A sealed container stays encrypted until an enrolled key unlocks it. This is specified, not built.
 - **Post-quantum options.** Hybrid signatures and encryption are specified. Those algorithms are still `proposed`, so a release tool cannot use them yet.
-- **Optional GPU-accelerated compiling.** `--accel gpu` is a compiler option. It does not run Segl programs on a GPU. No compiler exists yet.
+- **Optional GPU-accelerated compiling.** `--accel gpu` is a compiler option. It does not run Segl programs on a GPU. GPU support is not built.
 
 ## Status
 
@@ -88,7 +88,7 @@ Rust and Cargo do have integrity checks. The difference is who is named, and whe
 
 ## Example use: computer vision
 
-A computer vision library such as OpenCV reads image files from untrusted sources. [docs/porting/opencv.md](docs/porting/opencv.md) is a plan for moving the parts that read those files first. It is a plan, not a finished port. No Segl compiler exists, and OpenCV has not been ported.
+A computer vision library such as OpenCV reads image files from untrusted sources. [docs/porting/opencv.md](docs/porting/opencv.md) is a plan for moving the parts that read those files first. It is a plan, not a finished port. The current compiler stage only parses. OpenCV has not been ported.
 
 ## Porting guides
 

@@ -1,6 +1,6 @@
 # Copilot instructions for Segl
 
-The specification is `SPECIFICATION.md`. It is the only source of truth. No Segl compiler exists yet. Do not claim that Segl code compiles. The specified compiler produces machine code itself. It does not translate Segl to Rust.
+The specification is `SPECIFICATION.md`. It is the only source of truth. A lexer and parser exist. They do not compile Segl. Do not claim that Segl code compiles. The specified compiler produces machine code itself. It does not translate Segl to Rust.
 
 Never invent language features, functions, error codes, or file fields. If the specification has no answer, report a gap. Do not fill gaps from Rust or Ada unless the specification says Segl behaves the same way.
 

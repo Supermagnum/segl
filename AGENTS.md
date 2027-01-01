@@ -10,10 +10,10 @@ Segl is a draft programming language. It combines ownership, range types, contra
 
 - The specification is a draft, version 0.7.0.
 - Segl has its own compiler design. The compiler checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust.
-- No Segl compiler exists yet.
-- Do not claim that any Segl code compiles, parses, or runs.
+- A lexer and parser exist in `tools/segl-compiler`. The program name is `seglc`. They parse Segl source. They do not check names, types, ranges, contracts or ownership, and they do not produce SIR or machine code.
+- Do not claim that any Segl code compiles or runs.
 - A container tool exists in `tools/segl-container`. It does not compile Segl source.
-- The grammar and language examples have not been checked by a compiler.
+- The examples in `examples/` and the complete Segl examples in the specification have been parsed. They have not been compiled.
 - Do not call Segl, or software written in it, "secure", "tamper-proof" or "unhackable". Say what is checked, when, and what is not.
 
 ## Where things are
@@ -35,6 +35,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |
 | `docs/ai-testing.md` | How to plan leak tests, illegal-operation tests and fuzzing. |
 | `tools/segl-container/` | Container pack, sign, attach, verify and verify-source tool. |
+| `tools/segl-compiler/` | Segl compiler. Stage 1 is the lexer and parser. |
 | `tests/keys/` | Published test keys. Never trust them. |
 
 ## Working rules

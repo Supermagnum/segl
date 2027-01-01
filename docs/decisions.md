@@ -82,6 +82,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B12 | Segl has its own compiler. It checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust and does not need `rustc` to build a Segl program. The first compiler is written in Rust. Cranelift is the first machine-code generator, behind a small interface. The first target is `linux-x86_64`. | 1, 6.1 `M6`, 9 `N15`, 13, 14, 17 | Used in the draft. The old design is replaced. |
 | B13 | `toolchain.rustc` is replaced by `toolchain.backend`, which holds the name and version of the machine-code generator. A library pack writes `none`. | 9.3 `N15` | Used in the draft. Sections 9 to 12 stay drafts (`Z3`). |
 | B14 | Ownership is checked on SIR along every path. The new rules `M23` to `M32` do not conflict with `M1` to `M22` or with the current examples. `M28` uses `E0301`. `M30` uses `E0201`. | 6.1 | Used in the draft |
+| B15 | The compiler program is `seglc` in `tools/segl-compiler`. Section 14.5 still names `segl` for check and build. | 14.5 | Used. The owner asked for `seglc`. |
 
 ## Open questions
 
@@ -176,3 +177,6 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V25 | `segl pack` refuses an extra top-level `.segl` file with a usage error. | Provisional |
 | V26 | A library pack writes `toolchain.backend` as `none`, because this draft packs no machine code. | Provisional |
 | V29 | If the compiler cannot prove a use is safe, it refuses with the code of the rule that would be broken: `E0301`, `E0302` or `E0303`. `M32` itself names no new code. | Provisional |
+| V30 | A source file may be at most 1 MiB. Nesting of `(`, `[`, `{` and `<` may be at most 256. A larger file or deeper nesting is refused. The specification names no error code for these limits. | Provisional |
+| V31 | After `.`, a keyword such as `new` is accepted as a name, because section 5.5 uses `String.new` and `Vec.new` while `new` is a keyword. | Provisional |
+| V32 | A column counts Unicode scalar values, starting from 1. | Provisional |

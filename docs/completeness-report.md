@@ -8,7 +8,7 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, this round's `N8` and `T27` rules, and the own-compiler design. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. No compiler exists. The porting examples were checked only by reading. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them. The old design that translated Segl to Rust is replaced.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, this round's `N8` and `T27` rules, and the own-compiler design. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. A lexer and parser exist. They do not compile. The porting examples were parsed, not compiled. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them. The old design that translated Segl to Rust is replaced.
 
 ## Build steps
 
@@ -19,7 +19,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | 3. Xous loader | Only after step 2. | No | Hosted mode is development only. Xous image format and token I/O stay open. |
 | 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. Linux TPM records are named. Xous storage stays open. |
 | 5. Sealing | Only after a loader path exists. | No | Slot message and recovery text are defined. `presence_key` bytes, Argon2id parameters and real-token settings still wait. |
-| 6. Lexer and parser | Yes. | No | No parser exists. Fragments are marked. |
+| 6. Lexer and parser | Yes. | Yes for parse of current examples. | A lexer and parser exist. Examples and complete specification examples parse. Name checks are not built. |
 | 7. Names, types, ranges, SIR, ownership and contracts | Only after a parser. | No | Literal typing, SIR and ownership on SIR are defined. Ownership tests are stored. Most other tests are listed, not stored as files. |
 | 8. Machine code for `linux-x86_64` | Only after step 7. | No | Cranelift is named. No compiler exists. |
 | 9. Tasks, protected objects and channels | Only after step 8. | No | Channel rules are defined. Tests are not stored as files. |
@@ -76,6 +76,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 13.2 | `usize` and later loaders. | Already defined. | closed | 13.2 |
 | major | 14.3 | Missing error codes. | Add codes for new rules. | partly closed | 14.3. `E0405` names an extra or wrongly named top-level `.segl` file. `M32` refuses a program and names no new code (`V29`). Some old rules still share a general code. |
 | major | 4.6 `G11` | `G11` says unary `*` reads the referenced value. The grammar allows `*r := value`. The specification does not say whether a write through `*` is allowed. | Owner decision. | open | |
+| major | 3.2, 4.6, 5.5 | `new` is a keyword. Section 5.5 uses `String.new`, `Vec.new` and `Secret.new`. The grammar postfix form is `.` followed by `NAME`, and `NAME` is not a keyword. | Owner decision. The parser accepts a keyword after `.` (`V31`). | open | |
 | major | 14.5 | Command options. | Define seal and slot commands. | closed | 14.5, 14.5.1 |
 | major | 16.2, 16.3 | Tests without exact results. | Add table rows. | partly closed | 16. Ownership tests `M1-1`, `M2-1`, `M3-1` and `M23-1` to `M32-1` are stored. Most other tests are still not stored as files. |
 | major | 16.2 test T2-1 | Wrong column. | Already corrected. | closed | 16.2 |
@@ -133,7 +134,7 @@ Used in this round: exact specification and body files in `N8`, extra top-level 
 
 ## What could not be checked
 
-- No Segl compiler or parser exists. Language examples and porting guides were checked by reading.
+- A lexer and parser exist. They parsed the examples and the complete specification examples. Names, types, ownership, SIR and machine code are not built. Language examples were not compiled or run.
 - Container tool tests were run after the `toolchain.backend` change. `cargo test --features test-signing --offline` passed: library unit test 1, `container` 34, `gpg` 1, `release` 4, `signing` 11, `source` 15. `cargo test --offline` passed: `release` 4. The older file `docs/test-signing-results.md` was not changed.
 - Fuzz tests, sealing, rollback and program start were not run. No fuzzer was written.
 - Leak tests and illegal-operation tests for Segl programs were not run. No compiler exists.
