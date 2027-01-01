@@ -1,0 +1,21 @@
+---
+description: Checklist for Segl source files
+globs: **/*.segl
+alwaysApply: false
+---
+
+# Segl source checklist
+
+- Read `SPECIFICATION.md` before you edit a `.segl` file. It is the specification.
+- Use only syntax and names that the specification defines or already uses in its examples.
+- If a construct is missing from the specification, stop and report a gap. Do not copy Rust or Ada.
+- Cite rule identifiers such as `T2` or `C5`. Do not renumber them.
+- A specification file starts with `container Name version X.Y.Z` and ends with `end`.
+- A body file starts with `container body Name` and ends with `end`.
+- Assignment uses `:=`. Blocks close with `end`. Comments start with `--`.
+- A contract in the body must match the contract in the specification (`C5`).
+- `match` must cover every case (`T7`).
+- An unused `Result` is a compile error (`T13`).
+- Range values must stay inside the declared range (`T2`).
+- Do not claim that the file compiles. No Segl compiler exists yet.
+- Do not add keys, PINs, recovery keys, or signatures to examples.

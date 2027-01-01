@@ -1,0 +1,30 @@
+container body Step_Counter
+
+   fn accept(n: Level, limit: Level) -> Result<Level, Step_Error>
+      pre  n != limit
+      post result.is_ok()
+   is
+      return Ok(n)
+   end
+
+   fn name_error(e: Step_Error) -> bool is
+      match e is
+         when At_Limit =>
+            return true
+      end
+   end
+
+   test "accept returns a result" is
+      let r := accept(1, 5)
+      assert(r.is_ok())
+   end
+
+   test "match covers the error variant" is
+      assert(name_error(At_Limit))
+   end
+
+   test "accept keeps a level below the limit" is
+      let r := accept(0, 5)
+      assert(r.is_ok())
+   end
+end

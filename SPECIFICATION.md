@@ -1,0 +1,1813 @@
+# Segl Language Specification
+
+**Version:** 0.4.0 (draft)
+**Date:** 1 January 2027
+**Name:** "Segl" (Norwegian for "seal") is a working title.
+
+Segl is a memory-safe programming language that combines Rust's ownership with Ada's range types and contracts. Every program ships in an OpenPGP-signed container, so tampering is detected before the program runs. A container can also be encrypted until a hardware token unlocks it.
+
+> **Repository:** Codeberg (<https://codeberg.org>) is the preferred home for this specification, the code examples and the documentation. See [section 15](#15-repository-and-contributions), including Codeberg's rule on AI-generated code.
+
+> **Draft status:** The grammar, examples and binary formats in this version have not been checked by a parser or an implementation. If the prose and the grammar disagree, report it as a defect.
+
+## Contents
+
+1. [Scope and terms](#1-scope-and-terms)
+2. [Threat model](#2-threat-model)
+3. [Lexical structure](#3-lexical-structure)
+4. [Grammar](#4-grammar)
+5. [Types and expressions](#5-types-and-expressions)
+6. [Ownership, contracts and faults](#6-ownership-contracts-and-faults)
+7. [Tasks and communication](#7-tasks-and-communication)
+8. [Containers and permissions](#8-containers-and-permissions)
+9. [Signed container format](#9-signed-container-format)
+10. [Loading and trust](#10-loading-and-trust)
+11. [Cryptography and post-quantum support](#11-cryptography-and-post-quantum-support)
+12. [Sealed containers](#12-sealed-containers)
+13. [Bridges, targets and hardening](#13-bridges-targets-and-hardening)
+14. [Compiler, GPU acceleration and tools](#14-compiler-gpu-acceleration-and-tools)
+15. [Repository and contributions](#15-repository-and-contributions)
+16. [Conformance tests](#16-conformance-tests)
+17. [Build plan](#17-build-plan)
+18. [Open decisions](#18-open-decisions)
+19. [References](#19-references)
+
+---
+
+## 1. Scope and terms
+
+Segl targets Xous-class embedded devices, servers and desktops from one source language. The compiler translates Segl to Rust, and `rustc` produces native code.
+
+**MUST**, **SHOULD** and **MAY** mark requirements, recommendations and options. Rules have identifiers such as `T2`, which tests refer to.
+
+| Term | Meaning |
+|---|---|
+| Container | The unit of source, compilation, signing and distribution |
+| Program | A container that runs as its own process |
+| Service | A container that runs as its own process and answers messages |
+| Library | A container whose source is compiled into another container |
+| Bridge | A typed interface to hardware or the operating system |
+| Loader | The component that verifies and starts containers |
+| Publisher | Whoever signs a container |
+| Device owner | Whoever controls the device's root key and trust policy |
+| Fault | A failed run-time check, which ends the process |
+| Sealed | Encrypted until an enrolled key unlocks it |
+
+---
+
+## 2. Threat model
+
+| Threat | Protection | Section |
+|---|---|---|
+| Container changed in storage or transit | Signature over a manifest of hashes | 9, 10 |
+| Old, vulnerable version reinstalled | Stored version counter | 10 |
+| Device stolen while powered off | Encryption unlocked by a hardware token | 12 |
+| Recorded data decrypted by a future quantum computer | Hybrid post-quantum algorithms | 11 |
+| Memory bugs in application code | Ownership and run-time checks | 6 |
+| Faulty or hostile driver or parser | Separate process, listed permissions | 8, 13 |
+
+These are **outside** the threat model:
+
+- A stolen signing key, or a publisher who signs malicious code.
+- Physical attacks on a running or unlocked device.
+- Flaws in the CPU or boot ROM.
+- A replaced loader on a device without secure boot.
+
+---
+
+## 3. Lexical structure
+
+- **X1.** Source files are UTF-8 without a byte order mark. Line endings are LF. CRLF is accepted and treated as LF. A byte order mark, invalid UTF-8, or a lone CR is `E0002`.
+- **X2.** Identifiers are ASCII. Names are case-sensitive. A non-ASCII identifier is `E0002`.
+- **X3.** Bidirectional control characters are rejected everywhere, including in comments and strings.
+- **X4.** Comments start with `--` and run to the end of the line. There are no block comments.
+- **X5.** The bidirectional control characters are U+061C, U+200E, U+200F, U+202A to U+202E, and U+2066 to U+2069.
+
+### 3.1 Tokens
+
+```ebnf
+letter    = "A" … "Z" | "a" … "z" ;
+digit     = "0" … "9" ;
+hexdigit  = digit | "A" … "F" | "a" … "f" ;
+bindigit  = "0" | "1" ;
+character = any Unicode scalar value except '"', "\", CR, LF
+            and a bidirectional control character ;
+NAME      = letter { letter | digit | "_" } ;      (* and not a keyword *)
+INT       = digit { digit | "_" }
+          | "0x" hexdigit { hexdigit | "_" }
+          | "0b" bindigit { bindigit | "_" } ;
+DECIMAL   = digit { digit } "." digit { digit } ;
+DURATION  = INT [ " " ] ( "ns" | "us" | "ms" | "s" ) ;
+STRING    = '"' { character | escape } '"' ;
+escape    = "\n" | "\t" | "\\" | "\"" | "\0" | "\x" hexdigit hexdigit ;
+SEMVER    = INT "." INT "." INT ;
+MINVER    = INT "." INT ;
+```
+
+`SEMVER` and `MINVER` are recognised only after `version` and after the name in a `use` clause.
+
+- **X6.** The lexer uses the longest match. An underscore in `INT` is ignored and MUST NOT be the first or last character of that integer.
+- **X7.** `DURATION` is one token. At most one space may stand between the integer and the unit. `100ms` and `100 ms` are the same duration.
+- **X8.** Outside a `version` or `use` clause, `1.2` is `DECIMAL`. `1.2.3` is a syntax error.
+
+### 3.2 Keywords
+
+```text
+all       and       any       at        body      bool      break
+bridge    const     container continue  delta     elsif     else
+end       enum      every     false     fn        for       if
+impl      in        invariant is        layout    let       loop
+match     mut       new       not       or        post      pre
+priority  private   profile   protected range     record    requires
+return    select    self      signed_by stack     task      test
+then      trait     true      type      use       version   when
+while     within
+```
+
+### 3.3 Line endings
+
+A line ending produces the token `NL`, except in these places, where it is ignored:
+
+- Inside `(`…`)`, `[`…`]` and `{`…`}`.
+- After a binary operator, `,`, `:=` or `->`.
+- On an empty line, or a line that holds only a comment.
+
+---
+
+## 4. Grammar
+
+Notation: `{ x }` is zero or more, `[ x ]` is optional, `|` separates alternatives, and quoted text is literal.
+
+### 4.1 Files and containers
+
+```ebnf
+spec_file   = "container" NAME "version" SEMVER NL
+              { clause NL } { declaration NL } "end" { NL } ;
+body_file   = "container" "body" NAME NL
+              { declaration NL } "end" { NL } ;
+
+clause      = "profile" ( "embedded" | "server" )
+            | "requires" permission
+            | "use" NAME MINVER "signed_by" STRING ;
+permission  = NAME { "." NAME } [ "(" named_arg { "," named_arg } ")" ] ;
+named_arg   = NAME "=>" expression ;
+```
+
+`embedded` and `server` are ordinary names that have a meaning only after `profile`.
+
+A container specification file MUST include `profile`. A missing `profile` is `E0208` (`T22`). The grammar still allows the clause to be absent. A single-file test may omit the specification file (`T22`).
+
+### 4.2 Declarations
+
+```ebnf
+declaration = type_decl | const_decl | fn_decl | trait_decl | impl_decl
+            | protected_decl | task_decl | bridge_decl | test_decl ;
+
+const_decl  = "const" NAME ":" type ":=" expression ;
+
+type_decl   = "type" NAME [ generics ] "is" type_def ;
+type_def    = "private"
+            | "new" type [ "range" bounds ]
+            | "range" bounds
+            | "delta" expression "range" bounds
+            | "enum" NL { variant NL } "end"
+            | "record" [ "layout" type ] NL { field NL }
+              { "invariant" expression NL } "end" ;
+bounds      = expression ".." expression ;
+variant     = NAME [ "(" NAME ":" type { "," NAME ":" type } ")" ] ;
+field       = NAME ":" type [ "at" INT ".." INT ] ;
+
+generics    = "<" NAME [ ":" bound ] { "," NAME [ ":" bound ] } ">" ;
+bound       = NAME { "+" NAME } ;
+
+fn_decl     = signature [ [ NL ] "is" NL block "end" ] ;
+signature   = "fn" NAME [ generics ] "(" [ params ] ")" [ "->" type ]
+              { NL contract } ;
+params      = param { "," param } ;
+param       = [ "&" [ "mut" ] ] "self" | NAME ":" type ;
+contract    = ( "pre" | "post" ) expression ;
+post_name   = "result" | "old" "(" expression ")" ;
+
+trait_decl  = "trait" NAME [ generics ] NL { fn_decl NL } "end" ;
+impl_decl   = "impl" [ generics ] [ type "for" ] type NL
+              { fn_decl NL } "end" ;
+
+protected_decl = "protected" NAME "is" NL
+                 { NAME ":" type ":=" expression NL }
+                 { fn_decl NL } "end" ;
+task_decl   = "task" NAME [ "stack" INT ] [ "priority" INT ] "is" NL
+              block "end" ;
+bridge_decl = "bridge" NAME NL { "requires" permission NL }
+              { signature NL } "end" ;
+test_decl   = "test" STRING "is" NL block "end" ;
+```
+
+### 4.3 Types
+
+```ebnf
+type        = "&" [ "mut" ] type
+            | "[" type [ ";" expression ] "]"
+            | "(" [ type { "," type } ] ")"
+            | "bool"
+            | NAME { "." NAME } [ "<" type { "," type } ">" ] ;
+```
+
+### 4.4 Statements
+
+```ebnf
+block       = { statement NL } ;
+statement   = "let" [ "mut" ] pattern [ ":" type ] ":=" expression
+            | "return" [ expression ]
+            | "break" | "continue"
+            | if_stmt | match_stmt | loop_stmt | select_stmt
+            | expression [ assign_op expression ] ;
+assign_op   = ":=" | "+=" | "-=" | "*=" | "/=" ;
+
+if_stmt     = "if" expression "then" NL block
+              { "elsif" expression "then" NL block }
+              [ "else" NL block ] "end" ;
+match_stmt  = "match" expression "is" NL { arm } "end" ;
+arm         = "when" pattern [ "if" expression ] "=>" [ NL ] block ;
+loop_stmt   = "loop" [ "every" expression ] NL block "end"
+            | "while" expression "loop" NL block "end"
+            | "for" pattern "in" range_expr "loop" NL block "end" ;
+range_expr  = expression [ ".." expression ] ;
+select_stmt = "select" NL
+              { "when" [ pattern ":=" ] expression "=>" [ NL ] block }
+              "within" expression "=>" [ NL ] block
+              "end" ;
+```
+
+`for i in a .. b` includes both ends, as in Ada.
+
+### 4.5 Patterns
+
+```ebnf
+pattern     = "_" | literal
+            | "(" [ pattern { "," pattern } ] ")"
+            | NAME { "." NAME } [ "(" pattern { "," pattern } ")" ] ;
+```
+
+A single name matches an enum variant if one with that name is in scope. Otherwise it binds a new variable.
+
+### 4.6 Expressions
+
+```ebnf
+expression  = and_expr { "or" and_expr } ;
+and_expr    = not_expr { "and" not_expr } ;
+not_expr    = [ "not" ] comparison ;
+comparison  = bit_expr [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) bit_expr ] ;
+bit_expr    = shift_expr { ( "|" | "^" | "&" ) shift_expr } ;
+shift_expr  = sum { ( "<<" | ">>" ) sum } ;
+sum         = product { ( "+" | "-" ) product } ;
+product     = unary { ( "*" | "/" | "%" ) unary } ;
+unary       = ( "-" | "~" | "*" | "&" [ "mut" ] ) unary | postfix ;
+postfix     = primary { "." NAME | "." INT | "[" range_expr "]"
+                      | "(" [ arg { "," arg } ] ")" | "?" } ;
+arg         = [ NAME ":" ] expression ;
+primary     = literal | "self" | NAME
+            | NAME "{" NAME ":" expression { "," NAME ":" expression } "}"
+            | "(" [ expression { "," expression } ] ")"
+            | "[" [ expression { "," expression } ] "]" ;
+literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
+```
+
+- **G1.** Comparisons don't chain. `a < b < c` is a syntax error.
+- **G2.** Mixing `|`, `^` and `&` without parentheses is a compile error.
+- **G3.** `and` and `or` evaluate the right side only when needed.
+- **G4.** All other operands are evaluated from left to right.
+- **G5.** Mixing `|`, `^` and `&` without parentheses is `E0206`.
+- **G6.** In a `post` expression, `result` is the return value and `old(x)` is the value of `x` on entry. These names are not keywords. A declaration MUST NOT use the name `result` or `old`. Such a declaration is `E0102`.
+- **G7.** `a[i]` reads an array or slice. A bad index is `F-BOUNDS` (`M7`).
+- **G8.** `|`, `^`, `&`, `<<`, `>>` and `~` apply to integers of the same type. Overflow of a shift is `F-OVERFLOW`.
+- **G9.** `%` is the remainder of integer division. A zero divisor is `F-DIVZERO` (`T10`).
+- **G10.** `+=`, `-=`, `*=` and `/=` apply the operator to the current value and the right side, then store the result.
+- **G11.** Unary `&` and `&mut` make a reference. Unary `*` reads the referenced value.
+- **G12.** `?` works on a `Result` in a function that returns a `Result` with the same error type, and on an `Option` in a function that returns an `Option`. It converts nothing. Any other use is `E0201`.
+- **G13.** `a[i .. j]` is a slice that includes both ends. If `j` is less than `i`, the slice is empty. An index outside the array is `F-BOUNDS`.
+
+---
+
+## 5. Types and expressions
+
+### 5.1 Built-in types
+
+| Type | Meaning |
+|---|---|
+| `i8` … `i128`, `u8` … `u128`, `usize` | Integers |
+| `f32`, `f64` | IEEE 754 floating point |
+| `bool`, `str` | Boolean, UTF-8 string slice |
+| `Option<T>`, `Result<T, E>` | Absence, expected failure |
+| `Vec<T>`, `String` | Growable data, taken from the declared pool in the `embedded` profile |
+| `Secret<T>` | Data that is wiped and can't be printed |
+| `Duration`, `Instant` | Time |
+| `Sender<T>`, `Receiver<T>` | Channel ends |
+
+### 5.2 Rules
+
+- **T1.** There is no null. Absence is `Option<T>`.
+- **T2.** A value outside its range MUST NOT be stored in a range type. Constants that don't fit are compile errors. Other values are checked at run time.
+- **T3.** Arithmetic on a range type uses its base type, and the result is checked when it is stored. The base type is the smallest of `i32`, `i64` and `i128` that holds the range. For `new T range`, it is `T`.
+- **T4.** Overflow in the base type is a fault in every build. `wrapping_add`, `checked_add` and similar functions are available where another behaviour is wanted.
+- **T5.** Types declared with `new` don't mix, even when their ranges match.
+- **T6.** There are no implicit numeric conversions. `T.from(x)` exists only when no information can be lost. `T.try_from(x)` returns `Result<T, Range_Error>`.
+- **T7.** `match` MUST cover every case.
+- **T8.** Fixed-point types (`delta`) are stored as integer multiples of the delta, which MUST be a power of two or a power of ten. Results are rounded to nearest, with ties to even.
+- **T9.** A `record layout` type gives every field a bit position. Gaps, overlaps and fields that are too wide are compile errors. Unused bits need a named field.
+- **T10.** Division by zero is a fault.
+- **T11.** A `private` type in a specification MUST be completed in the body. Other containers can't see its content.
+- **T12.** `let` types are inferred. Function signatures, constants and fields need written types.
+- **T13.** An unused `Result` is a compile error. `let _ := f()` discards it deliberately.
+- **T14.** The result of `+`, `-`, `*` or `/` on two values of the same range type has the base type of that range (`T3`). The result is checked when it is stored in the range type.
+- **T15.** `[T; N]` is an array of `N` values. `N` is a constant. `[T]` is a slice. `(T, U)` is a tuple. `()` is the unit value. A `STRING` literal has type `str`.
+- **T16.** A declaration in a specification file is public. A declaration that appears only in the body is private to that container. The body MUST complete every function, type and constant named in the specification. A missing completion is `E0402`.
+- **T17.** A container name MUST match the manifest `name` rule. The folder name and the file stem are that name with ASCII letters changed to lowercase and every other character kept. `Tank_Control` uses `tank_control/`, `tank_control.spec.segl` and `tank_control.segl`.
+- **T18.** `use Sensors 1.4 signed_by "..."` makes each public name of `Sensors` visible as `Sensors.` followed by that name.
+- **T19.** A missing completion of a `private` type is `E0402` (`T11`). A missing written type on a signature, constant or field is `E0201` (`T12`).
+- **T20.** A `delta` that is not a power of two or a power of ten is `E0207` (`T8`).
+- **T21.** An integer literal takes the type its context expects, if the value fits. Otherwise it is `E0202`. Without an expected type it is `i32`. The literal takes that type directly. `T6` still holds.
+- **T22.** Every container must state its profile. A missing profile is `E0208`. A single-file test may omit the profile and then uses `server`.
+- **T23.** A layout field is read as an unsigned integer of the field width. A value that does not fit the field is `F-RANGE`.
+- **T24.** Version 1 has no printing and no printing trait.
+
+### 5.3 Small library example
+
+The library in `examples/step_counter/` is a complete container. It shows a range type (`T2`), an enum, a `Result` (`T13`), a contract that is the same in the specification and the body (`C5`), a `match` that covers every case (`T7`), and three test blocks. Integer literals take the expected range type when they fit (`T21`). `Ok`, `assert` and `is_ok` are defined in section 5.5.
+
+```segl
+-- step_counter.spec.segl
+container Step_Counter version 1.0.0
+   profile server
+
+   type Level is range 0 .. 5
+
+   type Step_Error is enum
+      At_Limit
+   end
+
+   fn accept(n: Level, limit: Level) -> Result<Level, Step_Error>
+      pre  n != limit
+      post result.is_ok()
+
+   fn name_error(e: Step_Error) -> bool
+end
+```
+
+```segl
+-- step_counter.segl
+container body Step_Counter
+
+   fn accept(n: Level, limit: Level) -> Result<Level, Step_Error>
+      pre  n != limit
+      post result.is_ok()
+   is
+      return Ok(n)
+   end
+
+   fn name_error(e: Step_Error) -> bool is
+      match e is
+         when At_Limit =>
+            return true
+      end
+   end
+
+   test "accept returns a result" is
+      let r := accept(1, 5)
+      assert(r.is_ok())
+   end
+
+   test "match covers the error variant" is
+      assert(name_error(At_Limit))
+   end
+
+   test "accept keeps a level below the limit" is
+      let r := accept(0, 5)
+      assert(r.is_ok())
+   end
+end
+```
+
+### 5.4 Tank control example
+
+```segl
+-- tank_control.spec.segl
+container Tank_Control version 1.2.0
+   profile embedded
+   requires gpio.write(bank => 2)
+
+   type Percent is range 0 .. 100
+
+   type Valve_Error is enum
+      Not_Ready
+      Stuck(at_position: Percent)
+   end
+
+   type Valve is private
+
+   fn new_valve() -> Valve
+   fn is_ready(v: &Valve) -> bool
+   fn position(v: &Valve) -> Percent
+
+   fn set_valve(v: &mut Valve, p: Percent) -> Result<(), Valve_Error>
+      pre  is_ready(v)
+      post result.is_err() or position(v) == p
+end
+```
+
+```segl
+-- tank_control.segl
+container body Tank_Control
+
+   type Valve is record
+      ready: bool
+      current: Percent
+   end
+
+   fn new_valve() -> Valve is
+      return Valve { ready: true, current: 0 }
+   end
+
+   fn is_ready(v: &Valve) -> bool is
+      return v.ready
+   end
+
+   fn position(v: &Valve) -> Percent is
+      return v.current
+   end
+
+   fn set_valve(v: &mut Valve, p: Percent) -> Result<(), Valve_Error>
+      pre  is_ready(v)
+      post result.is_err() or position(v) == p
+   is
+      v.current := p
+      return Ok(())
+   end
+
+   test "valve moves to the requested position" is
+      let mut v := new_valve()
+      let r := set_valve(&mut v, 40)
+      assert(r.is_ok())
+      assert(position(&v) == 40)
+   end
+end
+```
+
+The tank control example shows types, contracts and a test. A program or service body also needs `main` ([section 8.4](#84-program-start-and-end)). A library has no `main`.
+
+### 5.5 Built-in names
+
+These names are visible in every container. A program MUST NOT declare the same name. A clash is `E0102`.
+
+`Copy` is a trait with no methods. Decision rules for `Copy` are `M12` to `M16`.
+
+#### Types and constructors
+
+| Name | Signature or form | Behaviour | Errors or faults | Rule |
+|---|---|---|---|---|
+| `Option<T>` | `Some(T)` or `None` | Absence of a value | None | `T1` |
+| `Result<T, E>` | `Ok(T)` or `Err(E)` | Success or expected failure | Unused `Result` is `E0204` | `T13` |
+| `Range_Error` | Type with no fields | Error of `try_from` | None | `T6` |
+| `Secret<T>` | `Secret.new(x)` | Takes ownership of `x` and wipes on drop | `Secret.new` of a named `Copy` variable is `E0304`. No function returns the content | `M8`, `M20` |
+| `Channel_Error` | `Timeout`, `Closed`, `Too_Large`, `Invalid_Message` | Error of `send` and `receive` | `Too_Large` and `Invalid_Message` occur only between containers | `P5` |
+
+`Some`, `None`, `Ok` and `Err` are constructors. `Some(x)` has type `Option<T>` when `x` has type `T`. `Ok(x)` and `Err(e)` need the other type argument from context. A missing context is `E0201`.
+
+#### Functions and methods
+
+| Name | Signature | Behaviour | Errors or faults | Rule |
+|---|---|---|---|---|
+| `assert` | `fn assert(c: bool)` | Does nothing when `c` is true | `F-ASSERT` when `c` is false | `F1` |
+| `from` | `T.from(x: U) -> T` | Converts when no information can be lost | Missing conversion is `E0201` | `T6` |
+| `try_from` | `T.try_from(x: U) -> Result<T, Range_Error>` | Converts or returns `Err` | `Err(Range_Error)` when the value does not fit | `T6` |
+| `wrapping_add` | `fn wrapping_add(a: T, b: T) -> T` | Integer add that wraps | None | `T4` |
+| `checked_add` | `fn checked_add(a: T, b: T) -> Option<T>` | Integer add | `None` on overflow | `T4` |
+| `is_ok` | `fn is_ok(&self) -> bool` on `Result<T, E>` | True for `Ok` | None | examples |
+| `is_err` | `fn is_err(&self) -> bool` on `Result<T, E>` | True for `Err` | None | examples |
+| `channel` | `fn channel<T>(n: usize) -> (Sender<T>, Receiver<T>)` | Bounded channel of `n` slots | `n` MUST be a constant. A non-constant is `E0201` | `P4` |
+| `send` | `fn send(&self, value: T, timeout: Duration) -> Result<(), Channel_Error>` on `Sender<T>` | Sends one value or waits up to `timeout` | `Timeout` or `Closed`. Between containers also `Too_Large` or `Invalid_Message` | `P5` |
+| `receive` | `fn receive(&self, timeout: Duration) -> Result<T, Channel_Error>` on `Receiver<T>` | Receives one value or waits up to `timeout` | `Timeout` or `Closed`. Between containers also `Too_Large` or `Invalid_Message` | `P5` |
+| `Secret.new` | `fn new(x: T) -> Secret<T>` | Takes ownership of `x` | Named `Copy` variable is `E0304` | `M20` |
+| `old` | `old(x)` in `post` only | Value of `x` on entry | `x` MUST be `Copy`. Otherwise `E0403` | `C4` |
+| `result` | Name in `post` only | Return value | Use outside `post` is `E0101` | `C4` |
+
+`T` in `wrapping_add` and `checked_add` is an integer type. The same two names exist for subtraction, multiplication and division, because `T4` allows similar functions. `wrapping_div` and `checked_div` treat a zero divisor as `F-DIVZERO`.
+
+`Channel_Error` variants are `Timeout`, `Closed`, `Too_Large` and `Invalid_Message`.
+
+`Usb_Error` appears in the USB bridge example. Its variants wait for the owner. See `docs/proposals/bridges.md`.
+
+---
+
+## 6. Ownership, contracts and faults
+
+### 6.1 Ownership
+
+- **M1.** Every value has one owner. Assigning or passing a value moves it, unless its type implements `Copy`.
+- **M2.** At any point a value has either one `&mut` reference or any number of `&` references.
+- **M3.** A reference MUST NOT outlive the value it points to.
+- **M4.** Lifetimes are inferred. A function that returns a reference derives it from `self`, or from its only reference parameter. Other cases are compile errors in version 1.
+- **M5.** Values are dropped in reverse order of declaration at the end of their block.
+- **M6.** Segl source has no `unsafe`. Generated crates start with `#![forbid(unsafe_code)]`.
+- **M7.** Array and slice access is always checked.
+- **M8.** `Secret<T>` is wiped when dropped, doesn't implement `Copy` or any printing trait, and compares in constant time.
+
+In the `embedded` profile:
+
+- **M9.** Recursion, direct or indirect, is a compile error.
+- **M10.** Every task declares its stack size. The compiler rejects a task whose worst-case stack use is larger, or can't be determined.
+- **M11.** Heap memory comes from a pool whose size is fixed in the build configuration.
+- **M12.** These types are `Copy`: integers, `f32`, `f64`, `bool`, `Duration`, `Instant`, fixed-point types, and `&T`.
+- **M13.** A range type is `Copy` when its base type is `Copy`. A `new` type is `Copy` when its base type is `Copy`.
+- **M14.** A record or enum is `Copy` only when the source contains `impl Copy for Name` with no functions, and every field is `Copy`. A missing `Copy` field in that impl is `E0201`.
+- **M15.** A record or enum may be compared with `==` or `!=` when every field can be compared with `==`. Integers, floats, `bool`, range types, `new` types, `Duration` and `Instant` may be compared with the operators in the grammar.
+- **M16.** `Secret<T>` is never `Copy`. Rule `M8` still applies.
+- **M17.** A lifetime case other than the two cases in `M4` is `E0303`.
+- **M18.** A moved value is not dropped again. Drop runs only for a value that still owns its data (`M5`).
+- **M19.** A task `stack` value is a size in bytes.
+- **M20.** `Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` can use it.
+- **M21.** Version 1 has no printing trait.
+
+### 6.2 Contracts
+
+- **C1.** `pre` is checked on entry, `post` on return, and a record's `invariant` when a public function that can change it returns.
+- **C2.** Contracts are checked in every build. The compiler MAY remove a check only when it has proved that it always holds.
+- **C3.** Contract expressions MUST NOT have side effects. They may call only functions that have no `&mut` parameters, use no bridges and don't touch protected objects.
+- **C4.** In `post`, `result` is the return value and `old(x)` is the value of `x` on entry. `x` MUST implement `Copy`.
+- **C5.** A contract in the body MUST match the one in the specification.
+- **C6.** Making `pre` stricter or `post` weaker requires a new major version. `segl check` reports a violation as `E0404`.
+- **C7.** `old(x)` where `x` is not `Copy` is `E0403`.
+
+### 6.3 Faults
+
+- **F1.** A failed range, bounds, overflow, contract or `assert` check is a fault.
+- **F2.** A fault ends the whole process and can't be caught inside it. Destructors for `Secret<T>` run where possible, and the operating system reclaims the rest.
+- **F3.** The report holds the fault code, container name, version and source position. It MUST NOT contain variable values.
+- **F4.** The supervisor applies the policy `restart`, `stop` or `reboot`. The default is to restart up to three times within 60 seconds, then stop.
+
+| Fault code | Cause |
+|---|---|
+| `F-RANGE` | Value outside its range type |
+| `F-OVERFLOW` | Arithmetic overflow |
+| `F-DIVZERO` | Division by zero |
+| `F-BOUNDS` | Index outside an array or slice |
+| `F-PRE`, `F-POST`, `F-INVARIANT` | Broken contract |
+| `F-ASSERT` | Failed `assert` |
+| `F-POOL` | Memory pool exhausted |
+
+---
+
+## 7. Tasks and communication
+
+This is a fragment. It is not a complete container file. Step 6 wraps a fragment as `container body Fragment` ... `end` before the parse check.
+
+```segl
+protected Tank_State is
+   level: Percent := 0
+
+   fn read(&self) -> Percent is
+      return self.level
+   end
+
+   fn update(&mut self, p: Percent) is
+      self.level := p
+   end
+end
+
+task Monitor stack 4096 priority 5 is
+   loop every 100 ms
+      Tank_State.update(Sensors.read_level())
+   end
+end
+```
+
+- **P1.** Tasks share data only through protected objects, channels or immutable values.
+- **P2.** `&self` functions on a protected object may run at the same time. A `&mut self` function runs alone.
+- **P3.** Code in a protected object MUST NOT block, wait, use a channel or call another protected object.
+- **P4.** `channel(n)` returns a `Sender<T>` and a `Receiver<T>` with room for `n` messages. `n` is a constant.
+- **P5.** `send` and `receive` take a timeout and return `Result`. `select` always has a `within` branch.
+- **P6.** In the `embedded` profile, tasks are declared at container level and are all created at startup.
+- **P7.** Priorities run from 1 (lowest) to 31. On Xous, and on Linux without real-time rights, they are hints.
+- **P8.** `loop every d` starts each pass `d` after the previous planned start. If a pass overruns, missed starts are skipped and counted. The count is kept by the runtime. A program cannot read it in this draft.
+- **P9.** In the `server` profile, tasks declared at container level are started before `main`. A task MUST NOT be created later in version 1. `stack` may be omitted in `server`. `priority` may be omitted and then defaults to 1.
+- **P10.** A priority outside 1 to 31 is `E0504`.
+- **P11.** A `select` `when` expression MUST be a `receive` call. Any other expression is `E0201`.
+- **P12.** `send` and `receive` timeouts use `Duration`.
+
+These rules prevent data races. They don't prevent every deadlock, because two tasks can wait for each other until their timeouts expire.
+
+Between containers, channels carry deterministic CBOR (RFC 8949, section 4.2.1), with a maximum of 64 KiB per message unless the service's specification sets another limit. The receiver checks every range type while decoding, and a value out of range is an error rather than a fault. The transport is Xous messages on Xous and Unix sockets on Linux.
+
+- **P13.** A service specification sets another message limit with `const Message_Limit: usize := N` where `N` is at most 1,048,576. If that constant is absent, the limit is 64 KiB.
+- **P14.** Integers and `bool` use CBOR integers and booleans. `str` and `String` use CBOR text. Arrays, slices and `Vec<T>` use CBOR arrays. A record uses a CBOR map whose keys are field names. An enum without fields is the variant name as text. An enum with fields is a map with one key, the variant name. `Option` is `null` or the value. `Result` is a map with key `Ok` or `Err`. A range type is encoded as its base integer. A receiver MUST refuse any other encoding.
+- **P15.** A service call is a CBOR map with keys `"fn"` (text) and `"args"` (array). The reply is a map with key `"ok"` or `"err"`.
+- **P16.** Inside a container, a channel can carry any owned value without references. A type that holds a reference is `E0201`.
+- **P17.** Between containers, a channel can carry `bool`, numbers, range and fixed-point types, `String`, and arrays, `Vec`, `Option`, `Result`, records and enums made of these. It cannot carry `Secret`, references, channel ends or `Instant`. Such a type is `E0201`.
+- **P18.** `Channel_Error` is `Timeout`, `Closed`, `Too_Large` or `Invalid_Message`. `Too_Large` and `Invalid_Message` occur only between containers.
+
+---
+
+## 8. Containers and permissions
+
+### 8.1 Source layout
+
+```text
+tank_control/
+├── segl.toml                  build configuration
+├── segl.lock                  exact dependency versions and hashes
+├── tank_control.spec.segl     specification (public)
+├── tank_control.segl          body
+├── bridges/                   Rust crates, only in bridge containers
+├── tests/
+└── assets/
+```
+
+```toml
+# segl.toml
+kind = "program"            # program, service or library
+targets = ["xous-rv32", "linux-x86_64"]
+
+[embedded]
+pool_bytes = 65536
+
+[supervisor]
+on_fault = "restart"
+```
+
+### 8.2 Dependencies
+
+- **D1.** `use Sensors 1.4 signed_by "<fingerprint>"` accepts version 1.4.0 or later within major version 1, signed by that key.
+- **D2.** `segl.lock` records the exact version and the SHA-256 of each dependency's manifest. A build fails if they don't match.
+- **D3.** A library ships its source and is compiled into the importing container. A service ships native builds and runs as its own process.
+- **D4.** Cyclic dependencies are a compile error.
+
+### 8.3 Permissions
+
+| Permission | Arguments |
+|---|---|
+| `gpio.read`, `gpio.write` | `bank`, `pin` |
+| `usb.device`, `usb.host` | `class`, `vendor`, `product` |
+| `net.connect`, `net.listen` | `host`, `port`, `protocol` |
+| `gui.window` | None |
+| `storage.read`, `storage.write` | `area` |
+| `token.use` | `kind` |
+| `boot.state` | None (read only) |
+| `service.call` | `name` |
+
+- **A1.** Access is denied unless the manifest lists it.
+- **A2.** An omitted argument means "any". The compiler warns about it, and `segl verify` shows it to the user.
+- **A3.** The compiler rejects use of a bridge without its permission. The operating system enforces the same limit at run time.
+- **A4.** A library's permissions MUST also be listed by the container that uses it.
+- **A5.** On Linux, `net.connect` with a host name is enforced by the network bridge, because the kernel only filters addresses and ports.
+- **A6.** The warning for an omitted permission argument is `W0001`.
+- **A7.** A library permission that the using container does not list is `E0603`.
+
+### 8.4 Program start and end
+
+- **W1.** A program or service body has exactly one function named `main`, with no parameters. It returns nothing, or `Result<(), E>`.
+- **W2.** A missing `main` in a program or service is `E0901`. A second `main` is `E0902`. A `main` with parameters or another return type is `E0903`.
+- **W3.** A library has no `main`. A `main` in a library is `E0904`.
+- **W4.** Tasks declared at container level start before `main` runs.
+- **W5.** A program ends normally when `main` returns nothing or `Ok`. Remaining tasks are then stopped.
+- **W6.** When `main` returns `Err`, the program has a failed end. This is not a fault. The supervisor does not apply the fault policy.
+- **W7.** A service normally runs until the supervisor stops it. If its `main` returns, the service ends in the same way as a program.
+- **W8.** A `run-pass` test passes when every `test` block in the file finishes without a fault. A test file does not need `main`.
+- **W9.** A fault still ends the process (`F2`). The supervisor then applies `on_fault` (`F4`).
+- **W10.** `segl run` returns exit code 0 after a normal end, 1 after a failed end, and 1 after a fault. Verification refusal stays exit code 3. Unlock failure stays exit code 4.
+
+This is a fragment of a body file. A complete program also needs a specification file with a profile.
+
+Example of a program body start:
+
+```segl
+container body Hello
+
+   fn main() is
+      assert(true)
+   end
+end
+```
+
+### 8.5 Build files
+
+`segl.toml` is UTF-8 with LF line endings. A reader MUST refuse any other encoding, an unknown key, or a missing required key.
+
+| Key | Required | Encoding |
+|---|---|---|
+| `kind` | Yes | `"program"`, `"service"` or `"library"` |
+| `targets` | Yes | Array of one or more names from section 13.2 |
+| `embedded.pool_bytes` | When the specification has `profile embedded` | Positive integer |
+| `supervisor.on_fault` | No | `"restart"`, `"stop"` or `"reboot"`. Default `"restart"` |
+
+`segl.lock` is UTF-8 with LF line endings. A reader MUST refuse any other encoding.
+
+```toml
+[[dependency]]
+name = "Sensors"
+version = "1.4.2"
+manifest_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+signer = "00112233445566778899AABBCCDDEEFF00112233"
+```
+
+- **D5.** `version` is `SEMVER`. `manifest_sha256` is 64 lowercase hexadecimal digits. `signer` is the fingerprint text in section 10.4.
+- **D6.** Dependencies are sorted by `name`. A duplicate name is refused.
+- **D7.** A cyclic dependency is `E0702`.
+
+- **D8.** A missing `profile` in a container specification file is `E0208` (`T22`).
+
+---
+
+## 9. Signed container format
+
+File extension: `.sbx`. All integers are little-endian.
+
+### 9.1 Header (64 bytes)
+
+| Offset | Size | Field | Value |
+|---|---|---|---|
+| 0 | 8 | `magic` | ASCII `SEGLBOX1` |
+| 8 | 2 | `major` | 1 |
+| 10 | 2 | `minor` | 0 |
+| 12 | 4 | `flags` | 0 |
+| 16 | 8 | `manifest_off` | 64 |
+| 24 | 8 | `manifest_len` | At most 262,144 |
+| 32 | 8 | `sigs_off` | `manifest_off + manifest_len` |
+| 40 | 8 | `sigs_len` | At most 262,144 |
+| 48 | 8 | `payload_off` | `sigs_off + sigs_len`, rounded up to a multiple of 4096 |
+| 56 | 8 | `payload_len` | Rest of the file |
+
+- **B1.** The loader MUST check each field against this table, using overflow-safe arithmetic, before allocating memory.
+- **B2.** `payload_off + payload_len` MUST equal the file size.
+- **B3.** All padding bytes MUST be zero.
+- **B4.** An unknown `major`, `minor` or flag is rejected.
+
+### 9.2 Signature section
+
+```text
+u32   count                    1 to 8
+count times:
+   u32   length
+   u8[]  one binary OpenPGP signature packet
+```
+
+- **S1.** Each signature is a detached OpenPGP signature of type 0x00 (binary document) over the exact manifest bytes.
+- **S2.** The signature hash MUST be SHA-256, SHA-384, SHA-512, SHA3-256 or SHA3-512, and MUST meet the requirements of the signature algorithm. SHA-384, SHA3-256 and SHA3-512 have their own registry entries. They stay `proposed` and MUST NOT be used until they are `active`.
+- **S3.** Allowed signature algorithms are those in [section 11](#11-cryptography-and-post-quantum-support).
+- **S4.** Data in the unhashed part of a signature packet MUST NOT affect any decision, except to help find the key.
+- **S5.** Release keys SHOULD be kept on a hardware token.
+
+### 9.3 Manifest
+
+The manifest is deterministic CBOR (RFC 8949, section 4.2.1). Its structure in CDDL (RFC 8610):
+
+```cddl
+manifest = {
+  "format":         "segl-manifest-1",
+  "name":           name,
+  "version":        [major: uint, minor: uint, patch: uint],
+  "kind":           "program" / "service" / "library",
+  "profile":        "embedded" / "server",
+  "permissions":    [* permission],
+  "dependencies":   [* dependency],
+  "builds":         [* build],
+  "files":          [+ file],
+  "unsafe_bridges": [* name],
+  "hardening_off":  [* tstr],
+  "source_hash":    digest,
+  "toolchain":      { "segl": tstr, "rustc": tstr }
+}
+
+name       = tstr .regexp "[A-Za-z][A-Za-z0-9_]{0,63}"
+digest     = bstr .size 32
+permission = { "id": tstr, "args": { * tstr => tstr / uint } }
+dependency = { "name": name, "version": [uint, uint, uint],
+               "manifest_sha256": digest, "signer": bstr }
+build      = { "target": tstr, "path": tstr }
+file       = { "path": tstr, "offset": uint, "size": uint,
+               "sha256": digest }
+```
+
+- **N1.** Duplicate keys, unknown keys, non-deterministic encoding and trailing bytes are rejected.
+- **N2.** `files` is sorted by the bytes of `path`. File data follows the same order in the payload.
+- **N3.** `offset` counts from `payload_off`. Each file starts at the next multiple of 4096, and the payload ends with the last file.
+- **N4.** Paths are ASCII, use `/`, and are at most 255 bytes. Empty parts, `.`, `..`, a leading `/`, a backslash and duplicates are rejected. Names that differ only in case are duplicates.
+- **N5.** There are no symbolic links, devices or permission bits in a container.
+- **N6.** `source_hash` is the SHA-256 of the source tree, encoded as a deterministic CBOR array of `[path, sha256]` pairs sorted by path.
+- **N7.** Programs and services have at least one build. Libraries have none.
+- **N8.** The source tree is `segl.toml`, `segl.lock` when it exists, the specification file, the body file, and every regular file under `tests/`, `assets/` and `bridges/`. Other files are left out. Paths use the rules in `N4`.
+- **N9.** A library payload holds the source-tree files. It holds no native build. A program or service payload holds each build file named in `builds` and every file under `assets/`.
+- **N10.** A reader MUST refuse a manifest that does not match the CDDL in this section, including a wrong type or a missing required key.
+- **N11.** A fingerprint in `signer` is a CBOR byte string of the fingerprint octets.
+
+---
+
+## 10. Loading and trust
+
+### 10.1 Chain of trust
+
+| Stage | Checks | Signature type |
+|---|---|---|
+| Boot ROM or UEFI | Bootloader | The platform's own scheme |
+| Bootloader | Kernel, Segl loader and root key | Ed25519 or the platform's scheme |
+| Segl loader | Trust policy and containers | OpenPGP |
+
+OpenPGP parsing stays out of the first two stages to keep them small. Without secure boot, an attacker with write access can replace the loader. The loader MUST report that state to the user.
+
+### 10.2 Trust policy
+
+The device owner's root key signs the policy with a detached OpenPGP signature over its exact bytes.
+
+```cddl
+policy = {
+  "format":  "segl-policy-1",
+  "version": uint,
+  "crypto":  "classical" / "hybrid",
+  "keys":    { * keyid => bstr },     ; OpenPGP public keys
+  "rules":   [* rule],
+  "revoked": [* bstr]                 ; fingerprints
+}
+keyid = tstr
+rule  = { "containers": tstr,         ; exact name, or prefix ending in "*"
+          "keys":       [+ keyid],
+          "threshold":  uint,
+          ? "unsafe_threshold": uint }
+```
+
+- **L1.** The rule with an exact name wins. Otherwise the longest matching prefix wins. With no match, the container is refused.
+- **L2.** `threshold` counts signatures from different keys. `unsafe_threshold` replaces it when `unsafe_bridges` isn't empty.
+- **L3.** A key is revoked by publishing a policy with a higher `version`. An older policy than the stored one is refused.
+- **L4.** Version counters use storage that can't be rolled back, such as a TPM or on-chip counters. Where none exists, the loader MUST report rollback protection as unavailable.
+- **L5.** A device without a trusted clock ignores key expiry dates and relies on L3.
+
+### 10.3 Loading steps
+
+The loader does these in order, and any failure stops the load with the code shown.
+
+| Step | Action | Error code |
+|---|---|---|
+| 1 | Check the header and limits | `L-HEADER` |
+| 2 | If the container is sealed, unlock it (section 12) | `L-SEAL` |
+| 3 | Verify the signatures over the raw manifest bytes | `L-SIG` |
+| 4 | Parse the manifest and check rules N1 to N11 | `L-MANIFEST` |
+| 5 | Apply the trust policy | `L-POLICY` |
+| 6 | Compare the version with the highest version seen | `L-ROLLBACK` |
+| 7 | Hash every file, and check that padding is zero | `L-HASH` |
+| 8 | Find a build for this target | `L-TARGET` |
+| 9 | Load the services it depends on, using these same steps | `L-DEP` |
+| 10 | Create the process with only the listed permissions | `L-SANDBOX` |
+| 11 | Store the new highest version, then start | `L-COUNTER` |
+
+- **L6.** The bytes that run MUST be the bytes that were verified. They are held in private memory, or in storage locked against writing before step 3.
+- **L7.** Every refusal is logged with the container name (if step 4 passed), the error code and the key fingerprint.
+- **L8.** On Linux, a sealed `memfd` or fs-verity meets L6. On Xous, the image is mapped read-only and no other process can write to it.
+
+### 10.4 Policy files and fingerprints
+
+- **L9.** A trust policy is deterministic CBOR of the CDDL in section 10.2. A reader MUST refuse any other encoding, an unknown key, or trailing bytes.
+- **L10.** The policy signature is a detached OpenPGP signature over the exact policy bytes. The two files are named by the `--policy` option: the policy path, and the same path with `.sig` added.
+- **L11.** `segl verify` and `segl run` both take `--policy <p>`. There is no default path in this draft.
+- **L12.** A fingerprint in text is uppercase hexadecimal with no spaces. A version 4 fingerprint is 40 digits. A version 6 fingerprint is 64 digits. Any other text is refused.
+- **L13.** A policy `keys` value is a binary OpenPGP transferable public key. A reader MUST refuse any other packet form.
+- **L14.** Loading step 3 verifies each signature. If a signature does not verify, the error is `L-SIG`. Loading step 5 applies the policy. A valid signature from a key that the policy does not accept is `L-POLICY`.
+- **L15.** A `proposed`, `suspended` or `removed` algorithm is refused with `L-SIG` by a release loader.
+- **L16.** A Linux build is a statically linked, position-independent ELF file. The Xous build format stays open.
+- **L17.** On Linux, version records are kept in a file authenticated by a TPM 2.0 key and tied to a TPM counter. Without a TPM, rollback protection is reported as unavailable (`L4`). Xous storage stays open.
+- **L18.** A release loader refuses a software test token.
+
+---
+
+## 11. Cryptography and post-quantum support
+
+### 11.1 Review rule
+
+- **K1.** An algorithm MUST have a published review by **at least two independent organizations** before Segl may use it.
+- **K2.** A review counts only if all of these hold:
+  - The organization is a national or international standards body, a government cryptography authority, or a recognised public cryptography research body.
+  - It published a standard, recommendation or analysis that covers this algorithm **and** the parameter set used.
+  - It didn't design the algorithm.
+- **K3.** Two organizations are independent if neither controls, funds or belongs to the other. One adopting the other's text without its own assessment counts as one review.
+- **K4.** Every implementation needs its own check. The library's version, its published audits and its results on official test vectors are recorded in the registry. A reviewed algorithm doesn't make an unreviewed implementation safe.
+- **K5.** An algorithm is suspended when a reviewer withdraws its recommendation, or when a practical attack is published. Suspended algorithms can't be used for new signatures or encryption.
+
+### 11.2 Algorithm registry
+
+The registry is the file `crypto/registry.toml` in the specification repository. Each entry looks like this:
+
+```toml
+[[algorithm]]
+id = "ML-KEM-768"
+use = "key-encapsulation"
+status = "proposed"          # proposed, active, suspended or removed
+quantum_resistant = true
+
+[[algorithm.review]]
+organization = "NIST"
+document = "FIPS 203"
+url = "https://csrc.nist.gov/pubs/fips/203/final"
+covers_parameter_set = true
+
+[[algorithm.review]]
+organization = "BSI"
+document = "TR-02102-1, version 2026-01"
+url = "https://www.bsi.bund.de/"
+covers_parameter_set = true
+```
+
+An entry becomes `active` when two maintainers have opened both documents and confirmed K1 to K3. `segl` refuses to use any algorithm that isn't `active`.
+
+### 11.3 Starting set
+
+All entries start as `proposed`. The reviews below are candidates that maintainers still have to confirm.
+
+| Algorithm | Use | Quantum-resistant | Candidate reviews |
+|---|---|---|---|
+| Ed25519 | Signature | No | NIST FIPS 186-5, CRYPTREC (EdDSA) |
+| X25519 | Key agreement | No | IRTF CFRG RFC 7748, NIST SP 800-186 (the curve only) |
+| ML-DSA-65 | Signature | Yes | NIST FIPS 204, BSI TR-02102-1 |
+| SLH-DSA-SHAKE-256s | Signature | Yes | NIST FIPS 205, BSI TR-02102-1 |
+| ML-KEM-768 | Key encapsulation | Yes | NIST FIPS 203, BSI TR-02102-1, CRYPTREC |
+| AES-256-GCM | Encryption | Yes | NIST SP 800-38D, CRYPTREC |
+| ChaCha20-Poly1305 | Encryption | Yes | IRTF CFRG RFC 8439, CRYPTREC |
+| SHA-256, SHA-512 | Hash | Yes | NIST FIPS 180-4, CRYPTREC |
+| HMAC-SHA-256 | Authentication | Yes | NIST FIPS 198-1, CRYPTREC |
+| HKDF-SHA-256 | Key derivation | Yes | IETF RFC 5869, NIST SP 800-56C |
+
+X25519 has the weakest case under K2, because the NIST document covers the curve rather than the X25519 function. It needs a decision before it can become `active` (section 18).
+
+BSI's guideline doesn't recommend the 128-bit SLH-DSA sets. `SLH-DSA-SHAKE-128s` and `128f` therefore don't meet K1 through the reviews listed here.
+
+SHA-384, SHA3-256 and SHA3-512 are named in `S2`. Each has its own registry entry. They start as `proposed` and cannot be used until they are `active`.
+
+### 11.3.1 Candidate entries from CESS
+
+The entries below are candidates. They are not approvals. Review claims from CESS were not copied. A maintainer must check every document. Status is `proposed` unless the table says otherwise.
+
+| Algorithm | Use | Candidate reviews and notes | Segl format |
+|---|---|---|---|
+| Camellia-256 | Block cipher | CRYPTREC list; NESSIE selection, 2003. Key size must be checked | Not used by any format |
+| BrainpoolP384r1 | Key agreement | BSI TR-02102-1; NIST SP 800-186, which allows it only for interoperability. Check whether BSI helped to design it (`K2`) | Not used by any format |
+| BrainpoolP512r1 | Key agreement | Same notes as BrainpoolP384r1 | Not used by any format |
+| Argon2id | Password hashing | IRTF CFRG RFC 9106, written partly by its designers; BSI TR-02102-1 | Software test token only, not a container format |
+| FrodoKEM-1344 | Key encapsulation, hybrid only | BSI TR-02102-1; ISO/IEC 18033-2:2006/Amd 2:2026 | Not used by any format |
+| Serpent-256 | Block cipher | NIST report on the development of AES, 2000. BSI no longer recommends it, so `K1` is not met | Not used by any format |
+| Twofish-256 | Block cipher | Same notes as Serpent-256 | Not used by any format |
+| BLAKE3 | Hash | No qualifying review found, so `K1` is not met | Not used by any format |
+| HKDF-BLAKE3 | Key derivation | No qualifying review found, so `K1` is not met | Not used by any format |
+| Classic McEliece 6688128 | Key encapsulation | Status `suspended`. BSI advised against new use on 1 October 2026 (`K5`) | Not used by any format |
+
+A review of a block cipher does not cover a combination such as Camellia-256-CTR with Poly1305. Each combination needs its own entry and reviews before a file format may use it.
+
+CESS has no post-quantum signature, so ML-DSA and SLH-DSA stay.
+
+### 11.4 Post-quantum modes
+
+Post-quantum OpenPGP is defined in [RFC 9980](https://www.rfc-editor.org/rfc/rfc9980.pdf) (June 2026).
+
+| Purpose | RFC 9980 algorithm | ID | Segl status |
+|---|---|---|---|
+| Signature | ML-DSA-65+Ed25519 | 30 | Required for `hybrid` |
+| Signature | ML-DSA-87+Ed448 | 31 | Optional |
+| Signature | SLH-DSA-SHAKE-256s | 34 | Optional, suited to long-lived root keys |
+| Encryption | ML-KEM-768+X25519 | 35 | Required for `hybrid` |
+| Encryption | ML-KEM-1024+X448 | 36 | Optional |
+
+- **Q1.** With `"crypto": "classical"`, Ed25519 signatures are accepted, and so are all hybrid ones.
+- **Q2.** With `"crypto": "hybrid"`, every counted signature MUST use a quantum-resistant algorithm from the table.
+- **Q3.** ML-DSA and ML-KEM are used only together with their classical partner. An attacker then has to break both.
+- **Q4.** Both parts of a composite signature MUST verify.
+- **Q5.** RFC 9980 requires version 6 keys and signatures for ML-DSA and SLH-DSA.
+- **Q6.** Every algorithm in a composite MUST be `active` in the registry.
+- **Q7.** The mode comes only from the signed trust policy. A container can't ask for a weaker mode.
+
+**Tool support:** choose signing software that implements RFC 9980. GnuPG has followed its own format for newer keys, so check that a given version produces RFC 9980 signatures before using it in `hybrid` mode. Classical Ed25519 signing works with ordinary GnuPG. Check hardware tokens in the same way.
+
+**Size:** an ML-DSA-65 signature is 3,309 bytes and its public key 1,952 bytes, compared with 64 and 32 bytes for Ed25519. Loaders on small devices need buffers for this.
+
+### 11.5 Adding an algorithm
+
+1. Open a proposal with both review documents, the parameter set and the intended use.
+2. Two maintainers confirm K1 to K3.
+3. Add official test vectors to `tests/crypto/`.
+4. Record the implementation review (K4).
+5. Set the entry to `active` in a new minor version of the specification.
+
+---
+
+## 12. Sealed containers
+
+Sealing is optional. A sealed container is encrypted on disk and can't be read or started until an enrolled key unlocks it. This replaces code obfuscation, because obfuscated code can still be copied and analysed.
+
+File extension: `.sbxs`. All integers are little-endian, except a nonce field that this section says is big-endian.
+
+### 12.1 Sealing policy
+
+The device owner writes the policy when installing. It isn't part of the container, so the publisher's signature stays valid.
+
+```toml
+# seal.toml
+pin = true
+touch = true
+on_removal = "lock"          # keep, lock or halt
+
+[[slot]]
+id = "daily"
+type = "openpgp"
+fingerprint = "<fingerprint>"
+
+[[slot]]
+id = "device"
+type = "chip"
+
+[[slot]]
+id = "paper"
+type = "recovery"
+
+[unlock]
+any_of = [["daily", "device"], ["paper"]]
+```
+
+Any one group in `any_of` opens the container, and every slot in that group is needed. In this example, the daily token works only together with this device's chip, and the recovery key works by itself.
+
+`seal.toml` is UTF-8 with LF line endings. A reader MUST refuse any other encoding, an unknown key, or a value outside the table.
+
+| Field | Type | Allowed values | Default | Error |
+|---|---|---|---|---|
+| `pin` | bool | `true` or `false` | `true` | Refuse the file |
+| `touch` | bool | `true` or `false` | `true` | Refuse the file |
+| `on_removal` | string | `keep`, `lock` or `halt` | `lock` | Refuse the file |
+| `slot.id` | string | Non-empty ASCII, unique | None. Required | Refuse the file |
+| `slot.type` | string | `openpgp`, `fido2`, `chip` or `recovery` | None. Required | Refuse the file |
+| `slot.fingerprint` | string | Fingerprint text from section 10.4 | Optional | Refuse a bad fingerprint |
+| `slot.key` | string | Chip key name | Required for `chip` | Refuse the file |
+| `unlock.any_of` | array of arrays of slot ids | Each id names a slot | None. Required | Refuse the file |
+
+A `chip` slot MUST name `key`. A `recovery` slot has no extra field.
+
+### 12.2 Slot types
+
+| Type | Example | Slot secret | Proves a person is present |
+|---|---|---|---|
+| `openpgp` | Nitrokey 3, or a Baochip-1x running OpenPGP card firmware such as Galdralag | 32 random bytes encrypted to the token's key | Yes, with PIN and touch |
+| `fido2` | Nitrokey 3 and other tokens with `hmac-secret` | Output of `hmac-secret` for this slot's salt | Yes, with PIN and touch |
+| `chip` | TPM 2.0, Baochip-1x key slots | Key released by the chip after a verified boot | No |
+| `recovery` | Printed key kept offline | 32 random bytes | No |
+
+- On the Nitrokey 3, the [OpenPGP card uses the secure element but works only over USB, while FIDO2 also works over NFC but doesn't use the secure element](https://docs.nitrokey.com/nitrokey3/features).
+- A `chip` slot by itself doesn't protect a stolen device, because the device can still unlock itself.
+- The Baochip-1x developer signing key is [published, and accepted until it is revoked with `lockdown`](https://github.com/betrusted-io/xous-core/blob/dev/README-baochip.md). A `chip` slot MUST NOT be created before that.
+
+**Post-quantum:** an `openpgp` slot is quantum-resistant only if the token supports ML-KEM-768+X25519. A `fido2` slot stores no public-key ciphertext on disk, so it is the better choice for long-term secrecy until tokens support ML-KEM.
+
+### 12.3 File format
+
+| Offset | Size | Field | Value |
+|---|---|---|---|
+| 0 | 8 | `magic` | ASCII `SEGLSEA1` |
+| 8 | 2 | `version` | 1 |
+| 10 | 2 | `aead` | 1 = ChaCha20-Poly1305, 2 = AES-256-GCM |
+| 12 | 4 | `chunk` | 65,536 |
+| 16 | 8 | `padded_len` | Length of the padded plaintext |
+| 24 | 4 | `slots_len` | At most 65,536 |
+| 28 | 4 | `reserved` | 0 |
+| 32 | 32 | `salt` | Random |
+| 64 | `slots_len` | `slots` | Deterministic CBOR, see below |
+| 64 + `slots_len` | 32 | `mac` | HMAC-SHA-256 |
+| 96 + `slots_len` | Rest | `data` | Encrypted chunks |
+
+```cddl
+slots = {
+  "format":     "segl-seal-1",
+  "pin":        bool,
+  "touch":      bool,
+  "on_removal": "keep" / "lock" / "halt",
+  "slots":      [+ slot],
+  "groups":     [+ group]
+}
+slot = { "id": tstr, "type": "openpgp", ? "fpr": bstr, "message": bstr, ? "presence_key": bstr }
+     / { "id": tstr, "type": "fido2", "credential": bstr, "salt": bstr .size 32, ? "presence_key": bstr }
+     / { "id": tstr, "type": "chip", "key": tstr }
+     / { "id": tstr, "type": "recovery" }
+group = { "slots": [+ tstr], "wrapped": bstr .size 48 }
+```
+
+### 12.4 Encryption
+
+`HKDF(secret, info)` means HKDF-SHA-256 with `salt` from the header and a 32-byte output. `||` joins bytes.
+
+```text
+data_key    = 32 random bytes
+payload_key = HKDF(data_key, "segl-seal-1 payload")
+header_key  = HKDF(data_key, "segl-seal-1 header")
+
+For each group g, numbered from 0:
+   joined  = secrets of its slots, joined in the order listed
+   kek     = HKDF(joined, "segl-seal-1 group" || u32(g))
+   wrapped = AEAD(kek, nonce = 12 zero bytes, data_key)
+             written as ciphertext || 16-byte tag
+
+mac         = HMAC-SHA-256(header_key, bytes 0 to 64 + slots_len)
+
+plaintext   = u64(length of .sbx) || .sbx || zero padding
+              up to a multiple of 65,536
+chunk i     = AEAD(payload_key, nonce_i, plaintext chunk i)
+nonce_i     = i as 11 bytes, big-endian || last
+              (last = 1 for the final chunk, otherwise 0)
+```
+
+- **E1.** The additional authenticated data is empty in every AEAD call.
+- **E2.** `data_key` and `salt` MUST be new whenever the container content or the set of groups changes. This keeps every key and nonce pair unique.
+- **E3.** Removing a slot re-encrypts the whole file. A copy made earlier can still be opened with the old slot.
+- **E4.** The final chunk MUST be marked as last, and nothing may follow it.
+- **E5.** Leaving out `fpr` hides which key opens the slot. The loader then tries each connected token.
+- **E6.** Sealing never replaces signing. After decryption, the loader continues from step 1 with the inner container.
+- **E7.** `u32(g)` and `u64(length of .sbx)` are little-endian.
+- **E8.** Each payload chunk is AEAD ciphertext followed by a 16-byte tag. A reader MUST refuse any other layout.
+- **E9.** A `slots` value that does not match the CDDL, including an unknown key, is refused with `L-SEAL`.
+- **E10.** An OpenPGP slot `message` is binary, not ASCII-armored. It holds exactly one encrypted session key packet and one integrity-protected data packet. Inside is one binary literal packet with exactly 32 bytes, an empty file name and a zero date. Compression, signatures and extra packets are refused.
+- **E11.** For a version 4 key, the session key packet is PKESK version 3 and the data packet is SEIPD version 1. For a version 6 key, the session key packet is PKESK version 6 and the data packet is SEIPD version 2. These pairs come from RFC 9580. Any other pair is refused.
+- **E12.** `presence_key` is covered by the header `mac`.
+
+### 12.5 Unlocking and locking
+
+1. The verified loader reads the header and asks for the tokens of one group.
+2. The user enters the PIN and touches the token.
+3. The loader derives `kek`, unwraps `data_key` and checks `mac`. If the check fails, it stops.
+4. It decrypts to memory, never to disk, and checks every chunk before using it.
+5. It verifies and starts the inner container.
+
+- **U1.** `lock` suspends the container and wipes `data_key` and the keys derived from it. `halt` ends the process and wipes its memory. `keep` does nothing.
+- **U2.** Presence is checked by having the token answer a random challenge. Seeing a USB device isn't enough. Loss MUST be noticed within 2 seconds.
+- **U3.** Wrong PINs are counted by the token, not by the loader.
+- **U4.** Decrypted memory MUST NOT be written to unencrypted swap, crash dumps or hibernation files.
+- **U5.** At least two groups that share no slot are required. A single group needs `--allow-single-group`.
+- **U6.** A recovery key is shown once and isn't stored. The encoded bytes are the 32 key bytes followed by the 3 checksum bytes. The checksum is the first 3 bytes of SHA-256(`"segl-recovery-1"` || key). Those 35 bytes are encoded with the RFC 4648 Base32 alphabet, without padding, which gives 56 characters. A writer prints 14 groups of 4 characters, separated by spaces. Readers accept lower case and ignore spaces and hyphens, and refuse everything else.
+- **U7.** Unlocking needs the PIN and touch when `pin` or `touch` is true. Later presence checks need neither.
+- **U8.** The loader reacts to a USB removal event at once. It also sends a new random 32-byte challenge every second and allows 500 ms for the answer. Together these MUST meet the 2-second limit in `U2`.
+- **U9.** The token signs the bytes of the ASCII text `"segl-presence-1"` followed by the 32 challenge bytes. An OpenPGP token uses its authentication key. A FIDO2 token uses an assertion without touch, with the challenge in the client data hash.
+- **U10.** The slot stores the public key for this check in `presence_key`. `segl seal` writes that field when the token can answer `U9`. The byte form of `presence_key` is not settled in this draft.
+- **U11.** A group without a slot that has `presence_key` can only use `on_removal = "keep"`. Any other `on_removal` is refused.
+- **U12.** An OpenPGP token needs an authentication key that can sign without a PIN after unlock, if the token allows that setting. A FIDO2 token needs assertions without user presence. Both settings MUST be confirmed on real hardware.
+- **U13.** The software token is for tests only. It is an OpenPGP key in a file, protected with Argon2id. A release loader refuses it (`L18`).
+
+> ⚠️ If every token and recovery key is lost, the data can't be recovered.
+
+### 12.6 Limits
+
+- **Loader and prompt:** these can be signed but not encrypted. On Linux, combine sealing with LUKS2, which [supports FIDO2 tokens and recovery keys](https://man7.org/linux/man-pages/man1/systemd-cryptenroll.1.html).
+- **Fake prompt:** without secure boot, a changed loader could capture the PIN.
+- **Locked, not off:** with `lock`, code and data already in memory stay there. Use `halt` when theft is the concern.
+- **Unattended servers:** a server that needs a token can't restart by itself unless the token stays plugged in, which removes most of the theft protection.
+
+---
+
+## 13. Bridges, targets and hardening
+
+### 13.1 Bridges
+
+A bridge is declared in Segl and implemented as a Rust crate for each target.
+
+This is a fragment. It is not a complete container file. Step 6 wraps a fragment as `container body Fragment` ... `end` before the parse check.
+
+```segl
+bridge Usb_Device
+   requires usb.device(class => "hid")
+   fn send(report: &[u8; 64]) -> Result<(), Usb_Error>
+   fn receive(timeout: Duration) -> Result<[u8; 64], Usb_Error>
+end
+```
+
+```text
+bridges/usb_device/
+├── xous-rv32/        Rust crate
+├── linux/            Rust crate
+└── tests/            one shared test suite
+```
+
+| Bridge | Common interface | Xous | Linux |
+|---|---|---|---|
+| GUI | Labels, buttons, text and secret input, lists, images | Native graphics server | Slint or egui |
+| USB | HID, serial and smartcard classes | USB service | `nusb`, or gadget mode on devices |
+| Network | TCP, UDP and TLS 1.3 | Network service, if the board has one | Sockets with `rustls` |
+| Token | OpenPGP card, FIDO2 | See section 18 | PC/SC and hidraw |
+| Secure boot | Boot state, version counters, attestation | On-chip key slots and counters | UEFI state and TPM 2.0 |
+
+- **R1.** Each bridge runs as a service in its own process.
+- **R2.** The compiler generates a Rust trait from the declaration, and the crate implements it.
+- **R3.** A bridge MUST check every length and value from outside before passing it on.
+- **R4.** `unsafe` is allowed only in bridge crates. Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
+- **R5.** A bridge that contains `unsafe` is listed in `unsafe_bridges`.
+- **R6.** A bridge that is missing for a target is a compile error.
+- **R7.** The secure boot bridge can't change boot keys or turn off verification.
+- **R8.** Text typed into a secret input reaches the container only as `Secret<String>`.
+
+### 13.2 Targets
+
+| Segl target | Rust target | Isolation |
+|---|---|---|
+| `xous-rv32` | `riscv32imac-unknown-xous-elf` | Xous processes |
+| `linux-x86_64` | `x86_64-unknown-linux-musl` | Namespaces, seccomp, Landlock |
+| `linux-arm64` | `aarch64-unknown-linux-musl` | Namespaces, seccomp, Landlock |
+| `linux-rv64` | `riscv64gc-unknown-linux-musl` | Namespaces, seccomp, Landlock |
+
+`usize` is 32 bits on `xous-rv32` and 64 bits on the three Linux targets. Loaders for `linux-arm64` and `linux-rv64` come after the x86-64 loader. They are not a separate step in section 17.
+
+Linux builds are statically linked, position-independent ELF files (`L16`). The Xous image format is not settled by a cited source in this draft.
+
+Xous hosted mode is for development only. The loader reports that isolation is unavailable, and release containers do not run in it.
+
+The Xous target is [tier 3 in Rust](https://doc.rust-lang.org/rustc/platform-support/riscv32imac-unknown-xous-elf.html), so the Rust project doesn't build or test it automatically. Systems without an MMU are outside version 1.
+
+### 13.3 Hardening
+
+These are on by default. Turning off H3 or H4 is recorded in `hardening_off`. The others can't be turned off.
+
+- **H1.** Memory is never writable and executable at the same time.
+- **H2.** Range, bounds, overflow and contract checks stay on in release builds.
+- **H3.** Linux builds use address randomisation, full RELRO and stack protection where the toolchain supports it.
+- **H4.** Control-flow protection is used where the CPU and toolchain support it: CET on x86-64, and PAC and BTI on ARM64.
+- **H5.** A process starts with only its listed permissions and can't gain more.
+- **H6.** Crash reports and logs never include secrets.
+- **H7.** Release builds are reproducible. The same source and toolchain give identical files.
+
+---
+
+## 14. Compiler, GPU acceleration and tools
+
+### 14.1 Compiler stages
+
+| Stage | Input | Output |
+|---|---|---|
+| 1. Lex | Source | Tokens with positions |
+| 2. Parse | Tokens | Syntax tree |
+| 3. Resolve | Syntax tree, dependency specifications | Names linked to declarations |
+| 4. Check | Resolved tree | Types, contracts, permissions, stack use |
+| 5. Lower | Checked tree | Rust crate and source map |
+| 6. Build | Rust crate | Native build from `rustc` |
+| 7. Pack | Builds, assets | `.sbx` file |
+
+Stages 1 to 5 SHOULD be written in Rust with no `unsafe`.
+
+### 14.2 Translation to Rust
+
+| Segl | Rust |
+|---|---|
+| Range type | Newtype with a private field and a checked constructor |
+| `new` type | Newtype |
+| Fixed-point type | Newtype over an integer |
+| `enum`, `record`, `trait`, `impl` | `enum`, `struct`, `trait`, `impl` |
+| `pre` | Check at the start of the function |
+| `post` | The body becomes an inner function, and its result is checked |
+| Protected object | `static` with a reader-writer lock |
+| Task | Thread with a set stack size |
+| Channel | Bounded channel |
+| `Secret<T>` | Wrapper that wipes on drop |
+| `a + b` | Checked addition that faults on overflow |
+| Fault | Call to the runtime's `fault(code, position)`, then abort |
+
+For example, `type Percent is range 0 .. 100` becomes:
+
+```rust
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Percent(i32);
+
+impl Percent {
+    pub fn try_from_base(v: i32) -> Result<Self, RangeError> {
+        if (0..=100).contains(&v) { Ok(Self(v)) } else { Err(RangeError) }
+    }
+    pub(crate) fn store(v: i32, pos: SourcePos) -> Self {
+        match Self::try_from_base(v) {
+            Ok(p) => p,
+            Err(_) => segl_rt::fault(FaultCode::Range, pos),
+        }
+    }
+}
+```
+
+- **V1.** Generated names that could clash with Rust keywords get the prefix `r#`, or the suffix `_` where `r#` isn't allowed.
+- **V2.** The source map links every generated line to a Segl position. Errors from `rustc` MUST be shown at the Segl position.
+- **V3.** The generated crate uses `panic = "abort"` and `overflow-checks = true`.
+
+### 14.3 Compiler errors
+
+| Code | Meaning |
+|---|---|
+| `E0001` | Syntax error |
+| `E0002` | Forbidden character in source |
+| `E0101` | Unknown name |
+| `E0102` | Duplicate declaration |
+| `E0201` | Type mismatch |
+| `E0202` | Constant outside its range |
+| `E0203` | `match` doesn't cover every case |
+| `E0204` | Unused `Result` |
+| `E0205` | Invalid record layout |
+| `E0206` | Mixed `|`, `^` and `&` without parentheses |
+| `E0207` | Invalid fixed-point delta |
+| `E0208` | Missing profile |
+| `E0301` | Use after move |
+| `E0302` | Conflicting borrows |
+| `E0303` | Reference outlives its value |
+| `E0304` | `Secret.new` of a named `Copy` variable |
+| `E0401` | Contract has side effects |
+| `E0402` | Body doesn't match the specification |
+| `E0403` | `old(x)` where `x` is not `Copy` |
+| `E0404` | Contract change without a new major version |
+| `E0501` | Recursion in the `embedded` profile |
+| `E0502` | Stack use too large or unknown |
+| `E0503` | Blocking call in a protected object |
+| `E0504` | Priority outside 1 to 31 |
+| `E0601` | Missing permission |
+| `E0602` | Bridge missing for a target |
+| `E0603` | Library permission not listed by the user |
+| `E0701` | Dependency doesn't match `segl.lock` or its signer |
+| `E0702` | Cyclic dependency |
+| `E0801` | Algorithm not `active` in the registry |
+| `E0901` | Missing `main` |
+| `E0902` | More than one `main` |
+| `E0903` | `main` has parameters or a wrong return type |
+| `E0904` | `main` in a library |
+| `W0001` | Permission argument omitted |
+
+### 14.4 GPU-accelerated compilation (optional)
+
+`segl build --accel gpu` lets the compiler run suitable stages on a GPU. Published research has shown [lexing, parsing and semantic analysis](https://theses.liacs.nl/pdf/2020-2021-VoetterRobin.pdf) and [code generation](https://theses.liacs.nl/pdf/2020-2021-HuijbenMarcel.pdf) running on GPUs.
+
+| Stage | On the GPU | Why |
+|---|---|---|
+| Lexing | Yes | The same small task repeated over the source text |
+| Parsing | Yes | Possible with a grammar suited to parallel parsing |
+| Name lookup and simple type checks | Optional | Parallel for each function |
+| SHA-256 of many files | Yes | Each file is independent |
+| Borrow checking, optimisation, `rustc` | No | `rustc` runs on the CPU |
+| Signing, sealing, key handling | **Never** | GPU memory isn't protected well enough for secrets |
+
+- **GA1.** The CPU compiler is the reference. GPU support is optional for a conforming implementation.
+- **GA2.** Both MUST produce identical output files and identical error messages.
+- **GA3.** If no suitable GPU is found, or a GPU stage fails, the compiler falls back to the CPU and says so.
+- **GA4.** Hashes in a release manifest are recomputed on the CPU before signing.
+- **GA5.** The recommended interface is Vulkan compute through `wgpu`, so that it isn't tied to one manufacturer.
+- **GA6.** The compiler uses the GPU only above a size threshold, because copying data to the GPU costs time on small projects.
+
+**Expected gain:** while Segl compiles through Rust, `rustc` will probably take most of the build time, and the GPU can't shorten that part. A large gain would need a separate GPU code generator, which could be added later for debug builds.
+
+Running Segl programs themselves on a GPU is a different feature and isn't part of version 1.
+
+### 14.5 Commands
+
+| Command | Purpose |
+|---|---|
+| `segl new <name>` | Create a project |
+| `segl check` | Run stages 1 to 4 |
+| `segl build [--target T] [--accel gpu]` | Run stages 1 to 6 |
+| `segl test` | Run `test` blocks and files in `tests/` |
+| `segl pack` | Create an unsigned `.sbx` |
+| `segl manifest <file>` | Write out the raw manifest bytes for an external signing tool |
+| `segl sign --key <fpr>` | Sign using a token or OpenPGP tool |
+| `segl attach <file> <sig>` | Add a signature made elsewhere |
+| `segl verify <file> --policy <p>` | Do steps 1 to 8 without starting |
+| `segl run <file> --policy <p>` | Verify and start |
+| `segl seal <file> --policy <seal.toml> [--out <file>] [--force] [--allow-single-group]` | Add encryption |
+| `segl unseal <file> [--out <file>] [--force]` | Remove encryption |
+| `segl slot add <file> --policy <seal.toml> --slot <id> [--force]` | Add an unlock slot |
+| `segl slot list <file>` | List unlock slots |
+| `segl slot remove <file> --slot <id> [--out <file>] [--force]` | Remove an unlock slot |
+
+Exit codes: 0 success, 1 compile or test failure or a failed program end, 2 wrong usage, 3 verification refused, 4 unlock failed, 5 internal error. With `--json`, results are written as one JSON object per line.
+
+- **J1.** `segl new <name>` creates the layout in section 8.1 for a program, with `kind = "program"` and an empty `main`.
+- **J2.** `segl build` without `--target` builds every target in `segl.toml`.
+- **J3.** `segl pack` writes `<folder-name>.sbx` in the project folder.
+- **J4.** A missing required option is exit code 2.
+
+### 14.5.1 Seal and slot commands
+
+A PIN or recovery key MUST NOT be accepted as an argument or an environment variable (`J8`). Seal and slot commands prompt on the terminal. They do not read a PIN or recovery key from redirected standard input (`J9`). An existing output file is never overwritten unless `--force` is given.
+
+#### `segl seal`
+
+| Item | Rule |
+|---|---|
+| `<file>` | Required. Path of the `.sbx` file to seal. |
+| `--policy <seal.toml>` | Required. Sealing policy from section 12.1. |
+| `--out <file>` | Optional. Default: `<file>.sbxs`. |
+| `--force` | Optional. Default: absent. Without it, an existing output file is refused. |
+| `--allow-single-group` | Optional. Default: absent. Required when the policy has one group (`U5`). |
+| Prompt | For each slot in a chosen group: ask for the token if needed, then the PIN when `pin` is true, then touch when `touch` is true. A recovery slot is created by the tool. |
+| Output | Writes the sealed file. If a recovery slot was created, prints the recovery key once in the form in `U6`. Prints the output path. |
+| Exit 0 | Sealed file written. |
+| Exit 2 | Missing argument, bad `seal.toml`, refused group rule, existing output without `--force`, or a PIN or recovery key given as an argument or environment variable. |
+| Exit 4 | Token, PIN or unlock step failed. |
+| Exit 5 | Internal error. |
+
+#### `segl unseal`
+
+| Item | Rule |
+|---|---|
+| `<file>` | Required. Path of the `.sbxs` file. |
+| `--out <file>` | Optional. Default: `<file>` with a trailing `.sbxs` replaced by `.sbx`. If `<file>` does not end in `.sbxs`, `--out` is required. |
+| `--force` | Optional. Default: absent. |
+| Prompt | Ask which group to use when more than one group can be tried. Then prompt for that group's tokens, PIN and touch as the sealed header requires. A recovery group prompts for the recovery key. |
+| Output | Writes the inner `.sbx`. Prints the output path. |
+| Exit 0 | Inner container written. |
+| Exit 2 | Missing argument, missing default output name, or existing output without `--force`. |
+| Exit 4 | Unlock failed. |
+| Exit 5 | Internal error. |
+
+#### `segl slot add`
+
+| Item | Rule |
+|---|---|
+| `<file>` | Required. Path of the `.sbxs` file. |
+| `--policy <seal.toml>` | Required. The policy MUST contain the slot named by `--slot`. |
+| `--slot <id>` | Required. Slot id to add. |
+| `--force` | Optional. Default: absent. The command rewrites `<file>` only when `--force` is given. Without `--force` it refuses to overwrite. |
+| Prompt | Unlock with one current group, then enroll the new slot. |
+| Output | Rewrites the sealed file (`E3`). Prints the slot id. |
+| Exit 0 | Slot added. |
+| Exit 2 | Missing argument, unknown slot id, slot already present, or rewrite without `--force`. |
+| Exit 4 | Unlock or enrollment failed. |
+| Exit 5 | Internal error. |
+
+#### `segl slot list`
+
+| Item | Rule |
+|---|---|
+| `<file>` | Required. Path of the `.sbxs` file. |
+| Prompt | None. Slot ids and types are in the unencrypted `slots` value. |
+| Output | One line per slot: the slot id, a space, and the slot type. |
+| Exit 0 | List written. |
+| Exit 2 | Missing argument. |
+| Exit 3 | The file is not a readable sealed container. |
+| Exit 5 | Internal error. |
+
+#### `segl slot remove`
+
+| Item | Rule |
+|---|---|
+| `<file>` | Required. Path of the `.sbxs` file. |
+| `--slot <id>` | Required. Slot id to remove. |
+| `--out <file>` | Optional. Default: rewrite `<file>`. |
+| `--force` | Optional. Default: absent. Required to overwrite an existing output file, including a rewrite of `<file>`. |
+| Prompt | Unlock with one remaining group. |
+| Output | Writes the re-encrypted file (`E3`). Prints the slot id. |
+| Exit 0 | Slot removed. |
+| Exit 2 | Missing argument, unknown slot id, removal that would leave no group, or overwrite without `--force`. |
+| Exit 4 | Unlock failed. |
+| Exit 5 | Internal error. |
+
+- **J5.** `segl seal` follows the table in this section.
+- **J6.** `segl unseal` follows the table in this section.
+- **J7.** `segl slot add`, `segl slot list` and `segl slot remove` follow the tables in this section.
+- **J8.** A PIN or recovery key MUST NOT be accepted as an argument or an environment variable. Such use is exit code 2.
+- **J9.** Seal and slot commands prompt on the terminal. They do not read a PIN or recovery key from redirected standard input.
+
+Signing by hand with GnuPG:
+
+```sh
+segl manifest tank_control.sbx > manifest.cbor
+gpg --local-user <fingerprint> --detach-sign --output manifest.sig manifest.cbor
+segl attach tank_control.sbx manifest.sig
+```
+
+---
+
+## 15. Repository and contributions
+
+**Codeberg is the preferred repository** for the specification, code examples and documentation. Mirrors elsewhere are read-only copies.
+
+```text
+segl-spec/
+├── SPECIFICATION.md
+├── LICENSE
+├── CHANGELOG.md
+├── crypto/registry.toml
+├── examples/
+├── docs/
+└── tests/
+    ├── compile-pass/
+    ├── compile-fail/
+    ├── run/
+    ├── container/
+    ├── sealed/
+    └── crypto/
+```
+
+### 15.1 Codeberg rules to know first
+
+- **AI-generated code:** since July 2026, Codeberg's terms have [banned projects that mostly consist of code written by generative AI tools](https://www.omgubuntu.co.uk/2026/07/codeberg-bans-ai-generated-code). People have to write most of the code for a project hosted there. Ask Codeberg if a project's situation is unclear.
+- **Licence:** Codeberg is meant for [free and open-source content](https://docs.codeberg.org/getting-started/faq/). Choose a licence before publishing.
+- **Fallback:** if a repository doesn't fit Codeberg's rules, a self-hosted Forgejo server uses the same software.
+
+### 15.2 Contribution rules
+
+- **Z1.** A change to the language or a format needs a written proposal, a specification change and at least one test.
+- **Z2.** Commits and releases are signed with OpenPGP.
+- **Z3.** Changes to sections 9 to 12 need approval from two maintainers.
+- **Z4.** Contributors state when AI tools were used.
+- **Z5.** Security problems are reported privately to the maintainers' published OpenPGP key.
+- **Z6.** The specification uses semantic versioning. Before 1.0, any version may break compatibility.
+
+---
+
+## 16. Conformance tests
+
+### 16.1 Levels
+
+| Level | Covers | Requires |
+|---|---|---|
+| 1. Container | Sections 8.3, 9, 10 and 11 | None |
+| 2. Language | Sections 3 to 8, 13 and 14 | Level 1 |
+| 3. Sealed | Section 12 | Level 1 |
+| GPU option | Section 14.4 | Level 2 |
+
+### 16.2 Test file format
+
+Language tests are single `.segl` files. Comments on the first lines state what is expected.
+
+```segl
+-- test: T2-constant-out-of-range
+-- expect: compile-fail
+-- error: E0202 at 9:26
+container body Test
+
+   type Percent is range 0 .. 100
+
+   fn f() is
+      let p: Percent :=  101
+   end
+end
+```
+
+`expect` is `compile-pass`, `compile-fail`, `run-pass` or `fault`. For `fault`, the line `-- fault: F-RANGE` gives the code. Positions are `line:column`, starting from 1. A single-file test may leave out its specification file. A single-file test may omit `profile` and then uses `server` (`T22`).
+
+```segl
+-- test: T2-runtime-out-of-range
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type Percent is range 0 .. 100
+
+   fn add(a: Percent, b: Percent) -> Percent is
+      return a + b
+   end
+
+   test "sum leaves the range" is
+      let p := add(60, 60)
+   end
+end
+```
+
+### 16.3 Language tests to write first
+
+| ID | Program | Expected |
+|---|---|---|
+| X3-1 | Bidirectional control character in a comment | `E0002` |
+| G1-1 | `a < b < c` | `E0001` |
+| T2-1 | Constant 101 stored in `Percent` | `E0202` |
+| T2-2 | 60 + 60 stored in `Percent` | `F-RANGE` |
+| T3-1 | `(60 + 60) / 2` stored in `Percent`, then `assert` that the value equals 60 | `run-pass` |
+| T4-1 | `i32` maximum plus 1 | `F-OVERFLOW` |
+| T5-1 | Two `new u8` types added together | `E0201` |
+| T7-1 | `match` with a missing variant | `E0203` |
+| T9-1 | Record layout with overlapping bits | `E0205` |
+| T10-1 | Division by a variable that is 0 | `F-DIVZERO` |
+| T13-1 | Call that ignores its `Result` | `E0204` |
+| M1-1 | Value used after being moved | `E0301` |
+| M2-1 | Two `&mut` references at the same time | `E0302` |
+| M3-1 | Returned reference to a local value | `E0303` |
+| M7-1 | Index equal to the array length | `F-BOUNDS` |
+| M8-1 | Printing a `Secret<T>` | Deferred. Version 1 has no printing |
+| M8-2 | `Secret.new` of a named integer variable | `E0304` |
+| M9-1 | Two functions that call each other, `embedded` | `E0501` |
+| C1-1 | Call that breaks `pre` | `F-PRE` |
+| C1-2 | Body that breaks `post` | `F-POST` |
+| C3-1 | Contract that calls a `&mut` function | `E0401` |
+| P3-1 | `receive` inside a protected object | `E0503` |
+| A3-1 | Bridge used without its permission | `E0601` |
+| X1-1 | Source file that starts with a UTF-8 byte order mark | `E0002` |
+| X2-1 | Identifier that contains a non-ASCII letter | `E0002` |
+| G2-1 | `a | b & c` without parentheses | `E0206` |
+| T8-1 | `delta 3 range 0 .. 10` | `E0207` |
+| T11-1 | Specification has `type Valve is private`, body has no `Valve` | `E0402` |
+| T16-1 | Specification function missing from the body | `E0402` |
+| M12-1 | Integer assigned, then the first name used again | `compile-pass` |
+| M14-1 | `impl Copy for P` on a record whose field is not `Copy` | `E0201` |
+| M15-1 | `==` on two records whose fields are integers | `run-pass` |
+| M16-1 | Use of a `Secret<T>` value after a move | `E0301` |
+| C4-1 | `old(x)` where `x` is a `String` | `E0403` |
+| C5-1 | Body `pre` text differs from the specification `pre` | `E0402` |
+| C6-1 | `pre` made stricter with the same major version | `E0404` |
+| P4-1 | `channel` with a non-constant length | `E0201` |
+| P7-1 | `priority 0` | `E0504` |
+| P11-1 | `select` `when` that is not `receive` | `E0201` |
+| W1-1 | Program body with `fn main() is end` and one passing test | `run-pass` |
+| W2-1 | Program body with no `main` | `E0901` |
+| W2-2 | Program body with two `main` functions | `E0902` |
+| W2-3 | `fn main(x: i32)` | `E0903` |
+| W3-1 | Library body with `main` | `E0904` |
+| W5-1 | `main` returns `Ok(())` | `run-pass`, `segl run` exit 0 |
+| W6-1 | `main` returns `Err(())` | Failed end, not a fault, `segl run` exit 1 |
+| W8-1 | Test file with two `test` blocks and no `main` | `run-pass` |
+| Y1-1 | `let r := Ok(1)` used with `assert(r.is_ok())` | `run-pass` |
+| Y1-2 | `assert(false)` | `F-ASSERT` |
+| Y1-3 | `Percent.try_from(101)` then match `Err` | `run-pass` |
+| A2-1 | `requires gpio.write` with no arguments | `W0001` |
+| A4-1 | Program uses a library and omits the library permission | `E0603` |
+| D4-1 | Two containers that `use` each other | `E0702` |
+| P13-1 | Service message of 64 KiB plus 1 byte, no `Message_Limit` | Decode refused, not a fault |
+| P14-1 | Range value 101 encoded as integer 101 for `Percent` | Decode refused, not a fault |
+| P15-1 | Service call map missing `"args"` | Decode refused, not a fault |
+| T21-1 | `let p: Percent := 40` | `compile-pass` |
+| T21-2 | `let n := 1` with no other type | Type `i32`, `compile-pass` |
+| T22-1 | Specification file with no `profile` | `E0208` |
+| T22-2 | Single-file test with no profile | Uses `server`, `compile-pass` if otherwise valid |
+| G12-1 | `?` on a `Result` in a function that returns `bool` | `E0201` |
+| G12-2 | `?` on `Ok(1)` in a function that returns `Result<i32, E>` | `run-pass` |
+| G13-1 | Slice `a[2 .. 1]` of a 4-element array | Empty slice, `run-pass` |
+| G13-2 | Slice `a[0 .. 4]` of a 4-element array | `F-BOUNDS` |
+| P16-1 | Channel of `&i32` | `E0201` |
+| P17-1 | Inter-container channel of `Secret<i32>` | `E0201` |
+| P18-1 | `receive` after the sender is dropped | `Err(Closed)` |
+| Y2-1 | `Secret.new(1)` from a literal | `compile-pass` |
+| T21-3 | `let p: Percent := 101` | `E0202` |
+| T23-1 | Layout record with field `n` at bits `0 .. 7`, store 5, read `n` | Read value 5, `run-pass` |
+| T24-1 | Call of a name `print` | `E0101` |
+| G12-3 | `?` on `None` in a function that returns `Option<i32>` | Returns `None` |
+| G12-4 | `?` on `Some(1)` in a function that returns `Option<i32>` | Continues with `1` |
+| G13-3 | Slice `a[1 .. 2]` of `[10, 20, 30]` | Slice `[20, 30]`, `run-pass` |
+| M20-1 | `Secret.new(x)` where `x` is a named `i32` | `E0304` |
+| M21-1 | `impl` of a trait named `Display` | `E0101` |
+| P16-2 | Channel of `i32` inside one container | `compile-pass` |
+| P17-2 | Service function that sends a `String` to another container | `compile-pass` |
+| P18-2 | Inter-container message larger than the limit | `Err(Too_Large)` |
+| P18-3 | Inter-container bytes that are not valid CBOR | `Err(Invalid_Message)` |
+
+### 16.4 Container tests to write first
+
+Start from one valid container signed with a test key, make one change, and run `segl verify`.
+
+| ID | Change | Expected |
+|---|---|---|
+| B-1 | None | Accepted |
+| B-2 | Wrong `magic` | `L-HEADER` |
+| B-3 | `manifest_len` larger than the file | `L-HEADER` |
+| B-4 | `flags` set to 1 | `L-HEADER` |
+| B-5 | One byte added at the end | `L-HEADER` |
+| S-1 | One bit changed in the manifest | `L-SIG` |
+| S-2 | Valid signature made by a key that isn't in the policy | `L-POLICY` |
+| S-3 | Signature that uses SHA-1 | `L-SIG` |
+| N-1 | Signed manifest with an unknown key | `L-MANIFEST` |
+| N-2 | Signed manifest with keys in the wrong order | `L-MANIFEST` |
+| N-3 | Signed manifest with the path `../x` | `L-MANIFEST` |
+| N-4 | Signed manifest with `A.txt` and `a.txt` | `L-MANIFEST` |
+| H-1 | One bit changed in a file | `L-HASH` |
+| H-2 | Padding byte that isn't zero | `L-HASH` |
+| P-1 | One signature where the threshold is 2 | `L-POLICY` |
+| P-2 | Two signatures from the same key where the threshold is 2 | `L-POLICY` |
+| P-3 | Signing key listed in `revoked` | `L-POLICY` |
+| R-1 | Version lower than the highest seen | `L-ROLLBACK` |
+| Q-1 | Ed25519 signature with policy `hybrid` | `L-POLICY` |
+| Q-2 | Composite signature with a broken Ed25519 part | `L-SIG` |
+| Q-3 | Composite signature with a broken ML-DSA part | `L-SIG` |
+| K-1 | Algorithm marked `suspended` in the registry | `L-SIG` |
+| K-2 | Algorithm marked `proposed` in the registry, release loader | `L-SIG` |
+| L-1 | `segl run` with no `--policy` | Exit code 2 |
+| L-2 | Policy file that is not deterministic CBOR | `L-POLICY` |
+| N-5 | Library container that lists a build | `L-MANIFEST` |
+| N-6 | `source_hash` that omits `segl.toml` | `L-MANIFEST` |
+| D-1 | `segl.lock` whose `manifest_sha256` uses uppercase hex | Build refused, `E0701` |
+| F-1 | `segl.toml` with an unknown key | Build refused, exit code 1 |
+
+In addition, change every byte outside the signature section, one at a time. Every changed file MUST be refused. Fuzz the header, CBOR and OpenPGP parsers. They MUST never crash, hang or exceed their memory limits. Each container parser may use at most 16 MiB of memory in fuzz tests.
+
+| ID | Change | Expected |
+|---|---|---|
+| S-4 | Signature that uses SHA-384 while SHA-384 is `proposed` | `L-SIG` |
+| L-3 | Linux build that is not a static PIE ELF file | `L-TARGET` |
+| L-4 | Release loader given a software test token | Refused |
+| L-5 | Linux loader with no TPM | Reports rollback protection as unavailable |
+| L-6 | Release container started in Xous hosted mode | Refused |
+| FZ-1 | Fuzz input that would make a parser use more than 16 MiB | Parser stops. The test fails if the limit is exceeded |
+| S-5 | Signature that uses SHA3-256 while SHA3-256 is `proposed` | `L-SIG` |
+
+### 16.5 Sealed container tests to write first
+
+Use a software token in automated tests, and real tokens before a release.
+
+| ID | Test | Expected |
+|---|---|---|
+| E-1 | Seal, then unseal with each group | Identical `.sbx` |
+| E-2 | Only one slot of a two-slot group | `L-SEAL` |
+| E-3 | One bit changed in `slots` | `L-SEAL` |
+| E-4 | Two chunks swapped | `L-SEAL` |
+| E-5 | Last chunk removed | `L-SEAL` |
+| E-6 | Inner container with a bad signature | `L-SIG` |
+| E-7 | Sealing with a single group and no override | Refused, exit code 2 |
+| U-1 | Token removed while running, `halt` | Process ends within 2 seconds |
+| U-2 | Search disk and swap for known plaintext | Nothing found |
+| E-8 | Sealed header integer stored big-endian | `L-SEAL` |
+| E-9 | `u32` group number in the KDF stored big-endian, then unlock | `L-SEAL` |
+| E-10 | Wrapped key that is not 32-byte ciphertext plus 16-byte tag | `L-SEAL` |
+| E-11 | OpenPGP slot message that is ASCII-armored | `L-SEAL` |
+| E-12 | Version 4 key with PKESK version 6 | `L-SEAL` |
+| E-13 | Slot message whose literal packet is not 32 bytes | `L-SEAL` |
+| U-3 | Recovery key with a wrong checksum | Unlock refused |
+| U-4 | Recovery key in lower case with hyphens | Accepted if the key is right |
+| U-5 | USB removal during `halt` | Process ends within 2 seconds |
+| U-6 | Group with no `presence_key` and `on_removal = "lock"` | Refused, exit code 2 |
+| U-7 | `segl seal` with a PIN on the command line | Exit code 2 |
+| U-8 | `segl seal` when the output file exists and `--force` is absent | Exit code 2 |
+| U-9 | `seal.toml` with `on_removal = "stop"` | File refused |
+| E-14 | `presence_key` changed after sealing | `L-SEAL` |
+| U-10 | Presence check after unlock, with `pin` and `touch` true | Check succeeds with no PIN and no touch |
+| U-11 | Challenge with no answer for 500 ms | Presence treated as lost |
+| U-12 | OpenPGP presence reply that signs other bytes | Presence treated as lost |
+| U-13 | Recovery key with padding character `=` | Unlock refused |
+| U-14 | Recovery key shorter than 56 letters after spaces are removed | Unlock refused |
+| U-15 | `segl unseal` when the output file exists and `--force` is absent | Exit code 2 |
+| U-16 | `segl slot list` on a sealed file | One line per slot id and type, exit code 0 |
+| U-17 | `SEGL_PIN` set in the environment for `segl seal` | Exit code 2 |
+| U-18 | Release loader asked to use a software token file | Refused |
+| J-1 | `segl seal` with no `--policy` | Exit code 2 |
+| J-2 | `segl slot add` with no `--slot` | Exit code 2 |
+| J-3 | `segl slot remove` of an unknown id | Exit code 2 |
+| U-19 | Unlock with `pin = true` and no PIN entered | Unlock refused |
+| L-7 | Linux build that is a dynamic ELF file | `L-TARGET` |
+| E-15 | OpenPGP slot message with a compressed packet | `L-SEAL` |
+| U-20 | Group with a `presence_key` slot and `on_removal = "lock"` | Accepted if the rest of the policy is valid |
+
+### 16.6 GPU tests
+
+- Every language test gives the same result with and without `--accel gpu`.
+- Every example gives byte-identical output with both.
+- With the GPU disabled during a build, the build finishes on the CPU.
+
+---
+
+## 17. Build plan
+
+Each step is useful by itself and ends with something that can be tested.
+
+| Step | Build | Done when |
+|---|---|---|
+| 1 | Container library in Rust: pack, sign, verify | Tests in 16.4 pass, except Q and R |
+| 2 | Loader for Linux x86-64 with permissions | A signed Rust program runs with only its listed permissions |
+| 3 | Loader for Xous, first in hosted mode | The same container runs on Linux and Xous. Hosted mode is for development only. Release containers do not run in it |
+| 4 | Post-quantum signatures and rollback counters | Q and R tests pass |
+| 5 | Sealing with a software token, then real tokens | Tests in 16.5 pass |
+| 6 | Lexer and parser | All examples in this document parse |
+| 7 | Functions, records, enums and range types | T tests pass |
+| 8 | Ownership and contracts | M and C tests pass |
+| 9 | Tasks, protected objects and channels | P tests pass |
+| 10 | USB and token bridges, then network and GUI | Shared bridge tests pass on both systems |
+| 11 | GPU acceleration | Tests in 16.6 pass |
+
+Steps 1 to 5 use ordinary Rust programs, so they don't have to wait for the language.
+
+**Suggested starting points in Rust**
+
+| Need | Crate to evaluate |
+|---|---|
+| OpenPGP | `pgp` (rPGP) or `sequoia-openpgp` |
+| CBOR | `minicbor` |
+| Encryption and hashing | RustCrypto crates |
+| Lexer and parser | `logos`, with a hand-written recursive descent parser |
+| Error messages | `ariadne` or `miette` |
+| Linux isolation | `landlock`, `seccompiler` |
+| FIDO2 and smartcards | `ctap-hid-fido2`, `pcsc`, `openpgp-card` |
+
+These are suggestions, not approvals. Check each crate's maintenance, licence and audits, and record cryptographic ones under K4.
+
+---
+
+## 18. Open decisions
+
+Further questions from the 0.4.0 draft are in `docs/decisions.md`. Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
+
+| Question | Recommendation |
+|---|---|
+| Does X25519 meet the two-organization rule? | Find a second review of the X25519 function itself, or let maintainers decide whether the review of the curve is enough. RFC 9980's main encryption algorithm depends on it |
+| How does a Xous device talk to a token? | Confirm USB host support first. Many microcontrollers can only act as a USB device. The alternatives are a smartcard interface or a token chip on the board |
+| Which tokens support post-quantum keys? | Check before choosing `hybrid`. Use `fido2` slots for sealing until then |
+| Which OpenPGP library should the loader use? | Compare rPGP and Sequoia for size, memory use and RFC 9980 support |
+| Will the project meet Codeberg's rule on AI-generated code? | Decide how the code will be written before choosing the host |
+| Which licences? | Recommended, not chosen: CC0-1.0 for text, GPL-3.0 for code |
+| Final name? | Search for existing projects and trademarks before choosing |
+
+---
+
+## 19. References
+
+- OpenPGP: [RFC 9580](https://www.rfc-editor.org/rfc/rfc9580)
+- Post-quantum OpenPGP: [RFC 9980](https://www.rfc-editor.org/rfc/rfc9980.pdf)
+- CBOR: [RFC 8949](https://www.rfc-editor.org/rfc/rfc8949)
+- CDDL: [RFC 8610](https://www.rfc-editor.org/rfc/rfc8610)
+- HKDF: [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)
+- X25519: [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748)
+- ChaCha20-Poly1305: [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439)
+- ML-KEM, ML-DSA, SLH-DSA: NIST FIPS 203, 204 and 205
+- BSI TR-02102-1, version 2026-01: [PDF](https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf)
+- CRYPTREC Ciphers List: [Specifications](https://www.cryptrec.go.jp/en/method.html), [List (Japanese)](https://www.cryptrec.go.jp/list/cryptrec-ls-0001-2022r2.pdf)
+- Xous: [Xous Book](https://betrusted.io/xous-book/)
+- Nitrokey 3: [Features](https://docs.nitrokey.com/nitrokey3/features)
+- Base32: [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648)
+- Argon2: [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106)

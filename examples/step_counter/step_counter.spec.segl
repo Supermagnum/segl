@@ -1,0 +1,15 @@
+container Step_Counter version 1.0.0
+   profile server
+
+   type Level is range 0 .. 5
+
+   type Step_Error is enum
+      At_Limit
+   end
+
+   fn accept(n: Level, limit: Level) -> Result<Level, Step_Error>
+      pre  n != limit
+      post result.is_ok()
+
+   fn name_error(e: Step_Error) -> bool
+end
