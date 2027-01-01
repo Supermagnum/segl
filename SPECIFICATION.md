@@ -335,7 +335,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T24.** Version 1 has no printing and no printing trait.
 - **T25.** Version 1 has no map type. A lookup can search a `Vec` of records. That search is slower than a map.
 - **T26.** Arithmetic on two different range types is allowed when their base types are the same. The result has that base type. Types declared with `new` still do not mix (`T5`). Different base types are `E0201`.
-- **T27.** Function pointers, closures, `goto`, `volatile`, `async`, SIMD and reflection are not part of version 1.
+- **T27.** Function pointers, closures, `goto`, `volatile`, `async`, SIMD, reflection, metatables, Objective-C blocks and a host for scripts are not part of version 1.
 
 ### 5.3 Small library example
 
@@ -814,13 +814,13 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 - **N5.** There are no symbolic links, devices or permission bits in a container.
 - **N6.** `source_hash` is the SHA-256 of the source tree, encoded as a deterministic CBOR array of `[path, sha256]` pairs sorted by path.
 - **N7.** Programs and services have at least one build. Libraries have none.
-- **N8.** The source tree is `segl.toml`, `segl.lock` when it exists, the specification file, the body file, and every regular file under `tests/`, `assets/` and `bridges/`. Other files are left out. Paths use the rules in `N4`.
+- **N8.** A container has exactly one specification file and one body file. They are named after the container as `T17` says: `<stem>.spec.segl` and `<stem>.segl`. The source tree is `segl.toml`, `segl.lock` when it exists, those two files, and every regular file under `tests/`, `assets/` and `bridges/`. Any other `.segl` file in the top folder is refused. `verify-source` refuses it with `L-SOURCE`. The compiler refuses it with `E0405`. Other files are left out. Paths use the rules in `N4`.
 - **N9.** A library payload holds the source-tree files. It holds no native build. A program or service payload holds each build file named in `builds` and every file under `assets/`.
 - **N10.** A reader MUST refuse a manifest that does not match the CDDL in this section, including a wrong type or a missing required key.
 - **N11.** A fingerprint in `signer` is a CBOR byte string of the fingerprint octets.
 - **N12.** `"purpose"` is required. It MUST be `"release"` or `"test"`. A missing or other value is `L-MANIFEST`. Header `flags` stay 0.
 - **N13.** After rules N1 to N7 pass, a test build MUST refuse a purpose other than `"test"`, and a release build MUST refuse a purpose other than `"release"`. That refusal is `L-PURPOSE`.
-- **N14.** `segl verify-source` reads the source tree in the given folder as `N8` defines it, calculates `source_hash` as `N6` defines it, and compares that hash with the signed manifest. It compares exact bytes. Git can change line endings on checkout. A repository SHOULD keep a `.gitattributes` file that turns that conversion off for Segl source files and test data.
+- **N14.** `segl verify-source` reads the source tree in the given folder as `N8` defines it, calculates `source_hash` as `N6` defines it, and compares that hash with the signed manifest. It compares exact bytes. Git can change line endings on checkout. A repository SHOULD keep a `.gitattributes` file that turns that conversion off for Segl source files and test data. A `.segl` file in the top folder that is not the specification file or the body file named by `N8` is `L-SOURCE`.
 
 ---
 
@@ -1350,6 +1350,7 @@ impl Percent {
 | `E0402` | Body doesn't match the specification |
 | `E0403` | `old(x)` where `x` is not `Copy` |
 | `E0404` | Contract change without a new major version |
+| `E0405` | Extra or wrongly named `.segl` file in the top folder |
 | `E0501` | Recursion in the `embedded` profile |
 | `E0502` | Stack use too large or unknown |
 | `E0503` | Blocking call in a protected object |
@@ -1725,6 +1726,7 @@ end
 | T26-1 | Add a `type Width is range 1 .. 8` value and a `type Height is range 1 .. 8` value | Result type `i32`, `compile-pass` |
 | T26-2 | Add a range whose base is `i32` to a range whose base is `i64` | `E0201` |
 | T27-1 | A declaration that uses the name `volatile` as a type | `E0101` |
+| N8-1 | Extra `.segl` file in the top folder of a project the compiler checks | `E0405` |
 
 ### 16.4 Container tests to write first
 
@@ -1798,6 +1800,7 @@ In addition, change every byte outside the signature section, one at a time. Eve
 | VS-11 | Test container in the release program | `L-SIG` |
 | VS-12 | The folder before and after the check | Identical |
 | VS-13 | Unknown host without `--target` | Exit code 2 |
+| VS-14 | Extra `.segl` file in the top folder | `L-SOURCE`, and the file is named |
 
 ### 16.5 Sealed container tests to write first
 

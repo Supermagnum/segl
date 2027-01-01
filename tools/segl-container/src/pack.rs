@@ -14,6 +14,7 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
     let spec = find_spec(dir)?;
     let spec_text = fs::read_to_string(&spec).map_err(|_| Error::Usage("missing specification".into()))?;
     let (name, version, profile) = parse_spec_header(&spec_text)?;
+    refuse_extra_segl(dir, &t17_stem(&name))?;
     let purpose = match kind {
         BuildKind::Test => "test",
         BuildKind::Release => "release",
@@ -125,9 +126,15 @@ fn collect_files(dir: &Path, kind: &str) -> Result<Vec<(String, Vec<u8>)>> {
         push_file(dir, "segl.lock", &mut files)?;
     }
     let spec = find_spec(dir)?;
-    let spec_name = spec.file_name().and_then(|s| s.to_str()).ok_or(Error::Manifest)?;
-    push_file(dir, spec_name, &mut files)?;
-    let body = spec_name.replace(".spec.segl", ".segl");
+    let spec_text = fs::read_to_string(&spec).map_err(|_| Error::Usage("missing specification".into()))?;
+    let (name, _, _) = parse_spec_header(&spec_text)?;
+    let stem = t17_stem(&name);
+    let spec_name = format!("{stem}.spec.segl");
+    let body = format!("{stem}.segl");
+    if spec.file_name().and_then(|s| s.to_str()) != Some(spec_name.as_str()) {
+        return Err(Error::Usage("specification file name does not match N8".into()));
+    }
+    push_file(dir, &spec_name, &mut files)?;
     if dir.join(&body).is_file() {
         push_file(dir, &body, &mut files)?;
     }
@@ -173,17 +180,48 @@ fn push_file(dir: &Path, rel: &str, files: &mut Vec<(String, Vec<u8>)>) -> Resul
     Ok(())
 }
 
-fn find_spec(dir: &Path) -> Result<PathBuf> {
+fn t17_stem(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphabetic() {
+                c.to_ascii_lowercase()
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+fn refuse_extra_segl(dir: &Path, stem: &str) -> Result<()> {
+    let spec = format!("{stem}.spec.segl");
+    let body = format!("{stem}.segl");
     let entries = fs::read_dir(dir).map_err(|_| Error::Usage("cannot read project".into()))?;
     for entry in entries {
         let entry = entry.map_err(|_| Error::Usage("cannot read project".into()))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.ends_with(".spec.segl") {
-            return Ok(entry.path());
+        if name.ends_with(".segl") && name != spec && name != body {
+            return Err(Error::Usage(format!("extra source file: {name}")));
         }
     }
-    Err(Error::Usage("missing specification file".into()))
+    Ok(())
+}
+
+fn find_spec(dir: &Path) -> Result<PathBuf> {
+    let entries = fs::read_dir(dir).map_err(|_| Error::Usage("cannot read project".into()))?;
+    let mut found = None;
+    for entry in entries {
+        let entry = entry.map_err(|_| Error::Usage("cannot read project".into()))?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.ends_with(".spec.segl") {
+            if found.is_some() {
+                return Err(Error::Usage("more than one specification file".into()));
+            }
+            found = Some(entry.path());
+        }
+    }
+    found.ok_or_else(|| Error::Usage("missing specification file".into()))
 }
 
 fn parse_spec_header(text: &str) -> Result<(String, [u64; 3], String)> {

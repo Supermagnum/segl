@@ -320,6 +320,16 @@ fn vs13_unknown_host_needs_target() {
 }
 
 #[test]
+fn vs14_extra_top_level_segl() {
+    let fx = make_fixture("vs14");
+    fs::write(fx.dir.join("extra.segl"), b"-- extra\n").unwrap();
+    let err = check_source(&fx, BuildKind::Test).unwrap_err();
+    let text = source_err(err);
+    assert!(text.starts_with("L-SOURCE"));
+    assert!(text.contains("extra.segl"));
+}
+
+#[test]
 fn vs_cli_test_program() {
     let fx = make_fixture("vs-cli");
     let output = Command::new(env!("CARGO_BIN_EXE_segl-test"))

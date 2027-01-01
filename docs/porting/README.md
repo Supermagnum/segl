@@ -71,12 +71,14 @@ Closed in specification 0.6.0:
 - No map type (`T25`). Port folders now follow `T17`.
 - Default `segl verify` target on a known host (`L22`). An unknown host needs `--target`.
 
-Still open:
+Closed in specification 0.7.0 and this round:
 
-- The bridge proposal is still waiting, so a CUDA kernel or a camera cannot be called from Segl.
-- Function pointers, `volatile` and `goto` have no Segl form.
-- Closures, `async`, SIMD, reflection and a script host are not defined.
-- Metatables, Objective-C blocks and a script host are still unnamed in `T27`.
 - Two different range types may be multiplied when their base types match (`T26`).
 - `str` and `String` may be compared with `==` and `!=` (`M15`).
 - A `for` loop variable has the type of the bounds (`G15`).
+- Function pointers, closures, `goto`, `volatile`, `async`, SIMD, reflection, metatables, Objective-C blocks and a host for scripts are not part of version 1 (`T27`).
+
+Still open:
+
+- The bridge proposal is still waiting, so a CUDA kernel or a camera cannot be called from Segl.
+- A camera permission is not in section 8.3.

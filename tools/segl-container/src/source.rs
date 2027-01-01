@@ -37,9 +37,12 @@ pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
     let manifest_bytes = input.container.get(start..end).ok_or(Error::Header)?;
     let manifest = parse_manifest(manifest_bytes, input.kind)?;
 
+    let stem = t17_stem(&manifest.name);
+    check_n8_names(input.folder, &stem)?;
+
     let mut source = BTreeMap::new();
     let mut unchecked = Vec::new();
-    collect_tree(input.folder, input.folder, &mut source, &mut unchecked)?;
+    collect_tree(input.folder, input.folder, &stem, &mut source, &mut unchecked)?;
 
     let files: Vec<(String, Vec<u8>)> = source.into_iter().collect();
     let hash = source_tree_hash(&files);
@@ -123,9 +126,53 @@ fn source_tree_hash(files: &[(String, Vec<u8>)]) -> [u8; 32] {
     out
 }
 
+fn t17_stem(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphabetic() {
+                c.to_ascii_lowercase()
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+fn check_n8_names(folder: &Path, stem: &str) -> Result<()> {
+    let spec = format!("{stem}.spec.segl");
+    let body = format!("{stem}.segl");
+    if !folder.join(&spec).is_file() {
+        return Err(Error::Source {
+            detail: format!("missing: {spec}\n"),
+        });
+    }
+    if !folder.join(&body).is_file() {
+        return Err(Error::Source {
+            detail: format!("missing: {body}\n"),
+        });
+    }
+    let entries = fs::read_dir(folder).map_err(|_| Error::Source {
+        detail: "cannot read source tree\n".into(),
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|_| Error::Source {
+            detail: "cannot read source tree\n".into(),
+        })?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.ends_with(".segl") && name != spec && name != body {
+            return Err(Error::Source {
+                detail: format!("extra source file: {name}\n"),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn collect_tree(
     root: &Path,
     path: &Path,
+    stem: &str,
     source: &mut BTreeMap<String, Vec<u8>>,
     unchecked: &mut Vec<String>,
 ) -> Result<()> {
@@ -145,7 +192,7 @@ fn collect_tree(
             let entry = entry.map_err(|_| Error::Source {
                 detail: "cannot read source tree\n".into(),
             })?;
-            collect_tree(root, &entry.path(), source, unchecked)?;
+            collect_tree(root, &entry.path(), stem, source, unchecked)?;
         }
         return Ok(());
     }
@@ -158,7 +205,7 @@ fn collect_tree(
         return Ok(());
     }
     let rel = rel_name(root, path);
-    if in_source_tree(&rel) {
+    if in_source_tree(&rel, stem) {
         if !valid_n4(&rel) {
             return Err(Error::Source {
                 detail: format!("bad path: {rel}\n"),
@@ -174,10 +221,13 @@ fn collect_tree(
     Ok(())
 }
 
-fn in_source_tree(rel: &str) -> bool {
+fn in_source_tree(rel: &str, stem: &str) -> bool {
+    let spec = format!("{stem}.spec.segl");
+    let body = format!("{stem}.segl");
     rel == "segl.toml"
         || rel == "segl.lock"
-        || (!rel.contains('/') && (rel.ends_with(".spec.segl") || rel.ends_with(".segl")))
+        || rel == spec
+        || rel == body
         || rel.starts_with("tests/")
         || rel.starts_with("assets/")
         || rel.starts_with("bridges/")

@@ -2,7 +2,7 @@
 
 Date: 1 January 2027
 
-This report records one run of the container tool tests after `verify-source` was added. It does not approve any algorithm. Every registry entry that the programs use is still `proposed` or `suspended`. No entry is `active`.
+This report records the container tool tests after `verify-source` was added, and a later run after `N8` refused an extra top-level `.segl` file. It does not approve any algorithm. Every registry entry that the programs use is still `proposed` or `suspended`. No entry is `active`.
 
 AI tools were used to write the tool, the tests and this report (`Z4`).
 
@@ -51,17 +51,20 @@ GnuPG tests used a new temporary `GNUPGHOME`. They did not use the normal GnuPG 
 | VS-11 | `L-SIG` | `L-SIG` |
 | VS-12 | Identical | Identical |
 | VS-13 | Exit code 2 | Exit code 2 from the unknown-architecture helper |
+| VS-14 | `L-SOURCE`, and the file is named | `L-SOURCE`, `extra.segl` named |
 
 VS-13 was not run as `segl verify` on an unknown host. This machine is `x86_64`. The helper that chooses the default target returned exit code 2 for architecture `sparc`.
 
 ## Full test run
 
+The latest run is 1 January 2027, after the `N8` check.
+
 | Command | Result |
 |---|---|
-| `cargo test --features test-signing --offline` | Passed. Library unit test 1, `container` 33, `gpg` 1, `release` 4, `signing` 11, `source` 14. |
+| `cargo test --features test-signing --offline` | Passed. Library unit test 1, `container` 33, `gpg` 1, `release` 4, `signing` 11, `source` 15. |
 | `cargo test --offline` | Passed. `release` 4. |
 
-Passed in the source-check file: 14
+Passed in the source-check file: 15
 Failed: 0
 
 The earlier container tests still passed. No expected result was changed to make a test pass.

@@ -13,7 +13,7 @@ Apple platforms are not Segl targets in version 1. Section 13.2 lists `xous-rv32
 | `nil` receiver | `Option<T>`. A call still needs a value. | `T1` |
 | `NSError **` | `Result<T, E>` | `T13` |
 | Property | Record field | Section 4.2 |
-| Block | No block type. A trait can stand for a callback. | Section 4.2 |
+| Block | No block type. A trait can stand for a callback. | `T27` |
 | ARC retain and release | One owner, then drop | `M1`, `M5` |
 | Category | No category. Add a function or a trait impl. | Section 4.2 |
 | Swizzling and the runtime | No equivalent | Grammar in section 4 |
@@ -90,5 +90,5 @@ Swizzling, `performSelector`, and other runtime changes have no equivalent. Name
 
 - Cocoa and UIKit.
 - ARC retain cycles as Objective-C writes them.
-- Categories, blocks, swizzling and other runtime features.
+- Categories, blocks (`T27`), swizzling and other runtime features.
 - Any claim that this port compiles. No compiler exists.

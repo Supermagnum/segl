@@ -1,6 +1,6 @@
 # Completeness report
 
-Checked document: `SPECIFICATION.md`, specification version 0.7.0 (draft). `README.md` introduces the language and its protection against tampering.
+Checked document: `SPECIFICATION.md`, specification version 0.7.0 (draft), with the `N8` and `T27` changes from this round. `README.md` introduces the language and its protection against tampering.
 
 This report keeps every finding from the first check. Each finding has a status: closed, partly closed, waiting for a decision, or open. A finding is closed only when the text answers it completely.
 
@@ -8,7 +8,7 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, and the 0.7.0 source-check and language rules. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. No compiler exists. The porting examples were checked only by reading. `segl build` reading a library from a verified container is specified, not built.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, and this round's `N8` and `T27` rules. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. No compiler exists. The porting examples were checked only by reading. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them.
 
 ## Build steps
 
@@ -55,7 +55,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | T8, T9 | Fixed-point and layout operations. | Layout field access is named. Full examples are still missing. | partly closed | `T20`, `T23` |
 | major | T11, T12, C1, C5 | Visibility. | Already defined. | closed | `T16` |
 | major | 4.1, D1 | `use` lookup. | Already defined. | closed | `T18` |
-| major | 4.2, 8.1 | File names. | Already defined. | closed | `T17` |
+| major | 4.2, 8.1 | File names. | Already defined. | closed | `T17`, `N8` |
 | major | M4, M5, M10 | Lifetimes, drop, stack units. | Already defined. | closed | `M17` to `M19` |
 | major | M9, M10, P6, P7 | Server tasks and priority. | Already defined. | closed | `P9`, `P10` |
 | major | P4, P5 | Channel signatures and errors. | Apply decision 3. | closed | 5.5, `P18` |
@@ -74,7 +74,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | U2, U5 | Challenge and seal commands. | Write numbered rules and commands. | partly closed | `U7` to `U13`, 14.5.1. `presence_key` bytes wait. |
 | major | 13.1 R2, R6 | Generated trait and bridge tests. | Wait for the bridge proposal. | waiting for a decision | `docs/proposals/bridges.md` |
 | major | 13.2 | `usize` and later loaders. | Already defined. | closed | 13.2 |
-| major | 14.3 | Missing error codes. | Add codes for new rules. | partly closed | 14.3. Some old rules still share a general code. |
+| major | 14.3 | Missing error codes. | Add codes for new rules. | partly closed | 14.3. `E0405` names an extra or wrongly named top-level `.segl` file. Some old rules still share a general code. |
 | major | 14.5 | Command options. | Define seal and slot commands. | closed | 14.5, 14.5.1 |
 | major | 16.2, 16.3 | Tests without exact results. | Add table rows. | partly closed | 16. Test files are still not stored. |
 | major | 16.2 test T2-1 | Wrong column. | Already corrected. | closed | 16.2 |
@@ -108,6 +108,8 @@ Used in 0.6.0: index types, `len`, `Vec` and `String` methods, no map type, `T17
 
 Used in 0.7.0: `verify-source`, `D9`, and the language rules `G15`, `G16`, `M15`, `M22`, `T26` and `T27`.
 
+Used in this round: exact specification and body files in `N8`, extra top-level `.segl` files as `L-SOURCE` and `E0405`, the extra `T27` names, and acceptance of `V19` to `V22`.
+
 ## Gaps found by the porting guides
 
 | Gap | Where it showed | Status |
@@ -119,7 +121,7 @@ Used in 0.7.0: `verify-source`, `D9`, and the language rules `G15`, `G16`, `M15`
 | Default `segl verify` target on an unknown host. | Tool | closed. Specification and tool match `L22`. |
 | The bridge proposal is still waiting, so a CUDA kernel or a camera cannot be called from Segl. | CUDA, OpenCV | open |
 | Function pointers, `volatile` and `goto` have no Segl form. | C | closed as not in version 1, `T27` |
-| Closures, blocks, `async`, SIMD, reflection, metatables and a script host are not defined. | Objective-C, C#, Lua, OpenCV | partly closed. `T27` lists function pointers, closures, `goto`, `volatile`, `async`, SIMD and reflection. Metatables, blocks and a script host are still unnamed. |
+| Closures, blocks, `async`, SIMD, reflection, metatables and a script host are not defined. | Objective-C, C#, Lua, OpenCV | closed as not in version 1. `T27` lists those names. |
 | Apple platforms are not version 1 targets. Cocoa and UIKit cannot be ported. | Objective-C, Objective-C++ | open, by section 13.2 |
 | `M15` does not list `str` comparison. | `String` tests | closed in 0.7.0, `M15` |
 | The type of a `for` loop variable is not named. Ports write `usize` starts from `len`. | C, Lua, OpenCV | closed in 0.7.0, `G15` |
@@ -131,7 +133,7 @@ Used in 0.7.0: `verify-source`, `D9`, and the language rules `G15`, `G16`, `M15`
 ## What could not be checked
 
 - No Segl compiler or parser exists. Language examples and porting guides were checked by reading.
-- Container tool tests were run for this round. Results are in `docs/source-check-results.md`. The older file `docs/test-signing-results.md` was not changed.
+- Container tool tests were run for this round, including VS-14. `cargo test --features test-signing --offline` passed: library unit test 1, `container` 33, `gpg` 1, `release` 4, `signing` 11, `source` 15. `cargo test --offline` passed: `release` 4. The older file `docs/test-signing-results.md` was not changed.
 - Fuzz tests, sealing, rollback and program start were not run. No fuzzer was written.
 - Leak tests and illegal-operation tests for Segl programs were not run. No compiler exists.
 - CESS review documents were not opened. Review claims from CESS were not copied.

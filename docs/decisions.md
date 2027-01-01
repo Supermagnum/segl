@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the decisions used for specification 0.7.0 and the questions that still wait for the owner.
+This file records the decisions used for specification 0.7.0, the decisions applied in this round, and the questions that still wait for the owner.
 
 Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
@@ -71,6 +71,15 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | C5 | Different range types may mix in arithmetic when the base types match. | 5.2 `T26` | Used in the draft |
 | C6 | Function pointers, closures, `goto`, `volatile`, `async`, SIMD and reflection are not in version 1. | 5.2 `T27` | Used in the draft |
 
+## Decisions applied in this round
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| B8 | A container has exactly one specification file and one body file, named as `T17` says. Any other `.segl` file in the top folder is `L-SOURCE` in `verify-source` and `E0405` in the compiler. | 5.2 `T17`, 9 `N8`, 14.3, 16.3, 16.4 | Used in the draft |
+| B9 | `T27` also lists metatables, Objective-C blocks and a host for scripts. | 5.2 `T27` | Used in the draft |
+| B10 | Provisional choices `V19` to `V22` are accepted. | `docs/decisions.md` | Accepted |
+| B11 | Packing programs and services waits until the compiler can build them. | 8, tool | Waiting |
+
 ## Open questions
 
 | ID | Question | Options | Recommendation | Sections | Status |
@@ -108,6 +117,10 @@ Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13,
 - Section 12 changes in this draft still need approval from two maintainers (`Z3`).
 - The container tool now requires `--target` on an unknown host, as `L22` says.
 - No language gap from the last session conflicted with an existing rule.
+- Licences, the Linux sandbox proposal, the bridge proposal, Xous format and Xous storage stay open.
+- Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
+- Packing programs and services waits until the compiler can build them (`B11`).
+- Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8` is in section 9.
 
 ## Owner's answers on test signing
 
@@ -149,7 +162,10 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V16 | `push` and `push_str` raise `F-POOL` in every profile when there is no free memory. | Provisional |
 | V17 | There is no `String` constructor from `str` besides `new` and `push_str`. Tests build a string that way. | Provisional |
 | V18 | A `Vec` is not indexed with `a[i]`. Ports use `get`. | Provisional |
-| V19 | `verify-source` refuses any symbolic link or device under the checked folder, including a path that `N8` would leave out. | Provisional |
-| V20 | Files that `N8` does not cover, such as `notes.txt`, `policy.cbor` and the `.sbx` file, are listed as not checked. | Provisional |
-| V21 | `.gitattributes` uses `-text` for Segl source, build files and test data, so Git does not change line endings. | Provisional |
-| V22 | VS-13 is tested by asking for the default target of an unknown architecture. This host is `x86_64`, so the process cannot pretend to be an unknown host. | Provisional |
+| V19 | `verify-source` refuses any symbolic link or device under the checked folder, including a path that `N8` would leave out. | Accepted |
+| V20 | Files that `N8` does not cover, such as `notes.txt`, `policy.cbor` and the `.sbx` file, are listed as not checked. | Accepted |
+| V21 | `.gitattributes` uses `-text` for Segl source, build files and test data, so Git does not change line endings. | Accepted |
+| V22 | VS-13 is tested by asking for the default target of an unknown architecture. This host is `x86_64`, so the process cannot pretend to be an unknown host. | Accepted |
+| V23 | `verify-source` names the specification and body files from the signed container name with `T17`. It does not require the local folder name to match. | Provisional |
+| V24 | `verify-source` names an extra top-level `.segl` file as `extra source file: <name>`. | Provisional |
+| V25 | `segl pack` refuses an extra top-level `.segl` file with a usage error. | Provisional |

@@ -13,10 +13,10 @@ This guide uses the example in `examples/porting/lua/`. No Segl compiler exists.
 | `pcall` | `Result<T, E>` | `T13` |
 | Index starting at 1 | Index starting at 0 | `G7`, `G14` |
 | Dynamic type | Declared type | `T12` |
-| Metatable | Not defined | Grammar in section 4 |
+| Metatable | Not part of version 1 | `T27` |
 | Closure | No closure type. A trait can stand for a callback. | `T27` |
 | Coroutine | Task, where a task is enough | Section 7 |
-| Embedded script | Not in version 1 | Version 1 |
+| Embedded script | Not part of version 1 | `T27` |
 
 ## Original and port
 
@@ -69,13 +69,13 @@ Lua index 1 became Segl index 0. The table became a `Vec<i32>`. `nil` became `Op
 
 A Lua value can change type at run time. A Segl name has one type (`T12`).
 
-A metatable can change indexing, addition and lookup. Segl has no metatable.
+A metatable can change indexing, addition and lookup. Segl has no metatable (`T27`).
 
 A Lua function can close over local values. Segl has no closure type. A trait with one function can stand for a callback.
 
 A coroutine yields and resumes. A Segl task runs as a task (section 7). It is not a Lua coroutine.
 
-Lua is often an embedded scripting language. Version 1 has no script host and no way to load Segl as a script inside another program.
+Lua is often an embedded scripting language. Version 1 has no script host and no way to load Segl as a script inside another program (`T27`).
 
 ## What changed and why
 

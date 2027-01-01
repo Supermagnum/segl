@@ -130,6 +130,6 @@ The example uses a small `Side` so the product fits in `i32` and in `usize` on e
 ## What cannot be ported yet
 
 - A full OpenCV port.
-- Camera capture, GPU kernels and SIMD.
+- Camera capture, GPU kernels and SIMD (`T27`).
 - A decoder service, until a compiler and an accepted sandbox exist.
 - Any claim that the example compiles. No compiler exists.
