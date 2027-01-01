@@ -11,8 +11,8 @@ container body Test
       return Rec { n: 1 }
    end
 
-   fn arr(r: &Rec) -> [&Rec; 2] is
-      return [r, r]
+   fn arr(r: &Rec) -> Result<&Rec, &Rec> is
+      return Err(r)
    end
 
    fn f() is

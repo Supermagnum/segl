@@ -17,7 +17,7 @@ pub mod sir;
 mod sircheck;
 
 pub use ast::File;
-pub use check::{check_path, Checked};
+pub use check::{check_path, check_previous, Checked};
 pub use error::Error;
 pub use interp::{run_main, run_one, run_sir, End, TestResult};
 pub use own::check_own;
@@ -25,7 +25,7 @@ pub use parse::{parse_bytes, ParseOk};
 pub use sir::{Function, InstKind, Program};
 pub use sircheck::{check_sir, INTERNAL};
 
-pub const VERSION: &str = "0.9.0";
+include!("../../version.rs");
 pub const MAX_SOURCE_BYTES: usize = 1_048_576;
 pub const MAX_NESTING: usize = 256;
 /// Deeper calls end the program with `F-POOL`.

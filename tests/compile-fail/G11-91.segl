@@ -1,0 +1,9 @@
+-- test: G11-91
+-- expect: compile-fail
+-- error: E0302 at 7:7
+container body Test
+
+   fn f(r: &i32) is
+      *r := 1
+   end
+end

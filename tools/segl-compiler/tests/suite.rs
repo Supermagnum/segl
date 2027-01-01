@@ -38,7 +38,12 @@ fn show(errs: &[segl_compiler::Error]) -> String {
 /// Checks one test against the header in its own file.
 fn one(path: &Path, text: &str) -> Result<(), String> {
     let expect = header(text, "expect").ok_or("no expect line")?;
-    let got = lower_path(path);
+    let mut got = lower_path(path);
+    if let (Ok(_), Some(old)) = (&got, header(text, "previous")) {
+        if let Err(e) = segl_compiler::check_previous(path, &path.join(old)) {
+            got = Err(e);
+        }
+    }
     match (expect.as_str(), got) {
         ("compile-fail", Ok(_)) => Err("accepted".into()),
         ("compile-fail", Err(errs)) => {
@@ -217,14 +222,6 @@ fn unsupported_features_say_so_with_a_position() {
             "named arguments",
             5,
         ),
-        (
-            body("fn f(r: &mut i32) is\n*r := 1\nend"),
-            "assignment through *",
-            3,
-        ),
-        (body("type R is record\ns: str\nend"), "str stored", 3),
-        (body("fn f(s: &str) is\nend"), "holds str", 2),
-        (body("fn f(s: [str]) is\nend"), "slice of str", 2),
         (func("let s := \"\\xff\""), "escape", 3),
         (
             func("for (a, b) in [(1, 2)] loop\nend"),
@@ -268,7 +265,6 @@ fn unsupported_features_say_so_with_a_position() {
             "constants in patterns",
             4,
         ),
-        (body("fn f(v: Vec<str>) is\nend"), "str stored in a Vec", 2),
     ];
     for (src, what, line) in cases {
         let errs = check(&src).expect_err(&src);
@@ -470,4 +466,39 @@ fn examples_run_or_need_an_unsupported_feature() {
             assert!(r.ok, "{}: {r:?}", d.display());
         }
     }
+}
+
+#[test]
+fn check_says_when_c6_was_not_checked() {
+    let d = root().join("tests/projects/C6-1");
+    let run = |args: &[&Path]| {
+        Command::new(env!("CARGO_BIN_EXE_seglc"))
+            .arg("check")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let out = run(&[&d]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("C6 was not checked"));
+    let (flag, old) = (Path::new("--previous"), d.join("previous/test.spec.segl"));
+    for args in [[flag, &old, &d], [&d, flag, &old]] {
+        let out = run(&args);
+        assert_eq!(out.status.code(), Some(1));
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("E0404") && !err.contains("not checked"),
+            "{err}"
+        );
+    }
+    let out = run(&[flag, &d.join("test.segl"), &d]);
+    assert_eq!(out.status.code(), Some(1));
+    let t = Tmp::new();
+    let other = t.file(
+        "o.spec.segl",
+        "container Other version 1.0.0\nprofile server\nend\n",
+    );
+    assert_eq!(run(&[flag, &other, &d]).status.code(), Some(1));
+    assert_eq!(run(&[flag, &d.join("none")]).status.code(), Some(2));
+    assert_eq!(run(&[flag, &d.join("none"), &d]).status.code(), Some(2));
 }

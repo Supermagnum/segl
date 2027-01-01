@@ -1,6 +1,6 @@
 -- test: M3-18
 -- expect: compile-fail
--- error: E0303 at 21:14
+-- error: E0303 at 21:17
 container body Test
 
    type Rec is record
@@ -11,13 +11,13 @@ container body Test
       return Rec { n: 1 }
    end
 
-   fn tup(r: &Rec) -> (&Rec, i32) is
-      return (r, 1)
+   fn tup(r: &Rec) -> Result<&Rec, i32> is
+      return Ok(r)
    end
 
-   fn g(r: &Rec) -> &Rec is
+   fn g(r: &Rec) -> Result<&Rec, i32> is
       let a := mk()
-      let (s, k) := tup(&a)
-      return s
+      let s := tup(&a)?
+      return Ok(s)
    end
 end

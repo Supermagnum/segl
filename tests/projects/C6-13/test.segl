@@ -1,0 +1,9 @@
+container body Test
+
+   fn f(n: i32) -> i32
+      post result > 0
+      post result < 100
+   is
+      return n
+   end
+end

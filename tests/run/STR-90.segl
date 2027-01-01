@@ -1,0 +1,11 @@
+-- test: STR-90
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      assert("".len() == 0)
+      assert("hé".len() == 3)
+      let s := "abc"
+      assert(s.len() == 3)
+   end
+end

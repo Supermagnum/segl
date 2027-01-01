@@ -13,7 +13,7 @@ container body Test
 
    fn f() is
       let mut a := mk()
-      let r := (1, &a)
+      let r: Result<i32, &Rec> := Err(&a)
       a.n := 2
       let z := r
    end

@@ -109,6 +109,7 @@ MINVER    = INT "." INT ;
 - **X6.** The lexer uses the longest match. An underscore in `INT` is ignored and MUST NOT be the first or last character of that integer.
 - **X7.** `DURATION` is one token. At most one space may stand between the integer and the unit. `100ms` and `100 ms` are the same duration.
 - **X8.** Outside a `version` or `use` clause, `1.2` is `DECIMAL`. `1.2.3` is a syntax error.
+- **X9.** The keyword `new` may be used as a name only after `.` and only for the built-in functions `Vec.new`, `String.new` and `Secret.new`. A program cannot declare a function called `new`. Any other use as a name is `E0001`.
 
 ### 3.2 Keywords
 
@@ -265,7 +266,7 @@ shift_expr  = sum { ( "<<" | ">>" ) sum } ;
 sum         = product { ( "+" | "-" ) product } ;
 product     = unary { ( "*" | "/" | "%" ) unary } ;
 unary       = ( "-" | "~" | "*" | "&" [ "mut" ] ) unary | postfix ;
-postfix     = primary { "." NAME | "." INT | "[" range_expr "]"
+postfix     = primary { "." NAME | "." "new" | "." INT | "[" range_expr "]"
                       | "(" [ arg { "," arg } ] ")" | "?" } ;
 arg         = [ NAME ":" ] expression ;
 primary     = literal | "self" | NAME
@@ -286,7 +287,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **G8.** `|`, `^`, `&`, `<<`, `>>` and `~` apply to integers of the same type. Overflow of a shift is `F-OVERFLOW`.
 - **G9.** `%` is the remainder of integer division. A zero divisor is `F-DIVZERO` (`T10`).
 - **G10.** `+=`, `-=`, `*=` and `/=` apply the operator to the current value and the right side, then store the result.
-- **G11.** Unary `&` and `&mut` make a reference. Unary `*` reads the referenced value.
+- **G11.** Unary `&` and `&mut` make a reference. Unary `*` reads the referenced value. `*r := value` is allowed when `r` is a `&mut` reference. The new value is calculated first, then the old value is dropped and the new one is stored. With an `&` reference it is `E0302`.
 - **G12.** `?` works on a `Result` in a function that returns a `Result` with the same error type, and on an `Option` in a function that returns an `Option`. It converts nothing. Any other use is `E0201`.
 - **G13.** `a[i .. j]` is a slice that includes both ends. If `j` is less than `i`, the slice is empty. An index outside the array is `F-BOUNDS`.
 
@@ -323,7 +324,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T12.** `let` types are inferred. Function signatures, constants and fields need written types.
 - **T13.** An unused `Result` is a compile error. `let _ := f()` discards it deliberately.
 - **T14.** The result of `+`, `-`, `*` or `/` on two values of the same range type has the base type of that range (`T3`). The result is checked when it is stored in the range type.
-- **T15.** `[T; N]` is an array of `N` values. `N` is a constant. `[T]` is a slice. `(T, U)` is a tuple. `()` is the unit value. A `STRING` literal has type `str`.
+- **T15.** `[T; N]` is an array of `N` values. `N` is a constant. `[T]` is a slice. It can only be used behind a reference, as `&[T]` or `&mut [T]`. Any other use is `E0201`. `a[i .. j]` (`G13`) gives `&[T]`. `(T, U)` is a tuple. `()` is the unit value. A `STRING` literal has type `str`.
 - **T16.** A declaration in a specification file is public. A declaration that appears only in the body is private to that container. The body MUST complete every function, type and constant named in the specification. A missing completion is `E0402`.
 - **T17.** A container name MUST match the manifest `name` rule. The folder name and the file stem are that name with ASCII letters changed to lowercase and every other character kept. `Tank_Control` uses `tank_control/`, `tank_control.spec.segl` and `tank_control.segl`.
 - **T18.** `use Sensors 1.4 signed_by "..."` makes each public name of `Sensors` visible as `Sensors.` followed by that name.
@@ -477,7 +478,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `Secret<T>` | `Secret.new(x)` | Takes ownership of `x` and wipes on drop | `Secret.new` of a named `Copy` variable is `E0304`. No function returns the content | `M8`, `M20` |
 | `Channel_Error` | `Timeout`, `Closed`, `Too_Large`, `Invalid_Message` | Error of `send` and `receive` | `Too_Large` and `Invalid_Message` occur only between containers | `P5` |
 
-`Some`, `None`, `Ok` and `Err` are constructors. `Some(x)` has type `Option<T>` when `x` has type `T`. `Ok(x)` and `Err(e)` need the other type argument from context. A missing context is `E0201`.
+`Some`, `None`, `Ok` and `Err` are constructors. `Some(x)` has type `Option<T>` when `x` has type `T`. `Ok(x)` and `Err(e)` need the other type argument from context. A missing context is `E0201`. There is no default error type.
 
 #### Functions and methods
 
@@ -496,7 +497,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `Secret.new` | `fn new(x: T) -> Secret<T>` | Takes ownership of `x` | Named `Copy` variable is `E0304` | `M20` |
 | `old` | `old(x)` in `post` only | Value of `x` on entry | `x` MUST be `Copy`. Otherwise `E0403` | `C4` |
 | `result` | Name in `post` only | Return value | Use outside `post` is `E0101` | `C4` |
-| `len` | `fn len(&self) -> usize` on `[T; N]`, `[T]`, `Vec<T>` and `String` | Number of elements. For `String`, the number of bytes | None | `T15` |
+| `len` | `fn len(&self) -> usize` on `[T; N]`, `[T]`, `Vec<T>`, `str` and `String` | Number of elements. For `str` and `String`, the number of bytes | None | `T15` |
 | `Vec.new` | `fn new() -> Vec<T>` | Empty vector | None | `M11` |
 | `push` | `fn push(&mut self, value: T)` on `Vec<T>` | Adds one value at the end | `F-POOL` if there is no free memory | `M11` |
 | `pop` | `fn pop(&mut self) -> Option<T>` on `Vec<T>` | Removes and returns the last value | `None` if the vector is empty | `T1` |
@@ -523,7 +524,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 - **M1.** Every value has one owner. Assigning or passing a value moves it, unless its type implements `Copy`.
 - **M2.** At any point a value has either one `&mut` reference or any number of `&` references.
 - **M3.** A reference MUST NOT outlive the value it points to.
-- **M4.** Lifetimes are inferred. A function that returns a reference derives it from `self`, or from its only reference parameter. Other cases are compile errors in version 1.
+- **M4.** Lifetimes are inferred. A function that returns a reference derives it from `self`, or from its only reference parameter. Other cases are compile errors in version 1. `str` parameters and reference parameters are counted together. If there is no `self` and more than one of them, returning a borrowed `str` or reference is an error.
 - **M5.** Values are dropped in reverse order of declaration at the end of their block.
 - **M6.** Segl source has no `unsafe`.
 - **M7.** Array and slice access is always checked.
@@ -534,7 +535,7 @@ In the `embedded` profile:
 - **M9.** Recursion, direct or indirect, is a compile error.
 - **M10.** Every task declares its stack size. The compiler rejects a task whose worst-case stack use is larger, or can't be determined.
 - **M11.** Heap memory comes from a pool whose size is fixed in the build configuration.
-- **M12.** These types are `Copy`: integers, `f32`, `f64`, `bool`, `Duration`, `Instant`, fixed-point types, and `&T`.
+- **M12.** These types are `Copy`: integers, `f32`, `f64`, `bool`, `Duration`, `Instant`, fixed-point types, `str`, `()`, and `&T`, which includes `&[T]`.
 - **M13.** A range type is `Copy` when its base type is `Copy`. A `new` type is `Copy` when its base type is `Copy`.
 - **M14.** A record or enum is `Copy` only when the source contains `impl Copy for Name` with no functions, and every field is `Copy`. A missing `Copy` field in that impl is `E0201`.
 - **M15.** A record or enum may be compared with `==` or `!=` when every field can be compared with `==`. Integers, floats, `bool`, range types, `new` types, `Duration`, `Instant`, `str` and `String` may be compared with the operators in the grammar. `str` and `String` comparison compares bytes.
@@ -546,15 +547,16 @@ In the `embedded` profile:
 - **M21.** Version 1 has no printing trait.
 - **M22.** A method that takes `&self` may be called through a `&mut` reference. During that call the value counts as borrowed by a shared reference (`M2`).
 - **M23.** Ownership is checked on SIR, along every possible path through a function.
-- **M24.** A reference is in use from the instruction that creates it to its last possible use on SIR. It is not always in use until the end of its block.
+- **M24.** A reference is in use from the instruction that creates it to its last possible use on SIR. It is not always in use until the end of its block. A reference that is never used is in use only where it is created.
 - **M25.** While a `&mut` reference is in use, its value MUST NOT be read, changed, moved or borrowed again in any other way. Such a use is `E0302`.
 - **M26.** While an `&` reference is in use, its value MUST NOT be changed, moved or dropped. Such a use is `E0302`.
 - **M27.** A value that is moved on any path counts as moved where the paths meet. Using it there is `E0301`.
 - **M28.** Moving a single field out of a record is not allowed in version 1. Such a move is `E0301`. Borrowing two different fields of the same record at the same time is allowed.
 - **M29.** Borrowing any element of an array, a slice or a `Vec` counts as borrowing all of it.
-- **M30.** A record or enum MUST NOT contain a reference in version 1. Such a type is `E0201`.
+- **M30.** A declared record or enum, a tuple, an array and a `Vec` MUST NOT contain a reference in version 1. This includes `str` (`M33`). Use `String` there. `Option` and `Result` may hold a reference. Such a forbidden type is `E0201`.
 - **M31.** A returned reference follows `M4`. Any other returned reference is `E0303`.
 - **M32.** If the compiler cannot prove that a use is safe under `M1` to `M31`, it refuses the program. It MUST NOT accept a program whose safety it cannot prove.
+- **M33.** A `str` counts as a shared reference in every ownership rule. A string literal is valid for the whole program, so a function may always return one.
 
 ### 6.2 Contracts
 
@@ -563,7 +565,7 @@ In the `embedded` profile:
 - **C3.** Contract expressions MUST NOT have side effects. They may call only functions that have no `&mut` parameters, use no bridges and don't touch protected objects.
 - **C4.** In `post`, `result` is the return value and `old(x)` is the value of `x` on entry. `x` MUST implement `Copy`.
 - **C5.** A contract in the body MUST match the one in the specification.
-- **C6.** Making `pre` stricter or `post` weaker requires a new major version. `segl check` reports a violation as `E0404`.
+- **C6.** Making `pre` stricter or `post` weaker requires a new major version. `seglc check --previous <specification file>` compares each function with the function of the same name in the previous file. Without a higher major version, a `pre` may only be removed and a `post` may only be added. Any added or changed `pre`, and any removed or changed `post`, is `E0404`. Contracts are compared as syntax trees, ignoring positions, comments and spacing. The compiler does not try to prove that a changed expression is equal or weaker. A function that is not in the previous file is not checked. Without `--previous`, `seglc check` says that `C6` was not checked.
 - **C7.** `old(x)` where `x` is not `Copy` is `E0403`.
 
 ### 6.3 Faults
@@ -668,7 +670,7 @@ on_fault = "restart"
 - **D2.** `segl.lock` records the exact version and the SHA-256 of each dependency's manifest. A build fails if they don't match.
 - **D3.** A library ships its source and is compiled into the importing container. A service ships native builds and runs as its own process.
 - **D4.** Cyclic dependencies are a compile error.
-- **D9.** `segl build` reads the source of a library directly from its verified container each time, and compiles exactly the bytes it verified. It never compiles an unpacked copy. A container that fails the check stops the build with `E0701`.
+- **D9.** `seglc build` reads the source of a library directly from its verified container each time, and compiles exactly the bytes it verified. It never compiles an unpacked copy. A container that fails the check stops the build with `E0701`.
 
 ### 8.3 Permissions
 
@@ -1311,7 +1313,7 @@ A SIR program is a list of functions. Each function has a name, typed parameters
 
 #### Types
 
-SIR types are: unit, `bool`, each integer type, `f32`, `f64`, a range type with its low and high bounds, a `new` type, a record with named fields, an enum with named variants, `[T; N]`, `[T]`, `Option<T>`, `Result<T, E>`, `&T`, `&mut T`, `Vec<T>`, `String`, `str`, `Duration` and `Instant`. A record or enum MUST NOT contain a reference in version 1.
+SIR types are: unit, `bool`, each integer type, `f32`, `f64`, a range type with its low and high bounds, a `new` type, a record with named fields, an enum with named variants, `[T; N]`, `&[T]`, `&mut [T]`, `Option<T>`, `Result<T, E>`, `&T`, `&mut T`, `Vec<T>`, `String`, `str`, `Duration` and `Instant`. Only `Option` and `Result` may contain a reference in version 1 (`M30`).
 
 #### Values
 
@@ -1428,12 +1430,15 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 
 ### 14.5 Commands
 
+`seglc` is the compiler. It has the commands `check`, `emit-sir`, `test` and `build`. `segl` and `segl-test` have the container commands. In the table, `segl` stands for both programs unless a row says otherwise.
+
 | Command | Purpose |
 |---|---|
 | `segl new <name>` | Create a project |
-| `segl check` | Run stages 1 to 6 |
+| `seglc check [--previous <specification file>]` | Run stages 1 to 6. `--previous` also checks `C6` |
+| `seglc emit-sir` | Run stages 1 to 6 and write the SIR |
 | `segl build [--target T] [--accel gpu]` | Run stages 1 to 8 |
-| `segl test` | Run `test` blocks and files in `tests/` |
+| `seglc test` | Run `test` blocks and files in `tests/` |
 | `segl pack` | Create an unsigned `.sbx` with purpose `release` |
 | `segl manifest <file>` | Write out the raw manifest bytes for an external signing tool |
 | `segl sign --key <fpr>` | Test build only. Sign a test container with a listed test key |
@@ -1450,7 +1455,7 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 Exit codes: 0 success, 1 compile or test failure or a failed program end, 2 wrong usage, 3 verification refused, 4 unlock failed, 5 internal error. With `--json`, results are written as one JSON object per line.
 
 - **J1.** `segl new <name>` creates the layout in section 8.1 for a program, with `kind = "program"` and an empty `main`.
-- **J2.** `segl build` without `--target` builds every target in `segl.toml`.
+- **J2.** `seglc build` without `--target` builds every target in `segl.toml`.
 - **J3.** `segl pack` writes `<folder-name>.sbx` in the project folder. A test build writes purpose `test`. A release build writes purpose `release`. There is no option to choose the purpose. The packed file is unsigned. Verify refuses it.
 - **J4.** A missing required option is exit code 2.
 - **J10.** `segl-test` prints `TEST BUILD - NOT FOR RELEASE` to standard error on every run, and shows `test` in its version.
@@ -1589,6 +1594,7 @@ segl-spec/
 │   └── test-signing-results.md
 ├── rust-toolchain.toml
 ├── tools/
+│   ├── version.rs
 │   ├── segl-compiler/
 │   ├── segl-container/
 │   └── segl-rt/
@@ -1622,6 +1628,7 @@ segl-spec/
 
 - `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 8 in part. `docs/compiler-results.md` records its tests and limits.
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
+- `tools/version.rs` holds the Segl version that `seglc` and the container tool both use.
 - `rust-toolchain.toml` pins the Rust version that builds the tools.
 - `docs/decisions.md` records provisional choices. They are not specification text.
 - `docs/releasing.md` describes how a compiler release would be built and signed. A release waits for a second maintainer.
@@ -1694,7 +1701,7 @@ end
 | T10-1 | Division by a variable that is 0 | `F-DIVZERO` |
 | T13-1 | Call that ignores its `Result` | `E0204` |
 | M1-1 | Value used after being moved | `E0301` |
-| M2-1 | Two `&mut` references at the same time | `E0302` |
+| M2-1 | Two `&mut` references at the same time, both used afterwards | `E0302` |
 | M3-1 | Returned reference to a local value | `E0303` |
 | M7-1 | Index equal to the array length | `F-BOUNDS` |
 | M8-1 | Printing a `Secret<T>` | Deferred. Version 1 has no printing |
@@ -1717,7 +1724,7 @@ end
 | M16-1 | Use of a `Secret<T>` value after a move | `E0301` |
 | C4-1 | `old(x)` where `x` is a `String` | `E0403` |
 | C5-1 | Body `pre` text differs from the specification `pre` | `E0402` |
-| C6-1 | `pre` made stricter with the same major version | `E0404` |
+| C6-1 | `pre` changed with the same major version, checked with `--previous` | `E0404` |
 | P4-1 | `channel` with a non-constant length | `E0201` |
 | P7-1 | `priority 0` | `E0504` |
 | P11-1 | `select` `when` that is not `receive` | `E0201` |
@@ -1729,7 +1736,7 @@ end
 | W5-1 | `main` returns `Ok(())` | `run-pass`, `segl run` exit 0 |
 | W6-1 | `main` returns `Err(())` | Failed end, not a fault, `segl run` exit 1 |
 | W8-1 | Test file with two `test` blocks and no `main` | `run-pass` |
-| Y1-1 | `let r := Ok(1)` used with `assert(r.is_ok())` | `run-pass` |
+| Y1-1 | `let r: Result<i32, i32> := Ok(1)` used with `assert(r.is_ok())` | `run-pass` |
 | Y1-2 | `assert(false)` | `F-ASSERT` |
 | Y1-3 | `Percent.try_from(101)` then match `Err` | `run-pass` |
 | A2-1 | `requires gpio.write` with no arguments | `W0001` |

@@ -1,0 +1,14 @@
+-- test: M4-99
+-- expect: compile-fail
+-- error: E0303 at 11:17
+container body Test
+
+   type R is record
+      s: String
+   end
+   impl R
+      fn g(&self, other: str) -> str is
+         return other
+      end
+   end
+end

@@ -1,0 +1,8 @@
+-- test: M30-99
+-- expect: compile-fail
+-- error: E0201 at 6:12
+container body Test
+
+   fn f(v: Vec<str>) is
+   end
+end

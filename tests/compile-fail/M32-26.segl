@@ -1,6 +1,6 @@
 -- test: M32-26
 -- expect: compile-fail
--- error: E0302 at 16:12
+-- error: E0201 at 14:13
 container body Test
 
    type Rec is record

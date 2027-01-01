@@ -854,21 +854,12 @@ impl Cx {
             None => Ty::Unit,
         };
         let refs: Vec<usize> = (0..params.len())
-            .filter(|i| params[*i].1.has_ref())
+            .filter(|i| params[*i].1.tracks())
             .collect();
         let ret_from = if has_self {
             Some(0)
         } else if refs.len() == 1 {
             Some(refs[0])
-        } else if refs.is_empty() && !ret.has_ref() {
-            let strs: Vec<usize> = (0..params.len())
-                .filter(|i| params[*i].1.tracks())
-                .collect();
-            if strs.len() == 1 {
-                Some(strs[0])
-            } else {
-                None
-            }
         } else {
             None
         };
@@ -1002,17 +993,13 @@ impl Cx {
     }
 
     fn member(&mut self, ty: &Type) -> R<Ty> {
-        let t = self.resolve(ty)?;
-        if t.has_ref() {
-            return err(
-                "E0201",
-                "a record or enum must not contain a reference",
-                ty.pos,
-            );
-        }
-        if t.tracks() {
-            return unsupported("str stored in a record or enum", ty.pos);
-        }
+        let t = self.resolve(ty).map_err(|mut e| {
+            if e.msg.contains("must not contain a reference") {
+                e.pos = ty.pos;
+            }
+            e
+        })?;
+        no_ref_in(&t, "a record or enum", ty.pos)?;
         Ok(t)
     }
 
@@ -1110,19 +1097,22 @@ impl Cx {
         match &ty.kind {
             TypeKind::Bool => Ok(Ty::Bool),
             TypeKind::Ref { mutable, inner } => {
-                let t = self.resolve_inner(inner)?;
-                if t.tracks() && !t.has_ref() {
-                    return unsupported("a reference to a value that holds str", ty.pos);
+                if let TypeKind::Array {
+                    inner: el,
+                    len: None,
+                } = &inner.kind
+                {
+                    let t = self.resolve_inner(el)?;
+                    no_ref_in(&t, "a slice", el.pos)?;
+                    return Ok(Ty::reference(*mutable, Ty::Slice(Box::new(t))));
                 }
-                if matches!(inner.kind, TypeKind::Ref { .. }) || (t.has_ref() && !t.is_slice()) {
+                let t = self.resolve_inner(inner)?;
+                if t.tracks() {
                     return err(
                         "E0201",
                         "a reference to a value that holds references is not allowed",
                         ty.pos,
                     );
-                }
-                if t.is_slice() && matches!(inner.kind, TypeKind::Array { len: None, .. }) {
-                    return Ok(Ty::reference(*mutable, t));
                 }
                 Ok(Ty::Ref(*mutable, Box::new(t)))
             }
@@ -1132,33 +1122,26 @@ impl Cx {
                 }
                 let mut out = Vec::new();
                 for t in ts {
-                    out.push(self.resolve_inner(t)?);
+                    let x = self.resolve_inner(t)?;
+                    no_ref_in(&x, "a tuple", t.pos)?;
+                    out.push(x);
                 }
                 Ok(Ty::Tuple(out))
             }
             TypeKind::Array { inner, len } => {
+                let Some(l) = len else {
+                    return err("E0201", "[T] can only be used behind a reference", ty.pos);
+                };
                 let t = self.resolve_inner(inner)?;
-                match len {
-                    Some(l) => {
-                        let n = self.const_int(l)?;
-                        if n < 0 {
-                            return err("E0201", "array length is negative", l.pos);
-                        }
-                        if n > 1 << 20 {
-                            return err("", "value is larger than 1 MiB", l.pos);
-                        }
-                        Ok(Ty::Array(Box::new(t), n as u64))
-                    }
-                    None => {
-                        if t.tracks() && !t.has_ref() {
-                            return unsupported("a slice of str", ty.pos);
-                        }
-                        if t.has_ref() {
-                            return err("E0201", "a slice of references is not allowed", ty.pos);
-                        }
-                        Ok(Ty::Slice(Box::new(t)))
-                    }
+                no_ref_in(&t, "an array", inner.pos)?;
+                let n = self.const_int(l)?;
+                if n < 0 {
+                    return err("E0201", "array length is negative", l.pos);
                 }
+                if n > 1 << 20 {
+                    return err("", "value is larger than 1 MiB", l.pos);
+                }
+                Ok(Ty::Array(Box::new(t), n as u64))
             }
             TypeKind::Name { parts, args } => {
                 if parts.len() != 1 {
@@ -1347,13 +1330,145 @@ impl Cx {
 }
 
 pub fn vec_elem_ok(t: &Ty, pos: Pos) -> R<()> {
-    if t.has_ref() {
-        return err("E0201", "a Vec must not contain references", pos);
-    }
+    no_ref_in(t, "a Vec", pos)
+}
+
+/// Only `Option` and `Result` may hold a reference (`M30`).
+pub fn no_ref_in(t: &Ty, what: &str, pos: Pos) -> R<()> {
     if t.tracks() {
-        return unsupported("str stored in a Vec", pos);
+        return err(
+            "E0201",
+            format!("{what} must not contain a reference or str"),
+            pos,
+        );
     }
     Ok(())
+}
+
+/// Functions of a specification file, keyed by owner and name.
+fn public_fns(f: &File) -> Vec<(String, &Signature)> {
+    let mut out = Vec::new();
+    for d in &f.decls {
+        let (owner, fs): (String, Vec<&Signature>) = match d {
+            Decl::Fn(f) => (String::new(), vec![&f.sig]),
+            Decl::Impl(i) => (
+                shape(&(&i.trait_ty, &i.ty)),
+                i.fns.iter().map(|f| &f.sig).collect(),
+            ),
+            Decl::Trait(t) => (
+                format!("trait {}", t.name),
+                t.fns.iter().map(|f| &f.sig).collect(),
+            ),
+            Decl::Protected(p) => (
+                format!("protected {}", p.name),
+                p.fns.iter().map(|f| &f.sig).collect(),
+            ),
+            Decl::Bridge(b) => (format!("bridge {}", b.name), b.fns.iter().collect()),
+            _ => continue,
+        };
+        for s in fs {
+            out.push((format!("{owner}.{}", s.name), s));
+        }
+    }
+    out
+}
+
+/// `C6`: compares the contracts of a container with an earlier specification file.
+pub fn check_previous(path: &Path, previous: &Path) -> Result<(), Vec<Error>> {
+    let src = load(path)?;
+    let old = crate::project::parse(previous)?;
+    let old_path = previous.display().to_string();
+    let fail = |m: &str, p: &str, pos: Pos| vec![Error::new("", m, p, pos.line, pos.column)];
+    let start = Pos { line: 1, column: 1 };
+    let Some(new) = &src.spec else {
+        return Err(fail(
+            "--previous needs a specification file to compare",
+            &src.body_path,
+            start,
+        ));
+    };
+    if old.kind != FileKind::Spec {
+        return Err(fail(
+            "--previous needs a specification file",
+            &old_path,
+            old.pos,
+        ));
+    }
+    if old.name != new.name {
+        return Err(fail(
+            "the previous file is for another container",
+            &old_path,
+            old.pos,
+        ));
+    }
+    let major = |f: &File, p: &str| -> Result<u64, Vec<Error>> {
+        let v = f.version.as_deref().unwrap_or("");
+        let m = v.split('.').next().unwrap_or("");
+        match m.parse::<u64>() {
+            Ok(n) if m.bytes().all(|b| b.is_ascii_digit()) => Ok(n),
+            _ => Err(fail("cannot compare this major version", p, f.pos)),
+        }
+    };
+    let (a, b) = (major(&old, &old_path)?, major(new, &src.spec_path)?);
+    let mut before: BTreeMap<String, &Signature> = BTreeMap::new();
+    for (k, s) in public_fns(&old) {
+        if before.insert(k, s).is_some() {
+            return Err(vec![Error::new(
+                "E0102",
+                format!("{} is declared twice", s.name),
+                old_path,
+                s.pos.line,
+                s.pos.column,
+            )]);
+        }
+    }
+    if b > a {
+        return Ok(());
+    }
+    let of = |s: &Signature, k: ContractKind| -> Vec<(String, Pos)> {
+        s.contracts
+            .iter()
+            .filter(|c| c.kind == k)
+            .map(|c| (shape(&c.expr), c.expr.pos))
+            .collect()
+    };
+    // The first contract of `x` that has no equal one left in `y`.
+    let extra = |x: Vec<(String, Pos)>, mut y: Vec<(String, Pos)>| {
+        x.into_iter()
+            .find(|(t, _)| match y.iter().position(|o| o.0 == *t) {
+                Some(i) => {
+                    y.swap_remove(i);
+                    false
+                }
+                None => true,
+            })
+    };
+    let mut errs = Vec::new();
+    for (k, s) in public_fns(new) {
+        let Some(o) = before.get(&k) else { continue };
+        let mut push = |m: &str, p: Pos| {
+            errs.push(Error::new(
+                "E0404",
+                format!("{m} of {} needs a higher major version", s.name),
+                src.spec_path.clone(),
+                p.line,
+                p.column,
+            ))
+        };
+        if let Some((_, p)) = extra(of(s, ContractKind::Pre), of(o, ContractKind::Pre)) {
+            push("an added or changed pre", p);
+        }
+        if extra(of(o, ContractKind::Post), of(s, ContractKind::Post)).is_some() {
+            let p =
+                extra(of(s, ContractKind::Post), of(o, ContractKind::Post)).map_or(s.pos, |x| x.1);
+            push("a removed or changed post", p);
+        }
+    }
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(errs)
+    }
 }
 
 fn same_shape(a: &Signature, b: &Signature) -> bool {

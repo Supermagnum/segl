@@ -22,7 +22,7 @@ mod t4;
 pub use error::{Error, Result};
 pub use registry::{BuildKind, Registry};
 
-pub const VERSION: &str = "0.7.0";
+include!("../../version.rs");
 pub const MAX_MANIFEST: usize = 262_144;
 pub const MAX_SIGS: usize = 262_144;
 pub const MAX_POLICY: usize = 262_144;

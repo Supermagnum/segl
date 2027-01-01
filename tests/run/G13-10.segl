@@ -2,7 +2,7 @@
 -- expect: run-pass
 container body Test
 
-   fn sum(s: [i32]) -> i32 is
+   fn sum(s: &[i32]) -> i32 is
       let mut n := 0
       for x in s loop
          n += *x

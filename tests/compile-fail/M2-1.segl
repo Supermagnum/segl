@@ -7,5 +7,6 @@ container body Test
       let mut n := 1
       let a := &mut n
       let b := &mut n
+      let x := *a + *b
    end
 end

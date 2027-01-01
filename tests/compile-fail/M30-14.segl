@@ -4,6 +4,6 @@
 container body Test
 
    type H is record
-      r: [i32]
+      r: &[i32]
    end
 end

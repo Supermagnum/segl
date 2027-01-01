@@ -6,11 +6,11 @@ container body Test
       n: i32
    end
 
-   fn tup(r: &Rec) -> (&Rec, i32) is
-      return (r, 1)
+   fn tup(r: &Rec) -> Result<&Rec, i32> is
+      return Ok(r)
    end
 
-   fn g(r: &Rec) -> (&Rec, i32) is
+   fn g(r: &Rec) -> Result<&Rec, i32> is
       return tup(r)
    end
 end

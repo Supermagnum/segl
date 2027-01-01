@@ -4,7 +4,7 @@ Segl is a draft programming language for programs that must keep working when in
 
 New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
 
-Status: the specification is a draft. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `Vec` and `String` work. `C6` (`E0404`) is not checked. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
@@ -54,7 +54,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 - **`Option` and `Result`.** `Some`, `None`, `Ok` and `Err`, and the `?` operator that passes on a failure (`T1`, `G12`).
 - **Enums with data and exhaustive `match`** (`T7`).
 - **Traits and generics.** `trait`, `impl Trait for Type`, and bounds such as `<T: Bound>`.
-- **Built-in types.** `i8` to `i128`, `u8` to `u128`, `usize`, `f32`, `f64`, `bool`, `str`, `String`, `Vec<T>`, `Duration`, `Instant`, arrays `[T; N]`, slices `[T]` and tuples.
+- **Built-in types.** `i8` to `i128`, `u8` to `u128`, `usize`, `f32`, `f64`, `bool`, `str`, `String`, `Vec<T>`, `Duration`, `Instant`, arrays `[T; N]`, slices `&[T]` and tuples.
 - **Conversions and arithmetic.** No implicit numeric conversions, `from` and `try_from`, and `wrapping_add` and `checked_add` (`T4`, `T6`).
 - **Channels.** `Sender<T>` and `Receiver<T>` (`P4`).
 
@@ -104,7 +104,7 @@ Supported: Integers up to 64 bits, `bool`, `()`, range and `new` types, records,
 
 Not supported yet: Tasks, protected objects, channels, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generics, 128-bit integers, floating point, `Duration`, `Instant`, targets other than `linux-x86_64`, GPU support and packing programs. `seglc` refuses them with a `not supported yet` message.
 
-`C6` is not checked. Programs from `seglc build` are unsigned and not sandboxed. [docs/compiler-results.md](docs/compiler-results.md) has the test results and the full list of limits. [docs/releasing.md](docs/releasing.md) describes how a release would be built.
+`C6` (`E0404`) is checked with `seglc check --previous`. Programs from `seglc build` are unsigned and not sandboxed. [docs/compiler-results.md](docs/compiler-results.md) has the test results and the full list of limits. [docs/releasing.md](docs/releasing.md) describes how a release would be built.
 
 ## Protection against tampering
 

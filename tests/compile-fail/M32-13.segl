@@ -1,6 +1,6 @@
 -- test: M32-13
 -- expect: compile-fail
--- error: E0201 at 9:16
+-- error: E0201 at 8:18
 container body Test
 
    fn f() is

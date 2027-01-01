@@ -1,6 +1,6 @@
 -- test: M2-14
 -- expect: compile-fail
--- error: E0302 at 20:17
+-- error: E0302 at 20:21
 container body Test
 
    type Rec is record
@@ -17,7 +17,7 @@ container body Test
    fn f() is
       let mut a := mk()
       let r := &mut a
-      let s := (&mut a, 1)
+      let s := Some(&mut a)
       look(r)
       let u := s
    end

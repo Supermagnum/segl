@@ -1633,6 +1633,12 @@ impl Parser {
                     continue;
                 }
                 let name = if self.check_kw("new") {
+                    // X9: only the built-in constructors use this name.
+                    let builtin = !e.paren
+                        && matches!(&e.kind, ExprKind::Name(p) if p.len() == 1 && matches!(p[0].as_str(), "Vec" | "String" | "Secret"));
+                    if !builtin {
+                        return Err(self.err("new is only allowed after . for built-in functions"));
+                    }
                     self.eat_name_or_keyword()?
                 } else {
                     self.eat_name()?

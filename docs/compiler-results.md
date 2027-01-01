@@ -27,19 +27,19 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 
 | Tests | Count | Passed |
 |---|---|---|
-| `tests/compile-pass` files | 116 | 116 |
-| `tests/compile-fail` files | 405 | 405 |
-| `tests/run` files, 143 of them expecting a fault | 239 | 239 |
-| `tests/projects` folders, with 29 `.segl` files | 14 | 14 |
+| `tests/compile-pass` files | 122 | 122 |
+| `tests/compile-fail` files | 438 | 438 |
+| `tests/run` files, 143 of them expecting a fault | 246 | 246 |
+| `tests/projects` folders, with 56 `.segl` files | 23 | 23 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/native.rs` | 11 | 11 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
-| `tools/segl-compiler/tests/suite.rs` | 12 | 12 |
+| `tools/segl-compiler/tests/suite.rs` | 13 | 13 |
 
-All 60 Rust tests passed. None was ignored.
+All 61 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime counts allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
@@ -81,10 +81,9 @@ These give `not supported yet` with a position and exit code 1.
 - Fixed-point types and record layout
 - Generics
 - `i128`, `u128`, `f32`, `f64`, `Duration` and `Instant`
-- `self` by value, named arguments, assignment through `*`, tuple patterns in `for`
+- `self` by value, named arguments, tuple patterns in `for`
 - Default trait methods and contracts on trait methods
 - Recursive types, and `new` types whose base is not an integer
-- `str` in records, enums, `Vec` and slices, and references to `str`
 - `\x` escapes above `7f`
 - Constants other than integers, `bool` and `str`, operators in constants other than `+ - * / %`, arithmetic on range and `new` types in constants, and constants in patterns
 - Function bodies and tests in a specification file
@@ -95,7 +94,7 @@ These give `not supported yet` with a position and exit code 1.
 
 ## Other limits
 
-- `C6` (`E0404`) is not checked (`Q35`).
+- `C6` (`E0404`) is checked only with `seglc check --previous`. It compares `pre` and `post` only.
 - Built programs are unsigned, not sandboxed and not packed. There is no loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
 - `seglc` has no `--json` and does not run files in a project's `tests/` folder.
 - `seglc test` uses the interpreter.
@@ -106,14 +105,13 @@ These give `not supported yet` with a position and exit code 1.
 
 Section 16.3 tests that are not stored:
 
-- `C6-1`, `Y1-1`, `STR-1`: specification gaps (`Q35`, `Q36`, `Q38`).
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
 - `M8-1`: deferred in the specification.
 - `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
 - `P3-1`, `P4-1`, `P7-1`, `P11-1`, `P13-1` to `P18-3`: need tasks, protected objects, channels or services.
 - `A2-1`, `A3-1`, `A4-1`, `D4-1`: need permissions, bridges or dependencies.
 
-Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other machines or with other linkers, and the container tool tests, because that tool did not change.
+Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other machines or with other linkers.
 
 ## Compile-pass tests
 
@@ -145,6 +143,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M2-38 | compile-pass | compile-pass |
 | M2-39 | compile-pass | compile-pass |
 | M4-10 | compile-pass | compile-pass |
+| M4-98 | compile-pass | compile-pass |
 | M5-10 | compile-pass | compile-pass |
 | M5-11 | compile-pass | compile-pass |
 | M5-12 | compile-pass | compile-pass |
@@ -153,6 +152,8 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M5-15 | compile-pass | compile-pass |
 | M5-16 | compile-pass | compile-pass |
 | M12-1 | compile-pass | compile-pass |
+| M12-40 | compile-pass | compile-pass |
+| M12-41 | compile-pass | compile-pass |
 | M22-1 | compile-pass | compile-pass |
 | M22-10 | compile-pass | compile-pass |
 | M22-11 | compile-pass | compile-pass |
@@ -176,6 +177,8 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M24-17 | compile-pass | compile-pass |
 | M24-18 | compile-pass | compile-pass |
 | M24-19 | compile-pass | compile-pass |
+| M24-90 | compile-pass | compile-pass |
+| M24-91 | compile-pass | compile-pass |
 | M25-28 | compile-pass | compile-pass |
 | M25-29 | compile-pass | compile-pass |
 | M25-30 | compile-pass | compile-pass |
@@ -206,6 +209,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M29-37 | compile-pass | compile-pass |
 | M29-38 | compile-pass | compile-pass |
 | M30-22 | compile-pass | compile-pass |
+| M30-105 | compile-pass | compile-pass |
 | M31-1 | compile-pass | compile-pass |
 | M31-12 | compile-pass | compile-pass |
 | M31-13 | compile-pass | compile-pass |
@@ -267,6 +271,9 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | G6-12 | E0102 at 7:21 | E0102 at 7:21 |
 | G8-14 | E0201 at 7:18 | E0201 at 7:18 |
 | G8-15 | E0201 at 7:16 | E0201 at 7:16 |
+| G11-91 | E0302 at 7:7 | E0302 at 7:7 |
+| G11-92 | E0201 at 7:7 | E0201 at 7:7 |
+| G11-93 | E0302 at 10:7 | E0302 at 10:7 |
 | G12-1 | E0201 at 7:21 | E0201 at 7:21 |
 | G12-11 | E0201 at 11:19 | E0201 at 11:19 |
 | G15-3 | E0201 at 7:21 | E0201 at 7:21 |
@@ -308,7 +315,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M2-11 | E0302 at 20:16 | E0302 at 20:16 |
 | M2-12 | E0302 at 19:20 | E0302 at 19:20 |
 | M2-13 | E0302 at 21:15 | E0302 at 21:15 |
-| M2-14 | E0302 at 20:17 | E0302 at 20:17 |
+| M2-14 | E0302 at 20:21 | E0302 at 20:21 |
 | M2-18 | E0302 at 16:16 | E0302 at 16:16 |
 | M2-19 | E0302 at 16:7 | E0302 at 16:7 |
 | M2-20 | E0302 at 16:7 | E0302 at 16:7 |
@@ -338,14 +345,14 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M3-15 | E0303 at 16:14 | E0303 at 16:14 |
 | M3-16 | E0303 at 18:17 | E0303 at 18:17 |
 | M3-17 | E0303 at 21:33 | E0303 at 21:33 |
-| M3-18 | E0303 at 21:14 | E0303 at 21:14 |
-| M3-19 | E0303 at 17:14 | E0303 at 17:14 |
+| M3-18 | E0303 at 21:17 | E0303 at 21:17 |
+| M3-19 | E0201 at 16:18 | E0201 at 16:18 |
 | M3-20 | E0303 at 16:19 | E0303 at 16:19 |
 | M3-21 | E0303 at 20:18 | E0303 at 20:18 |
 | M3-22 | E0303 at 16:17 | E0303 at 16:17 |
 | M3-23 | E0303 at 16:18 | E0303 at 16:18 |
-| M3-24 | E0303 at 16:15 | E0303 at 16:15 |
-| M3-25 | E0303 at 16:15 | E0303 at 16:15 |
+| M3-24 | E0303 at 16:17 | E0303 at 16:17 |
+| M3-25 | E0303 at 16:19 | E0303 at 16:19 |
 | M3-26 | E0303 at 16:14 | E0303 at 16:14 |
 | M3-27 | E0303 at 21:14 | E0303 at 21:14 |
 | M3-28 | E0303 at 11:14 | E0303 at 11:14 |
@@ -357,8 +364,8 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M3-34 | E0303 at 22:15 | E0303 at 22:15 |
 | M3-35 | E0303 at 27:20 | E0303 at 27:20 |
 | M3-36 | E0303 at 23:20 | E0303 at 23:20 |
-| M3-37 | E0303 at 20:19 | E0303 at 20:19 |
-| M3-38 | E0303 at 19:18 | E0303 at 19:18 |
+| M3-37 | E0303 at 20:23 | E0303 at 20:23 |
+| M3-38 | E0303 at 19:20 | E0303 at 19:20 |
 | M3-39 | E0303 at 23:15 | E0303 at 23:15 |
 | M3-40 | E0303 at 21:31 | E0303 at 21:31 |
 | M3-41 | E0303 at 22:18 | E0303 at 22:18 |
@@ -368,8 +375,14 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M3-45 | E0303 at 22:21 | E0303 at 22:21 |
 | M3-46 | E0303 at 40:16 | E0303 at 40:16 |
 | M3-47 | E0303 at 19:26 | E0303 at 19:26 |
-| M12-40 | E0301 at 9:16 | E0301 at 9:16 |
-| M12-41 | E0301 at 10:16 | E0301 at 10:16 |
+| M4-91 | E0303 at 7:14 | E0303 at 7:14 |
+| M4-92 | E0303 at 7:14 | E0303 at 7:14 |
+| M4-93 | E0303 at 7:14 | E0303 at 7:14 |
+| M4-94 | E0303 at 8:14 | E0303 at 8:14 |
+| M4-95 | E0303 at 7:14 | E0303 at 7:14 |
+| M4-96 | E0302 at 10:7 | E0302 at 10:7 |
+| M4-97 | E0302 at 9:7 | E0302 at 9:7 |
+| M4-99 | E0303 at 11:17 | E0303 at 11:17 |
 | M14-1 | E0201 at 10:4 | E0201 at 10:4 |
 | M15-11 | E0201 at 13:18 | E0201 at 13:18 |
 | M15-12 | E0201 at 7:18 | E0201 at 7:18 |
@@ -402,6 +415,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M24-27 | E0302 at 22:10 | E0302 at 22:10 |
 | M24-28 | E0302 at 18:7 | E0302 at 18:7 |
 | M24-29 | E0302 at 11:13 | E0302 at 11:13 |
+| M24-92 | E0302 at 9:16 | E0302 at 9:16 |
 | M25-1 | E0302 at 9:16 | E0302 at 9:16 |
 | M25-10 | E0302 at 20:16 | E0302 at 20:16 |
 | M25-11 | E0302 at 20:7 | E0302 at 20:7 |
@@ -487,6 +501,21 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M30-19 | E0201 at 6:12 | E0201 at 6:12 |
 | M30-20 | E0201 at 9:7 | E0201 at 9:7 |
 | M30-21 | E0201 at 9:7 | E0201 at 9:7 |
+| M30-90 | E0201 at 6:13 | E0201 at 6:13 |
+| M30-91 | E0201 at 6:13 | E0201 at 6:13 |
+| M30-92 | E0201 at 8:17 | E0201 at 8:17 |
+| M30-93 | E0201 at 8:17 | E0201 at 8:17 |
+| M30-94 | E0201 at 6:13 | E0201 at 6:13 |
+| M30-95 | E0201 at 6:13 | E0201 at 6:13 |
+| M30-96 | E0201 at 6:13 | E0201 at 6:13 |
+| M30-97 | E0201 at 7:10 | E0201 at 7:10 |
+| M30-98 | E0201 at 7:12 | E0201 at 7:12 |
+| M30-99 | E0201 at 6:12 | E0201 at 6:12 |
+| M30-100 | E0201 at 8:7 | E0201 at 8:7 |
+| M30-101 | E0201 at 7:10 | E0201 at 7:10 |
+| M30-102 | E0201 at 6:14 | E0201 at 6:14 |
+| M30-103 | E0201 at 6:12 | E0201 at 6:12 |
+| M30-104 | E0201 at 8:16 | E0201 at 8:16 |
 | M31-10 | E0303 at 17:17 | E0303 at 17:17 |
 | M31-11 | E0303 at 17:22 | E0303 at 17:22 |
 | M31-23 | E0302 at 21:7 | E0302 at 21:7 |
@@ -513,14 +542,14 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M32-10 | E0201 at 6:12 | E0201 at 6:12 |
 | M32-11 | E0201 at 6:12 | E0201 at 6:12 |
 | M32-12 | E0201 at 9:16 | E0201 at 9:16 |
-| M32-13 | E0201 at 9:16 | E0201 at 9:16 |
+| M32-13 | E0201 at 8:18 | E0201 at 8:18 |
 | M32-20 | E0302 at 13:29 | E0302 at 13:29 |
 | M32-21 | E0302 at 19:12 | E0302 at 19:12 |
 | M32-22 | E0302 at 21:15 | E0302 at 21:15 |
 | M32-23 | E0303 at 7:14 | E0303 at 7:14 |
 | M32-24 | E0303 at 8:14 | E0303 at 8:14 |
 | M32-25 | E0302 at 13:7 | E0302 at 13:7 |
-| M32-26 | E0302 at 16:12 | E0302 at 16:12 |
+| M32-26 | E0201 at 14:13 | E0201 at 14:13 |
 | M32-27 | E0302 at 21:7 | E0302 at 21:7 |
 | M32-28 | E0303 at 9:17 | E0303 at 9:17 |
 | M32-40 | E0302 at 38:13 | E0302 at 38:13 |
@@ -591,6 +620,9 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | T12-34 | E0201 at 6:12 | E0201 at 6:12 |
 | T13-1 | E0204 at 11:7 | E0204 at 11:7 |
 | T13-10 | E0204 at 12:10 | E0204 at 12:10 |
+| T15-90 | E0201 at 6:12 | E0201 at 6:12 |
+| T15-91 | E0201 at 6:23 | E0201 at 6:23 |
+| T15-92 | E0201 at 6:19 | E0201 at 6:19 |
 | T16-1 | E0402 at 7:4 | E0402 at 7:4 |
 | T16-1 | E0402 at 7:4 | E0402 at 7:4 |
 | T16-10 | E0402 at 6:4 | E0402 at 6:4 |
@@ -645,6 +677,11 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | T27-1 | E0101 at 6:12 | E0101 at 6:12 |
 | VEC-4 | E0303 at 11:15 | E0303 at 11:15 |
 | X2-1 | E0002 at 7:11 | E0002 at 7:11 |
+| X9-90 | E0001 at 6:7 | E0001 at 6:7 |
+| X9-91 | E0001 at 10:10 | E0001 at 10:10 |
+| X9-92 | E0001 at 10:18 | E0001 at 10:18 |
+| X9-93 | E0001 at 8:18 | E0001 at 8:18 |
+| X9-94 | E0001 at 7:20 | E0001 at 7:20 |
 
 ## Run and fault tests
 
@@ -724,6 +761,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | G10-11 | fault F-OVERFLOW | fault F-OVERFLOW |
 | G11-10 | run-pass | run-pass |
 | G11-11 | run-pass | run-pass |
+| G11-90 | run-pass | run-pass |
 | G12-2 | run-pass | run-pass |
 | G12-3 | run-pass | run-pass |
 | G12-4 | run-pass | run-pass |
@@ -746,7 +784,10 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | INV-2 | run-pass | run-pass |
 | LEN-1 | run-pass | run-pass |
 | LEN-2 | run-pass | run-pass |
+| M4-90 | run-pass | run-pass |
 | M7-1 | fault F-BOUNDS | fault F-BOUNDS |
+| M12-90 | run-pass | run-pass |
+| M12-91 | run-pass | run-pass |
 | M15-1 | run-pass | run-pass |
 | M15-2 | run-pass | run-pass |
 | M15-10 | run-pass | run-pass |
@@ -774,8 +815,10 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | M18-46 | run-pass | run-pass |
 | M18-47 | run-pass | run-pass |
 | M18-48 | run-pass | run-pass |
+| STR-1 | run-pass | run-pass |
 | STR-17 | run-pass | run-pass |
 | STR-18 | run-pass | run-pass |
+| STR-90 | run-pass | run-pass |
 | T2-2 | fault F-RANGE | fault F-RANGE |
 | T2-10 | run-pass | run-pass |
 | T2-11 | fault F-RANGE | fault F-RANGE |
@@ -886,6 +929,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 | VEC-16 | run-pass | run-pass |
 | VEC-40 | fault F-POOL | fault F-POOL |
 | W8-1 | run-pass | run-pass |
+| Y1-1 | run-pass | run-pass |
 | Y1-2 | fault F-ASSERT | fault F-ASSERT |
 | Y1-3 | run-pass | run-pass |
 | Y1-10 | run-pass | run-pass |
@@ -894,6 +938,15 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other mac
 
 | Test | Expected | Actual |
 |---|---|---|
+| C6-1 | E0404 at 9:13 | E0404 at 9:13 |
+| C6-10 | E0404 at 9:13 | E0404 at 9:13 |
+| C6-11 | E0404 at 8:4 | E0404 at 8:4 |
+| C6-12 | E0404 at 9:19 | E0404 at 9:19 |
+| C6-13 | compile-pass | compile-pass |
+| C6-14 | compile-pass | compile-pass |
+| C6-15 | compile-pass | compile-pass |
+| C6-16 | E0404 at 9:13 | E0404 at 9:13 |
+| C6-17 | compile-pass | compile-pass |
 | N8-1 | E0405 at 1:1 | E0405 at 1:1 |
 | N8-10 | E0405 at 1:1 | E0405 at 1:1 |
 | W1-1 | run-pass | run-pass |

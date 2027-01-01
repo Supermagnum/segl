@@ -101,7 +101,9 @@ fn ty_ok(p: &Program, t: &Ty) -> bool {
     match t {
         Ty::Unknown => false,
         Ty::Def(d) => *d < p.defs.len(),
-        Ty::Ref(_, i) | Ty::Slice(i) | Ty::SliceMut(i) | Ty::Vec(i) => ty_ok(p, i),
+        Ty::Ref(_, i) => ty_ok(p, i),
+        Ty::Slice(i) | Ty::SliceMut(i) | Ty::Vec(i) | Ty::Array(i, _) => !i.tracks() && ty_ok(p, i),
+        Ty::Tuple(ts) => ts.iter().all(|i| !i.tracks() && ty_ok(p, i)),
         _ => t.parts().iter().all(|i| ty_ok(p, i)),
     }
 }
@@ -234,7 +236,7 @@ impl C<'_> {
                 let t = self.place(place)?;
                 need(self.whole(dst)? == Ty::Int(IntK::Usize), "len gives usize")?;
                 need(
-                    t == Ty::String || self.prog.elem(&t).is_some(),
+                    matches!(t, Ty::String | Ty::Str) || self.prog.elem(&t).is_some(),
                     "len of this type",
                 )
             }

@@ -80,7 +80,7 @@ pub enum Ty {
     Def(usize),
     Tuple(Vec<Ty>),
     Array(Box<Ty>, u64),
-    /// Shared slice `[T]`.
+    /// Shared slice `&[T]`.
     Slice(Box<Ty>),
     /// `&mut [T]`.
     SliceMut(Box<Ty>),
@@ -223,7 +223,7 @@ impl Program {
     }
     pub fn is_copy(&self, t: &Ty) -> bool {
         match t {
-            Ty::Bool | Ty::Int(_) | Ty::Ref(false, _) => true,
+            Ty::Bool | Ty::Unit | Ty::Str | Ty::Int(_) | Ty::Ref(false, _) | Ty::Slice(_) => true,
             Ty::Def(d) => self.defs.get(*d).is_some_and(|d| d.copy),
             _ => false,
         }
@@ -708,7 +708,7 @@ impl Program {
                 .unwrap_or_default(),
             Ty::Tuple(ts) => format!("({})", list(ts)),
             Ty::Array(e, n) => format!("[{}; {n}]", self.ty_name(e)),
-            Ty::Slice(e) => format!("[{}]", self.ty_name(e)),
+            Ty::Slice(e) => format!("&[{}]", self.ty_name(e)),
             Ty::SliceMut(e) => format!("&mut [{}]", self.ty_name(e)),
             Ty::Option(e) => format!("Option<{}>", self.ty_name(e)),
             Ty::Result(a, b) => format!("Result<{}, {}>", self.ty_name(a), self.ty_name(b)),

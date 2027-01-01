@@ -1,0 +1,13 @@
+-- test: G11-93
+-- expect: compile-fail
+-- error: E0302 at 10:7
+container body Test
+
+   fn f() is
+      let mut n := 1
+      let r := &mut n
+      let q := &*r
+      *r := 2
+      let x := *q
+   end
+end

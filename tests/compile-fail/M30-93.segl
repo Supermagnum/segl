@@ -1,0 +1,10 @@
+-- test: M30-93
+-- expect: compile-fail
+-- error: E0201 at 8:17
+container body Test
+
+   fn f() is
+      let n := 1
+      let p := [&n]
+   end
+end

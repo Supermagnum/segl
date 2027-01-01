@@ -1,0 +1,10 @@
+-- test: C6-16
+-- expect: compile-fail
+-- error: E0404 at 9:13
+-- previous: previous/test.spec.segl
+container Test version 1.0.0
+   profile server
+
+   fn f(n: i32) -> i32
+      pre n > 5
+end

@@ -76,7 +76,7 @@ The earlier container tests still passed. No expected result was changed to make
 | FZ-1 and other fuzz tests | Not run. No fuzzer exists. |
 | Leak tests of Segl programs | Not run here. See `docs/compiler-results.md`. |
 | Illegal-operation tests of Segl programs | Not run here. See `docs/compiler-results.md`. |
-| `segl build` reading a library from a verified container | Specified in `D9`. `seglc` does not support dependencies. |
+| `seglc build` reading a library from a verified container | Specified in `D9`. `seglc` does not support dependencies. |
 | Program and service packing | Not run. This draft packs libraries only. |
 | `verify-source` of a program or service folder | Not run. This draft packs libraries only. |
 | Process run of VS-13 on an unknown host | Not run. This host is `x86_64`. |

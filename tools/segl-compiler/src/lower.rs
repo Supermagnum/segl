@@ -967,15 +967,6 @@ impl<'a> L<'a> {
 
     fn assign(&mut self, lhs: &Expr, op: AssignOp, rhs: &Expr) -> R<()> {
         let at = root_pos(lhs);
-        if matches!(
-            lhs.kind,
-            ExprKind::Unary {
-                op: UnaryOp::Deref,
-                ..
-            }
-        ) {
-            return unsupported("assignment through *", lhs.pos);
-        }
         let Some((p, t)) = self.place(lhs)? else {
             return err("E0201", "cannot assign to this expression", at);
         };
@@ -1174,14 +1165,7 @@ impl<'a> L<'a> {
         if e.has_unknown() {
             return err("E0201", "the element type of this Vec is unknown", at);
         }
-        no_str_ref(&e, at)?;
-        if e.has_ref() {
-            return err(
-                "E0201",
-                "a reference to a value that holds references is not allowed",
-                at,
-            );
-        }
+        no_ref_in(&e, "a collection", at)?;
         let keep: Vec<usize> = self.temps.split_off(outer);
         self.owned.last_mut().unwrap().extend(keep);
         let rt = Ty::reference(false, t.clone());
@@ -2202,6 +2186,7 @@ impl<'a> L<'a> {
                         Some(h) => self.expr_as(x, &h[i])?,
                         None => self.known(x)?,
                     };
+                    no_ref_in(&v.1, "a tuple", x.pos)?;
                     ts.push(v.1.clone());
                     ops.push(self.fix(v, x.pos));
                 }
@@ -2227,6 +2212,7 @@ impl<'a> L<'a> {
                         Some(t) => self.expr_as(x, t)?,
                         None => self.known(x)?,
                     };
+                    no_ref_in(&v.1, "an array", x.pos)?;
                     el = Some(v.1.clone());
                     ops.push(self.fix(v, x.pos));
                 }
@@ -2247,10 +2233,7 @@ impl<'a> L<'a> {
                     Ty::Array(el, _) | Ty::Slice(el) | Ty::SliceMut(el) => el.clone(),
                     _ => return err("E0201", format!("{} cannot be sliced", self.tn(&t)), e.pos),
                 };
-                no_str_ref(&el, pos)?;
-                if el.has_ref() {
-                    return err("E0201", "a slice of references is not allowed", pos);
-                }
+                no_ref_in(&el, "a slice", pos)?;
                 let lo = self.index(a)?;
                 let hi = self.index(b)?;
                 self.emit(
@@ -2408,8 +2391,7 @@ impl<'a> L<'a> {
                     let keep: Vec<usize> = self.temps.split_off(mark);
                     self.owned.last_mut().unwrap().extend(keep);
                 }
-                no_str_ref(&t, pos)?;
-                if t.has_ref() && !t.is_slice() {
+                if t.tracks() && !t.is_slice() {
                     return err(
                         "E0201",
                         "a reference to a value that holds references is not allowed",
@@ -2901,8 +2883,7 @@ impl<'a> L<'a> {
             }
             self.writable(&p, pos)?;
         }
-        no_str_ref(&t, pos)?;
-        if t.has_ref() {
+        if t.tracks() {
             return err(
                 "E0201",
                 "a reference to a value that holds references is not allowed",
@@ -2947,7 +2928,10 @@ impl<'a> L<'a> {
                 );
                 Ok(out)
             }
-            (Ty::Array(..) | Ty::Slice(_) | Ty::SliceMut(_) | Ty::Vec(_) | Ty::String, "len") => {
+            (
+                Ty::Array(..) | Ty::Slice(_) | Ty::SliceMut(_) | Ty::Vec(_) | Ty::String | Ty::Str,
+                "len",
+            ) => {
                 arity(0)?;
                 let (dst, out) = self.out(Ty::Int(IntK::Usize), pos);
                 self.emit(InstKind::Len { dst, place: p }, pos);
@@ -3029,14 +3013,6 @@ impl<'a> L<'a> {
             ),
         }
     }
-}
-
-/// Loans of a `str` behind a reference are not followed, so such references are refused (`M32`).
-fn no_str_ref(t: &Ty, pos: Pos) -> R<()> {
-    if t.tracks() && !t.has_ref() {
-        return unsupported("a reference to a value that holds str", pos);
-    }
-    Ok(())
 }
 
 fn deref(p: Place, t: Ty) -> (Place, Ty) {

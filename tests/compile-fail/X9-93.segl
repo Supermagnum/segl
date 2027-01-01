@@ -1,0 +1,10 @@
+-- test: X9-93
+-- expect: compile-fail
+-- error: E0001 at 8:18
+container body Test
+
+   fn f() is
+      let s := String.new()
+      let t := s.new()
+   end
+end

@@ -1,0 +1,9 @@
+-- test: M30-101
+-- expect: compile-fail
+-- error: E0201 at 7:10
+container body Test
+
+   type R is record
+      s: Option<str>
+   end
+end

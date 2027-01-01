@@ -1,0 +1,8 @@
+-- test: T15-92
+-- expect: compile-fail
+-- error: E0201 at 6:19
+container body Test
+
+   fn f(s: Option<[i32]>) is
+   end
+end

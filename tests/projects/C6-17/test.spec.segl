@@ -1,0 +1,10 @@
+-- test: C6-17
+-- expect: compile-pass
+-- previous: previous/test.spec.segl
+container Test version 1.0.0
+   profile server
+
+   fn f(n: i32) -> i32
+      post result < 9
+      post result > 0
+end

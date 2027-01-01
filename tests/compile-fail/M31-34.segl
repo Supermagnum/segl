@@ -13,7 +13,7 @@ container body Test
 
    fn f() is
       let mut a := mk()
-      let r := Some((&a, 1))
+      let r := Some(Some(&a))
       a.n := 2
       let z := r
    end

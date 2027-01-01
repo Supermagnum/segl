@@ -1,0 +1,8 @@
+-- test: M30-102
+-- expect: compile-fail
+-- error: E0201 at 6:14
+container body Test
+
+   fn f(p: &[str]) is
+   end
+end

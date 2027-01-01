@@ -1,0 +1,27 @@
+-- test: M4-90
+-- expect: run-pass
+container body Test
+
+   fn g() -> str is
+      return "lit"
+   end
+   fn h(a: str, b: str) -> str is
+      return "lit"
+   end
+   fn k(a: &String) -> str is
+      return a.as_str()
+   end
+   fn m(a: str) -> Option<str> is
+      return Some(a)
+   end
+   test "t" is
+      let mut s := String.new()
+      s.push_str("z")
+      assert(g() == h("a", "b"))
+      assert(k(&s) == "z")
+      match m("y") is
+         when Some(y) => assert(y == "y")
+         when None => assert(false)
+      end
+   end
+end

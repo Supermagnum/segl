@@ -1,0 +1,7 @@
+-- test: M30-105
+-- expect: compile-pass
+container body Test
+
+   fn f(a: Option<&i32>, b: Result<&mut i32, str>, c: Option<Option<&[i32]>>) is
+   end
+end

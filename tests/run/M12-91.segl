@@ -1,0 +1,13 @@
+-- test: M12-91
+-- expect: run-pass
+container body Test
+
+   fn g(s: str) -> str
+      post result == old(s)
+   is
+      return s
+   end
+   test "t" is
+      assert(g("q") == "q")
+   end
+end

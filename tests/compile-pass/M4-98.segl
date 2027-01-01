@@ -1,0 +1,13 @@
+-- test: M4-98
+-- expect: compile-pass
+container body Test
+
+   type R is record
+      s: String
+   end
+   impl R
+      fn g(&self, other: str) -> str is
+         return self.s.as_str()
+      end
+   end
+end

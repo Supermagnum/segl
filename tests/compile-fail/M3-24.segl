@@ -1,6 +1,6 @@
 -- test: M3-24
 -- expect: compile-fail
--- error: E0303 at 16:15
+-- error: E0303 at 16:17
 container body Test
 
    type Rec is record
@@ -11,8 +11,8 @@ container body Test
       return Rec { n: 1 }
    end
 
-   fn g(r: &Rec) -> (&Rec, i32) is
+   fn g(r: &Rec) -> Result<&Rec, i32> is
       let a := mk()
-      return (&a, 1)
+      return Ok(&a)
    end
 end

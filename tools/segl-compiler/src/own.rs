@@ -147,8 +147,6 @@ struct C<'a> {
     f: &'a Function,
     loans: Vec<Loan>,
     ids: BTreeMap<(usize, usize, Loc, bool), usize>,
-    /// Named slots that hold references and are never used.
-    unused: BTreeSet<usize>,
     internal: BTreeSet<usize>,
     grew: bool,
     errs: Vec<Fail>,
@@ -181,25 +179,10 @@ fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
     }
     order.reverse();
 
-    let mut used = BTreeSet::new();
-    for &b in &order {
-        for i in &f.blocks[b].insts {
-            used.extend(uses(&i.kind));
-        }
-    }
-    let unused: BTreeSet<usize> = (f.params..f.slots.len())
-        .filter(|s| !f.slots[*s].temp && f.slots[*s].ty.has_ref() && !used.contains(s))
-        .collect();
-
     // Liveness.
     let step = |k: &InstKind, live: &mut BTreeSet<usize>| {
         if let Some(d) = defines(k) {
             live.remove(&d);
-        }
-        if let InstKind::End { slot } | InstKind::Drop { slot } = k {
-            if unused.contains(slot) {
-                live.insert(*slot);
-            }
         }
         for u in uses(k) {
             if f.slots[u].ty.tracks() {
@@ -254,7 +237,6 @@ fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
         f,
         loans: vec![],
         ids: BTreeMap::new(),
-        unused: unused.clone(),
         internal,
         grew: false,
         errs: vec![],
@@ -743,9 +725,6 @@ impl C<'_> {
                                     .get(h)
                                     .and_then(|s| s.iter().next_back().copied())
                                     .unwrap_or(pos);
-                                if self.unused.contains(h) {
-                                    continue;
-                                }
                                 let m = format!("a reference outlives {}", self.name(*slot));
                                 self.fail("E0303", &m, where_);
                             }

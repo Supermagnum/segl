@@ -1,0 +1,24 @@
+-- test: G11-90
+-- expect: run-pass
+container body Test
+
+   fn set(r: &mut i32) is
+      *r := *r + 1
+      *r += 2
+   end
+   fn put(r: &mut String) is
+      let mut n := String.new()
+      n.push_str(r.as_str())
+      n.push_str("!")
+      *r := n
+   end
+   test "t" is
+      let mut n := 1
+      set(&mut n)
+      assert(n == 4)
+      let mut s := String.new()
+      s.push_str("a")
+      put(&mut s)
+      assert(s.as_str() == "a!")
+   end
+end

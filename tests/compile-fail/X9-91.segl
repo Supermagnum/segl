@@ -1,0 +1,13 @@
+-- test: X9-91
+-- expect: compile-fail
+-- error: E0001 at 10:10
+container body Test
+
+   type R is record
+      n: i32
+   end
+   impl R
+      fn new() is
+      end
+   end
+end

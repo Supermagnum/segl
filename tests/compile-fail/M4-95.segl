@@ -1,0 +1,9 @@
+-- test: M4-95
+-- expect: compile-fail
+-- error: E0303 at 7:14
+container body Test
+
+   fn g(a: Option<str>, b: str) -> str is
+      return b
+   end
+end

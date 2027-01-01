@@ -1,0 +1,9 @@
+-- test: M30-98
+-- expect: compile-fail
+-- error: E0201 at 7:12
+container body Test
+
+   type E is enum
+      A(s: str)
+   end
+end

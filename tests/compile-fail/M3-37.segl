@@ -1,6 +1,6 @@
 -- test: M3-37
 -- expect: compile-fail
--- error: E0303 at 20:19
+-- error: E0303 at 20:23
 container body Test
 
    type Rec is record
@@ -13,11 +13,11 @@ container body Test
 
    fn f(k: i32) is
       let a := mk()
-      let mut r := (&a, 1)
+      let mut r := Some(&a)
       match k is
          when _ =>
             let b := mk()
-            r := (&b, 2)
+            r := Some(&b)
       end
       let z := r
    end

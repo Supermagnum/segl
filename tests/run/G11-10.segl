@@ -34,7 +34,8 @@ container body Test
          when Some(p) => assert(*p == 2)
          when None => assert(false)
       end
-      let (a, b) := (&r.n, &r.m[0])
+      let a := &r.n
+      let b := &r.m[0]
       assert(*a + *b == 7)
    end
 end

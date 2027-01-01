@@ -1,0 +1,17 @@
+-- test: M12-90
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let a := "abc"
+      let b := a
+      assert(a == b)
+      let u := ()
+      let w := u
+      let x := u
+      let xs := [1, 2, 3]
+      let s := xs[0 .. 1]
+      let s2 := s
+      assert(s.len() == 2 and s2.len() == 2)
+   end
+end

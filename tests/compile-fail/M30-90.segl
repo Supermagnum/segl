@@ -1,0 +1,8 @@
+-- test: M30-90
+-- expect: compile-fail
+-- error: E0201 at 6:13
+container body Test
+
+   fn f(p: (&i32, i32)) is
+   end
+end

@@ -1,0 +1,9 @@
+-- test: X9-94
+-- expect: compile-fail
+-- error: E0001 at 7:20
+container body Test
+
+   fn f() is
+      let t := i32.new()
+   end
+end

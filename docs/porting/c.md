@@ -6,7 +6,7 @@ This guide uses the example in `examples/porting/c/`. `seglc` checks Segl, runs 
 
 | C | Segl | Rules |
 |---|---|---|
-| Pointer plus length | Array `[T; N]`, slice `[T]`, or `Vec<T>` | `T15`, `G7`, `G14`, `M7` |
+| Pointer plus length | Array `[T; N]`, slice `&[T]`, or `Vec<T>` | `T15`, `G7`, `G14`, `M7` |
 | Error number | `Result<T, E>` | `T13` |
 | `NULL` | `Option<T>` | `T1` |
 | Unchecked overflow | Fault, or `checked_add` | `T4` |

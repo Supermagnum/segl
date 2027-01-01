@@ -1,6 +1,6 @@
 -- test: M3-19
 -- expect: compile-fail
--- error: E0303 at 17:14
+-- error: E0201 at 16:18
 container body Test
 
    type Rec is record

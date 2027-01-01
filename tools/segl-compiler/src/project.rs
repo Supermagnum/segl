@@ -34,7 +34,7 @@ fn read(path: &Path) -> Result<Vec<u8>, Vec<Error>> {
     Ok(b)
 }
 
-fn parse(path: &Path) -> Result<File, Vec<Error>> {
+pub fn parse(path: &Path) -> Result<File, Vec<Error>> {
     Ok(parse_bytes(&path.display().to_string(), &read(path)?)?.file)
 }
 

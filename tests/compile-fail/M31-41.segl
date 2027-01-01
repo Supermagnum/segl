@@ -14,15 +14,16 @@ container body Test
    fn look(r: &Rec) is
    end
 
-   fn arr(r: &Rec) -> [&Rec; 2] is
-      return [r, r]
+   fn arr(r: &Rec) -> Option<&Rec> is
+      return Some(r)
    end
 
-   fn f() is
+   fn f() -> Option<()> is
       let mut a := mk()
       let r := arr(&a)
-      let s := r[1]
+      let s := r?
       a.n := 2
       look(s)
+      return Some(())
    end
 end

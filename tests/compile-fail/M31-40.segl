@@ -14,14 +14,15 @@ container body Test
    fn look(r: &Rec) is
    end
 
-   fn tup(r: &Rec) -> (&Rec, i32) is
-      return (r, 1)
+   fn tup(r: &Rec) -> Result<&Rec, i32> is
+      return Ok(r)
    end
 
-   fn f() is
+   fn f() -> Result<(), i32> is
       let mut a := mk()
-      let (r, k) := tup(&a)
+      let r := tup(&a)?
       a.n := 2
       look(r)
+      return Ok(())
    end
 end

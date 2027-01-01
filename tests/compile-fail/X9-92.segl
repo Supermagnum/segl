@@ -1,0 +1,12 @@
+-- test: X9-92
+-- expect: compile-fail
+-- error: E0001 at 10:18
+container body Test
+
+   type R is record
+      n: i32
+   end
+   fn f() is
+      let r := R.new()
+   end
+end

@@ -5,11 +5,12 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use segl_compiler::sir::FnKind;
-use segl_compiler::{compile, run_one, Error, Program, INTERNAL};
+use segl_compiler::{check_previous, compile, run_one, Error, Program, INTERNAL};
 
 fn usage(m: &str) -> ExitCode {
     eprintln!("{m}");
     eprintln!("usage: seglc check|emit-sir|test|build <folder or file>");
+    eprintln!("       seglc check --previous <specification file> <folder or file>");
     ExitCode::from(2)
 }
 
@@ -33,15 +34,21 @@ fn main() -> ExitCode {
         eprintln!("{p}:1:1: not supported yet: {what}");
         return ExitCode::from(1);
     }
-    let [cmd, path] = args.as_slice() else {
-        return usage("expected a command and a path");
+    let (cmd, path, previous) = match args.as_slice() {
+        [cmd, path] => (cmd, path, None),
+        [cmd, o, old, path] | [cmd, path, o, old] if cmd == "check" && o == "--previous" => {
+            (cmd, path, Some(old))
+        }
+        _ => return usage("expected a command and a path"),
     };
     if !matches!(cmd.as_str(), "check" | "emit-sir" | "test" | "build") {
         return usage("unknown command");
     }
-    if !Path::new(path).exists() {
-        eprintln!("{path}: no such file or folder");
-        return ExitCode::from(2);
+    for p in [Some(path), previous].into_iter().flatten() {
+        if !Path::new(p).exists() {
+            eprintln!("{p}: no such file or folder");
+            return ExitCode::from(2);
+        }
     }
     let checked = match compile(Path::new(path)) {
         Ok(c) => c,
@@ -59,6 +66,14 @@ fn main() -> ExitCode {
     }
     let prog = checked.program;
     if cmd == "check" {
+        match previous {
+            Some(old) => {
+                if let Err(e) = check_previous(Path::new(path), Path::new(old)) {
+                    return print_errs(&e);
+                }
+            }
+            None => eprintln!("note: C6 was not checked; use --previous <specification file>"),
+        }
         return ExitCode::SUCCESS;
     }
     if cmd == "emit-sir" {

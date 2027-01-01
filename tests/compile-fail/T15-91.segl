@@ -1,0 +1,9 @@
+-- test: T15-91
+-- expect: compile-fail
+-- error: E0201 at 6:23
+container body Test
+
+   fn f(s: &[i32]) -> [i32] is
+      return s
+   end
+end

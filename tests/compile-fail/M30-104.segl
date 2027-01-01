@@ -1,0 +1,10 @@
+-- test: M30-104
+-- expect: compile-fail
+-- error: E0201 at 8:16
+container body Test
+
+   fn f() is
+      let s := "a"
+      let r := &s
+   end
+end
