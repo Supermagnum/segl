@@ -15,7 +15,7 @@ Test only code and containers that belong to the project, on a local machine or 
 | Part | Can it be tested today? |
 |---|---|
 | Container pack, sign, attach, verify and verify-source | Yes. Use `tools/segl-container` and the published test keys. |
-| Segl lexer, parser, type checker and generated Rust | No. A Segl compiler must exist first. |
+| Segl lexer, parser, type checker, SIR and machine code | No. A Segl compiler must exist first. |
 | Segl programs, tasks, channels and `Secret<T>` | No. A Segl compiler must exist first. |
 | Sealed containers, loaders and bridges | No. Those parts are not built. |
 
@@ -135,7 +135,7 @@ This repository has no fuzzer. Do not write, generate, install or run one unless
 | Lexer | Segl source | Never crash or hang. Report `E0001` or `E0002` for bad input. | After a compiler exists |
 | Parser | Segl source | Never crash or hang. Report a syntax error. | After a compiler exists |
 | Type checker | Parsed source | Never crash or hang. Report the listed error code. | After a compiler exists |
-| Generated Rust | Checked Segl | The generated crate has no `unsafe` (`M6`). The same input gives the same output. | After a compiler exists |
+| SIR and machine code | Checked Segl | Segl source has no `unsafe` (`M6`). The same input gives the same SIR and the same machine code (`V6`). | After a compiler exists |
 | Channel messages | CBOR bytes | Refuse a bad message. Do not fault the process for a decode error (`P13`). | After a compiler and a service exist |
 | Sealed container header | Sealed bytes | Refuse a bad header with `L-SEAL`. Never crash or hang. | After sealing is built |
 | CPU compared with GPU output | Same compiler input | CPU and GPU give identical files and errors (`GA2`). | After GPU compiling exists |

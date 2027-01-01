@@ -545,6 +545,20 @@ fn pack_twice_identical() {
 }
 
 #[test]
+fn pack_writes_backend_not_rustc() {
+    ensure_keys();
+    let dir = temp_dir("pack-backend");
+    copy_example(&dir);
+    let packed = pack_project(&dir, BuildKind::Test).unwrap();
+    let data = fs::read(packed).unwrap();
+    let header = parse_header(&data).unwrap();
+    let manifest =
+        &data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize];
+    assert!(manifest.windows(7).any(|w| w == b"backend"));
+    assert!(!manifest.windows(5).any(|w| w == b"rustc"));
+}
+
+#[test]
 fn unsigned_refused() {
     ensure_keys();
     let dir = temp_dir("unsigned");

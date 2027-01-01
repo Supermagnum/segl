@@ -9,6 +9,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 ## Current state
 
 - The specification is a draft, version 0.7.0.
+- Segl has its own compiler design. The compiler checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust.
 - No Segl compiler exists yet.
 - Do not claim that any Segl code compiles, parses, or runs.
 - A container tool exists in `tools/segl-container`. It does not compile Segl source.

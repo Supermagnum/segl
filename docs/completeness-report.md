@@ -1,6 +1,6 @@
 # Completeness report
 
-Checked document: `SPECIFICATION.md`, specification version 0.7.0 (draft), with the `N8` and `T27` changes from this round. `README.md` introduces the language and its protection against tampering.
+Checked document: `SPECIFICATION.md`, specification version 0.7.0 (draft), with the `N8`, `T27` and own-compiler changes from this round. `README.md` introduces the language and its protection against tampering.
 
 This report keeps every finding from the first check. Each finding has a status: closed, partly closed, waiting for a decision, or open. A finding is closed only when the text answers it completely.
 
@@ -8,7 +8,7 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, and this round's `N8` and `T27` rules. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. No compiler exists. The porting examples were checked only by reading. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, this round's `N8` and `T27` rules, and the own-compiler design. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. No compiler exists. The porting examples were checked only by reading. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them. The old design that translated Segl to Rust is replaced.
 
 ## Build steps
 
@@ -20,8 +20,8 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. Linux TPM records are named. Xous storage stays open. |
 | 5. Sealing | Only after a loader path exists. | No | Slot message and recovery text are defined. `presence_key` bytes, Argon2id parameters and real-token settings still wait. |
 | 6. Lexer and parser | Yes. | No | No parser exists. Fragments are marked. |
-| 7. Functions, records, enums and range types | Only after a parser. | No | Literal typing is defined. Tests are listed, not stored as files. |
-| 8. Ownership and contracts | Only after step 7. | No | Tests are not stored as files. |
+| 7. Names, types, ranges, SIR, ownership and contracts | Only after a parser. | No | Literal typing and SIR are defined. Tests are listed, not stored as files. |
+| 8. Machine code for `linux-x86_64` | Only after step 7. | No | Cranelift is named. No compiler exists. |
 | 9. Tasks, protected objects and channels | Only after step 8. | No | Channel rules are defined. Tests are not stored as files. |
 | 10. Bridges | Only after loaders exist. | No | Bridge interfaces are a proposal only. |
 | 11. GPU acceleration | After a CPU compiler exists. | No | GPU threshold waits for the owner. |
@@ -86,7 +86,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 8.2 `D9` | Build from an unpacked library copy. | Compile only verified container bytes. | partly closed | Specified. No compiler exists. |
 | minor | 3.2 | Unused `all` and `any`. | Leave for later. | open | |
 | minor | 4.6 G1 | G1 repeats the grammar. | Leave for later. | open | |
-| minor | 14.2 | Rust sketch uses `RangeError`. | Leave for later. | open | |
+| minor | 14.2 | Rust sketch uses `RangeError`. | Replace the Rust sketch. | closed | Section 14.2 now describes SIR. The old Rust sketch is gone. |
 | minor | 6.3 | No fault code for `?`. | `?` returns an error value. It is not a fault. | closed | `G12` |
 | minor | 12.5 | Warning line uses a symbol. | Leave for later. | open | |
 | minor | 16.3, 16.4 | Test IDs look like rule IDs. | Leave for later. | open | |
@@ -108,7 +108,7 @@ Used in 0.6.0: index types, `len`, `Vec` and `String` methods, no map type, `T17
 
 Used in 0.7.0: `verify-source`, `D9`, and the language rules `G15`, `G16`, `M15`, `M22`, `T26` and `T27`.
 
-Used in this round: exact specification and body files in `N8`, extra top-level `.segl` files as `L-SOURCE` and `E0405`, the extra `T27` names, and acceptance of `V19` to `V22`.
+Used in this round: exact specification and body files in `N8`, extra top-level `.segl` files as `L-SOURCE` and `E0405`, the extra `T27` names, acceptance of `V19` to `V22`, and the own-compiler design (`B12`, `B13`).
 
 ## Gaps found by the porting guides
 
@@ -133,7 +133,7 @@ Used in this round: exact specification and body files in `N8`, extra top-level 
 ## What could not be checked
 
 - No Segl compiler or parser exists. Language examples and porting guides were checked by reading.
-- Container tool tests were run for this round, including VS-14. `cargo test --features test-signing --offline` passed: library unit test 1, `container` 33, `gpg` 1, `release` 4, `signing` 11, `source` 15. `cargo test --offline` passed: `release` 4. The older file `docs/test-signing-results.md` was not changed.
+- Container tool tests were run after the `toolchain.backend` change. `cargo test --features test-signing --offline` passed: library unit test 1, `container` 34, `gpg` 1, `release` 4, `signing` 11, `source` 15. `cargo test --offline` passed: `release` 4. The older file `docs/test-signing-results.md` was not changed.
 - Fuzz tests, sealing, rollback and program start were not run. No fuzzer was written.
 - Leak tests and illegal-operation tests for Segl programs were not run. No compiler exists.
 - CESS review documents were not opened. Review claims from CESS were not copied.

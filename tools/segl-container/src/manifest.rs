@@ -131,7 +131,7 @@ pub fn encode_manifest(m: &Manifest, permissions_empty: bool) -> Vec<u8> {
     }));
     pairs.push((text_key("toolchain"), {
         let mut tp = vec![
-            text_pair("rustc", "none"),
+            text_pair("backend", "none"),
             text_pair("segl", crate::VERSION),
         ];
         tp.sort_by(|a, b| a.0.cmp(&b.0));
@@ -372,7 +372,7 @@ fn check_toolchain(bytes: &[u8], keys: &[(String, usize)]) -> Result<()> {
     let mut dec = Decoder::new(bytes);
     dec.seek(pos)?;
     let inner = dec.map_start()?;
-    require_keys(&inner, &["segl", "rustc"], &[])?;
+    require_keys(&inner, &["segl", "backend"], &[])?;
     Ok(())
 }
 

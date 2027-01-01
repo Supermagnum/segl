@@ -36,7 +36,7 @@ Segl is a memory-safe programming language that combines Rust's ownership with A
 
 ## 1. Scope and terms
 
-Segl targets Xous-class embedded devices, servers and desktops from one source language. The compiler translates Segl to Rust, and `rustc` produces native code.
+Segl targets Xous-class embedded devices, servers and desktops from one source language. The compiler checks Segl itself, lowers it to the Segl intermediate representation SIR, and produces machine code. It does not translate Segl to Rust, and it does not need `rustc` to build a Segl program. The first compiler is written in Rust. A user of a finished compiler does not need Rust.
 
 **MUST**, **SHOULD** and **MAY** mark requirements, recommendations and options. Rules have identifiers such as `T2`, which tests refer to.
 
@@ -525,7 +525,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 - **M3.** A reference MUST NOT outlive the value it points to.
 - **M4.** Lifetimes are inferred. A function that returns a reference derives it from `self`, or from its only reference parameter. Other cases are compile errors in version 1.
 - **M5.** Values are dropped in reverse order of declaration at the end of their block.
-- **M6.** Segl source has no `unsafe`. Generated crates start with `#![forbid(unsafe_code)]`.
+- **M6.** Segl source has no `unsafe`.
 - **M7.** Array and slice access is always checked.
 - **M8.** `Secret<T>` is wiped when dropped, doesn't implement `Copy` or any printing trait, and compares in constant time.
 
@@ -794,7 +794,7 @@ manifest = {
   "unsafe_bridges": [* name],
   "hardening_off":  [* tstr],
   "source_hash":    digest,
-  "toolchain":      { "segl": tstr, "rustc": tstr }
+  "toolchain":      { "segl": tstr, "backend": tstr }
 }
 
 name       = tstr .regexp "[A-Za-z][A-Za-z0-9_]{0,63}"
@@ -821,6 +821,7 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 - **N12.** `"purpose"` is required. It MUST be `"release"` or `"test"`. A missing or other value is `L-MANIFEST`. Header `flags` stay 0.
 - **N13.** After rules N1 to N7 pass, a test build MUST refuse a purpose other than `"test"`, and a release build MUST refuse a purpose other than `"release"`. That refusal is `L-PURPOSE`.
 - **N14.** `segl verify-source` reads the source tree in the given folder as `N8` defines it, calculates `source_hash` as `N6` defines it, and compares that hash with the signed manifest. It compares exact bytes. Git can change line endings on checkout. A repository SHOULD keep a `.gitattributes` file that turns that conversion off for Segl source files and test data. A `.segl` file in the top folder that is not the specification file or the body file named by `N8` is `L-SOURCE`.
+- **N15.** `toolchain.backend` holds the name and version of the machine-code generator. A library pack that has no machine code writes `none`. A leftover `rustc` key is `L-MANIFEST`. Changes to this section stay drafts until two maintainers approve them (`Z3`).
 
 ---
 
@@ -1203,7 +1204,7 @@ nonce_i     = i as 11 bytes, big-endian || last
 
 ### 13.1 Bridges
 
-A bridge is declared in Segl and implemented as a Rust crate for each target.
+A bridge is declared in Segl and implemented as a separate program for each target. That program may be written in Rust. It runs in its own process (`R1`). It is not part of compiling a Segl program. Compiling a Segl program does not use `rustc`.
 
 This is a fragment. It is not a complete container file. Step 6 wraps a fragment as `container body Fragment` ... `end` before the parse check.
 
@@ -1231,7 +1232,7 @@ bridges/usb_device/
 | Secure boot | Boot state, version counters, attestation | On-chip key slots and counters | UEFI state and TPM 2.0 |
 
 - **R1.** Each bridge runs as a service in its own process.
-- **R2.** The compiler generates a Rust trait from the declaration, and the crate implements it.
+- **R2.** The bridge declaration is the interface. The bridge program implements that interface. The Segl compiler does not generate Rust for a bridge.
 - **R3.** A bridge MUST check every length and value from outside before passing it on.
 - **R4.** `unsafe` is allowed only in bridge crates. Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
 - **R5.** A bridge that contains `unsafe` is listed in `unsafe_bridges`.
@@ -1241,12 +1242,12 @@ bridges/usb_device/
 
 ### 13.2 Targets
 
-| Segl target | Rust target | Isolation |
+| Segl target | Machine code | Isolation |
 |---|---|---|
-| `xous-rv32` | `riscv32imac-unknown-xous-elf` | Xous processes |
-| `linux-x86_64` | `x86_64-unknown-linux-musl` | Namespaces, seccomp, Landlock |
-| `linux-arm64` | `aarch64-unknown-linux-musl` | Namespaces, seccomp, Landlock |
-| `linux-rv64` | `riscv64gc-unknown-linux-musl` | Namespaces, seccomp, Landlock |
+| `xous-rv32` | Not produced by Cranelift. Xous needs a later generator. | Xous processes |
+| `linux-x86_64` | x86-64 | Namespaces, seccomp, Landlock |
+| `linux-arm64` | ARM64 | Namespaces, seccomp, Landlock |
+| `linux-rv64` | RISC-V 64 | Namespaces, seccomp, Landlock |
 
 `usize` is 32 bits on `xous-rv32` and 64 bits on the three Linux targets. Loaders for `linux-arm64` and `linux-rv64` come after the x86-64 loader. They are not a separate step in section 17.
 
@@ -1254,19 +1255,23 @@ Linux builds are statically linked, position-independent ELF files (`L16`). The 
 
 Xous hosted mode is for development only. The loader reports that isolation is unavailable, and release containers do not run in it.
 
-The Xous target is [tier 3 in Rust](https://doc.rust-lang.org/rustc/platform-support/riscv32imac-unknown-xous-elf.html), so the Rust project doesn't build or test it automatically. Systems without an MMU are outside version 1.
+Cranelift supports x86-64, ARM64 and RISC-V 64. It does not support 32-bit RISC-V. A later machine-code generator can be added for `xous-rv32`. Systems without an MMU are outside version 1. The first compiler target is `linux-x86_64` only.
 
 ### 13.3 Hardening
 
 These are on by default. Turning off H3 or H4 is recorded in `hardening_off`. The others can't be turned off.
 
-- **H1.** Memory is never writable and executable at the same time.
-- **H2.** Range, bounds, overflow and contract checks stay on in release builds.
-- **H3.** Linux builds use address randomisation, full RELRO and stack protection where the toolchain supports it.
-- **H4.** Control-flow protection is used where the CPU and toolchain support it: CET on x86-64, and PAC and BTI on ARM64.
+The Cranelift documentation read on 1 January 2027 is `cranelift-codegen` 0.139.1 on docs.rs, and the Cranelift site. That documentation names position-independent code (`is_pic`), stack probes (`enable_probestack`), ARM64 pointer authentication (`sign_return_address`) and ARM64 branch target identification (`use_bti`). It does not name CET, stack canaries, address randomisation or RELRO. `cranelift-object` writes object files. Linking is a separate step.
+
+The compiler in this draft does not yet produce a finished program. Until a build is confirmed, this draft does not claim that a Segl program has H1, H3, H4 or H7.
+
+- **H1.** Memory is never writable and executable at the same time. This is a property of the finished binary. It is not confirmed yet.
+- **H2.** Range, bounds, overflow and contract checks stay on in release builds. Each check is a SIR instruction (`V5`).
+- **H3.** Linux builds use address randomisation, full RELRO and stack protection where the toolchain supports it. Cranelift documents stack probes and position-independent code. It does not document stack canaries, address randomisation or RELRO. Those linker and runtime parts are not confirmed yet.
+- **H4.** Control-flow protection is used where the CPU and toolchain support it: CET on x86-64, and PAC and BTI on ARM64. Cranelift documents PAC and BTI for ARM64. The x86-64 settings document no CET option. The first target is `linux-x86_64`, so H4 is not supported there yet.
 - **H5.** A process starts with only its listed permissions and can't gain more.
 - **H6.** Crash reports and logs never include secrets.
-- **H7.** Release builds are reproducible. The same source and toolchain give identical files.
+- **H7.** Release builds are reproducible. The same source and toolchain give identical files. This is not confirmed until two builds are compared.
 
 ---
 
@@ -1280,51 +1285,71 @@ These are on by default. Turning off H3 or H4 is recorded in `hardening_off`. Th
 | 2. Parse | Tokens | Syntax tree |
 | 3. Resolve | Syntax tree, dependency specifications | Names linked to declarations |
 | 4. Check | Resolved tree | Types, contracts, permissions, stack use |
-| 5. Lower | Checked tree | Rust crate and source map |
-| 6. Build | Rust crate | Native build from `rustc` |
-| 7. Pack | Builds, assets | `.sbx` file |
+| 5. Lower | Checked tree | SIR |
+| 6. Check ownership | SIR | SIR whose moves and borrows follow section 6.1 |
+| 7. Generate | Checked SIR | Machine code for the target |
+| 8. Link | Machine code, runtime | Native program |
+| 9. Pack | Builds, assets | `.sbx` file |
 
-Stages 1 to 5 SHOULD be written in Rust with no `unsafe`.
+Stages 1 to 6 SHOULD be written in Rust with no `unsafe`. The first target is `linux-x86_64`. The machine-code generator is Cranelift, kept behind a small interface so that another generator can be added later. Cranelift does not support `xous-rv32`. `seglc` MUST NOT start `rustc`.
 
-### 14.2 Translation to Rust
+### 14.2 Intermediate representation
 
-| Segl | Rust |
+SIR is the Segl intermediate representation. Every value, type, block, branch, call, move, borrow, drop, check and fault has a source position. A position is a file name, a line and a column, starting from 1.
+
+A SIR program is a list of functions. Each function has a name, typed parameters, a return type, local slots, and a list of blocks. Each block has a name and a list of instructions. The last instruction of a block is a branch, a jump, a return or a fault.
+
+#### Types
+
+SIR types are: unit, `bool`, each integer type, `f32`, `f64`, a range type with its low and high bounds, a `new` type, a record with named fields, an enum with named variants, `[T; N]`, `[T]`, `Option<T>`, `Result<T, E>`, `&T`, `&mut T`, `Vec<T>`, `String`, `str`, `Duration` and `Instant`. A record or enum MUST NOT contain a reference in version 1.
+
+#### Values
+
+A value is a constant, a parameter, a local slot, or the result of an earlier instruction in the same function. A constant integer takes the type SIR records for it (`T21`).
+
+#### Instructions
+
+Each instruction names its result slot when it produces a value, and the source position.
+
+| Instruction | Meaning |
 |---|---|
-| Range type | Newtype with a private field and a checked constructor |
-| `new` type | Newtype |
-| Fixed-point type | Newtype over an integer |
-| `enum`, `record`, `trait`, `impl` | `enum`, `struct`, `trait`, `impl` |
-| `pre` | Check at the start of the function |
-| `post` | The body becomes an inner function, and its result is checked |
-| Protected object | `static` with a reader-writer lock |
-| Task | Thread with a set stack size |
-| Channel | Bounded channel |
-| `Secret<T>` | Wrapper that wipes on drop |
-| `a + b` | Checked addition that faults on overflow |
-| Fault | Call to the runtime's `fault(code, position)`, then abort |
+| `const` | A constant value |
+| `load` | Read a local slot or a borrowed place |
+| `store` | Write a place. A range store is followed by `check_range` |
+| `add`, `sub`, `mul`, `div`, `rem` | Arithmetic. Overflow uses `check_overflow`. Division and remainder use `check_divzero` |
+| `and`, `or`, `not`, `cmp` | Boolean and comparison |
+| `field` | Name a record field |
+| `index` | Name an array, slice or `Vec` element. Followed by `check_bounds` except for `Vec.get` (`V13`) |
+| `call` | Call a function with moved or borrowed arguments |
+| `move` | Move a value. The old place is unusable |
+| `borrow` | Make `&T` |
+| `borrow_mut` | Make `&mut T` |
+| `drop` | Drop a value that still owns its data (`M5`, `M18`) |
+| `jump` | Go to one block |
+| `branch` | Go to one of two blocks on a `bool` |
+| `return` | Leave the function |
+| `check_range` | Fault `F-RANGE` if the value is outside the range |
+| `check_overflow` | Fault `F-OVERFLOW` if the operation overflowed |
+| `check_divzero` | Fault `F-DIVZERO` if the divisor is zero |
+| `check_bounds` | Fault `F-BOUNDS` if the index is outside the length |
+| `check_pre` | Fault `F-PRE` if the `pre` value is false |
+| `check_post` | Fault `F-POST` if the `post` value is false |
+| `check_invariant` | Fault `F-INVARIANT` if the invariant is false |
+| `check_assert` | Fault `F-ASSERT` if the `assert` value is false |
+| `fault` | End the process with a fault code and the source position (`F2`, `F3`) |
 
-For example, `type Percent is range 0 .. 100` becomes:
+A `?` on `Result` or `Option` becomes a branch on the constructor and a return of the error or `None` (`G12`). It is not a fault.
 
-```rust
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Percent(i32);
+Ownership is checked on SIR, not on the source tree (section 6.1).
 
-impl Percent {
-    pub fn try_from_base(v: i32) -> Result<Self, RangeError> {
-        if (0..=100).contains(&v) { Ok(Self(v)) } else { Err(RangeError) }
-    }
-    pub(crate) fn store(v: i32, pos: SourcePos) -> Self {
-        match Self::try_from_base(v) {
-            Ok(p) => p,
-            Err(_) => segl_rt::fault(FaultCode::Range, pos),
-        }
-    }
-}
-```
+Every check MUST be its own instruction. A later stage MUST NOT remove a check unless `C2` allows it. If `C2` removes a check, SIR still records that the check was proved.
 
-- **V1.** Generated names that could clash with Rust keywords get the prefix `r#`, or the suffix `_` where `r#` isn't allowed.
-- **V2.** The source map links every generated line to a Segl position. Errors from `rustc` MUST be shown at the Segl position.
-- **V3.** The generated crate uses `panic = "abort"` and `overflow-checks = true`.
+- **V1.** Withdrawn. Not reused.
+- **V2.** Withdrawn. Not reused.
+- **V3.** Withdrawn. Not reused.
+- **V4.** Every error, fault and SIR instruction names its Segl source position.
+- **V5.** Every range, overflow, division, bounds, contract and `assert` check is its own SIR instruction.
+- **V6.** The same source, compiler version and backend version give identical SIR, identical machine-code files and identical error messages.
 
 ### 14.3 Compiler errors
 
@@ -1377,7 +1402,7 @@ impl Percent {
 | Parsing | Yes | Possible with a grammar suited to parallel parsing |
 | Name lookup and simple type checks | Optional | Parallel for each function |
 | SHA-256 of many files | Yes | Each file is independent |
-| Borrow checking, optimisation, `rustc` | No | `rustc` runs on the CPU |
+| Ownership checking, SIR checks, machine-code generation | No | These stages stay on the CPU in this draft |
 | Signing, sealing, key handling | **Never** | GPU memory isn't protected well enough for secrets |
 
 - **GA1.** The CPU compiler is the reference. GPU support is optional for a conforming implementation.
@@ -1387,7 +1412,7 @@ impl Percent {
 - **GA5.** The recommended interface is Vulkan compute through `wgpu`, so that it isn't tied to one manufacturer.
 - **GA6.** The compiler uses the GPU only above a size threshold, because copying data to the GPU costs time on small projects.
 
-**Expected gain:** while Segl compiles through Rust, `rustc` will probably take most of the build time, and the GPU can't shorten that part. A large gain would need a separate GPU code generator, which could be added later for debug builds.
+**Expected gain:** lexing, parsing and hashing can run on a GPU. Ownership checking and machine-code generation stay on the CPU in this draft. The GPU option is optional. It MUST give the same output as the CPU (`GA2`). GPU support is not built yet.
 
 Running Segl programs themselves on a GPU is a different feature and isn't part of version 1.
 
@@ -1396,8 +1421,8 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 | Command | Purpose |
 |---|---|
 | `segl new <name>` | Create a project |
-| `segl check` | Run stages 1 to 4 |
-| `segl build [--target T] [--accel gpu]` | Run stages 1 to 6 |
+| `segl check` | Run stages 1 to 6 |
+| `segl build [--target T] [--accel gpu]` | Run stages 1 to 8 |
 | `segl test` | Run `test` blocks and files in `tests/` |
 | `segl pack` | Create an unsigned `.sbx` with purpose `release` |
 | `segl manifest <file>` | Write out the raw manifest bytes for an external signing tool |
@@ -1869,18 +1894,18 @@ Each step is useful by itself and ends with something that can be tested.
 | Step | Build | Done when |
 |---|---|---|
 | 1 | Container library in Rust: pack, sign, verify | Tests in 16.4 pass, except Q and R. Step 1 may use the test build. Release signing stays blocked |
-| 2 | Loader for Linux x86-64 with permissions | A signed Rust program runs with only its listed permissions |
+| 2 | Loader for Linux x86-64 with permissions | A signed Segl program runs with only its listed permissions |
 | 3 | Loader for Xous, first in hosted mode | The same container runs on Linux and Xous. Hosted mode is for development only. Release containers do not run in it |
 | 4 | Post-quantum signatures and rollback counters | Q and R tests pass |
 | 5 | Sealing with a software token, then real tokens | Tests in 16.5 pass |
 | 6 | Lexer and parser | All examples in this document parse |
-| 7 | Functions, records, enums and range types | T tests pass |
-| 8 | Ownership and contracts | M and C tests pass |
+| 7 | Names, types, ranges, SIR, ownership and contracts | T, M and C tests pass. Ownership is checked on SIR |
+| 8 | Machine code for `linux-x86_64` | Interpreter and native program give the same result for each test |
 | 9 | Tasks, protected objects and channels | P tests pass |
 | 10 | USB and token bridges, then network and GUI | Shared bridge tests pass on both systems |
-| 11 | GPU acceleration | Tests in 16.6 pass |
+| 11 | GPU acceleration | Tests in 16.7 pass |
 
-Steps 1 to 5 use ordinary Rust programs, so they don't have to wait for the language.
+Steps 1 to 5 use ordinary Rust programs, so they don't have to wait for the language. The Segl compiler is written in Rust for now. It does not call `rustc` to build a Segl program.
 
 **Suggested starting points in Rust**
 
@@ -1889,8 +1914,9 @@ Steps 1 to 5 use ordinary Rust programs, so they don't have to wait for the lang
 | OpenPGP | `pgp` (rPGP) or `sequoia-openpgp` |
 | CBOR | `minicbor` |
 | Encryption and hashing | RustCrypto crates |
-| Lexer and parser | `logos`, with a hand-written recursive descent parser |
-| Error messages | `ariadne` or `miette` |
+| Lexer and parser | Hand-written lexer and recursive descent parser |
+| Machine code | Cranelift, behind a small interface. First target `linux-x86_64` |
+| Error messages | Positions as `line:column`. No extra crate is required |
 | Linux isolation | `landlock`, `seccompiler` |
 | FIDO2 and smartcards | `ctap-hid-fido2`, `pcsc`, `openpgp-card` |
 

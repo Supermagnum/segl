@@ -1,6 +1,6 @@
 # Segl
 
-Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It combines ownership, range types, contracts, and signed containers. The compiler is specified to translate Segl to Rust.
+Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It combines ownership, range types, contracts, and signed containers. Segl has its own compiler. That compiler checks Segl, lowers it to SIR, and produces machine code. It is written in Rust for now. A user of a finished compiler does not need Rust.
 
 Status: the specification is a draft. No Segl compiler exists. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
@@ -82,7 +82,7 @@ Cargo checks a download against a checksum. It has no built-in command that rech
 
 Rust programs can be signed with separate tools, but the language and Cargo do not require it. In Segl, a signature is required before a container is loaded.
 
-Segl compiles through Rust, so it also depends on the Rust toolchain.
+Segl has its own compiler. It does not compile through Rust, and a finished compiler does not need `rustc` to build a Segl program. The first compiler is written in Rust. Bridges may still be written in Rust, because each bridge is a separate program in its own process.
 
 Rust and Cargo do have integrity checks. The difference is who is named, and whether a signature is required before load.
 

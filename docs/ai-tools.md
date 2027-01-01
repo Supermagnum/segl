@@ -2,7 +2,7 @@
 
 This page tells people which instruction file each tool reads, what AI tools are useful for here, and where they stop.
 
-No Segl compiler exists yet. An AI tool cannot confirm that Segl code compiles.
+No Segl compiler exists yet. An AI tool cannot confirm that Segl code compiles. The specified compiler produces machine code itself. It does not translate Segl to Rust.
 
 ## Which file each tool reads
 

@@ -79,6 +79,8 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B9 | `T27` also lists metatables, Objective-C blocks and a host for scripts. | 5.2 `T27` | Used in the draft |
 | B10 | Provisional choices `V19` to `V22` are accepted. | `docs/decisions.md` | Accepted |
 | B11 | Packing programs and services waits until the compiler can build them. | 8, tool | Waiting |
+| B12 | Segl has its own compiler. It checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust and does not need `rustc` to build a Segl program. The first compiler is written in Rust. Cranelift is the first machine-code generator, behind a small interface. The first target is `linux-x86_64`. | 1, 6.1 `M6`, 9 `N15`, 13, 14, 17 | Used in the draft. The old design is replaced. |
+| B13 | `toolchain.rustc` is replaced by `toolchain.backend`, which holds the name and version of the machine-code generator. A library pack writes `none`. | 9.3 `N15` | Used in the draft. Sections 9 to 12 stay drafts (`Z3`). |
 
 ## Open questions
 
@@ -100,6 +102,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q31 | Byte form of `presence_key` | Raw public key bytes, or an OpenPGP or COSE encoding | Choose one form per slot type before sealing is implemented | 12.3, 12.5 `U10` | Waiting for the owner |
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
+| Q34 | Own linker or included linker | Use a linker already on the computer, or ship a linker with the compiler | Record the linker that is used. Leave the choice open | 14.1 | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -120,7 +123,8 @@ Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13,
 - Licences, the Linux sandbox proposal, the bridge proposal, Xous format and Xous storage stay open.
 - Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
 - Packing programs and services waits until the compiler can build them (`B11`).
-- Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8` is in section 9.
+- Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8` and `N15` are in section 9.
+- The old design, which translated Segl to Rust and used `rustc` to produce native code, is replaced. The owner decided that Segl must have its own compiler. Rules `V1` to `V3` are withdrawn and must not be reused.
 
 ## Owner's answers on test signing
 
@@ -169,3 +173,4 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V23 | `verify-source` names the specification and body files from the signed container name with `T17`. It does not require the local folder name to match. | Provisional |
 | V24 | `verify-source` names an extra top-level `.segl` file as `extra source file: <name>`. | Provisional |
 | V25 | `segl pack` refuses an extra top-level `.segl` file with a usage error. | Provisional |
+| V26 | A library pack writes `toolchain.backend` as `none`, because this draft packs no machine code. | Provisional |
