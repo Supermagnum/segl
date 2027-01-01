@@ -1,0 +1,11 @@
+-- test: C4-1
+-- expect: compile-fail
+-- error: E0403 at 7:12
+container body Test
+
+   fn f(s: String) -> i32
+      post old(s) == s
+   is
+      return 0
+   end
+end

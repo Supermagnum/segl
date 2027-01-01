@@ -1,0 +1,10 @@
+-- test: C5-1
+-- expect: compile-fail
+-- error: E0402 at 7:13
+container body Test
+
+   fn f(n: i32)
+      pre n >= 0
+   is
+   end
+end

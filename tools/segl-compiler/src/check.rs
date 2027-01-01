@@ -557,6 +557,26 @@ impl Checker {
                             "specification function is missing from the body",
                             &f.sig.pos,
                         );
+                    } else if let Some(bf) = body.decls.iter().find_map(|b| match b {
+                        Decl::Fn(bf) if bf.sig.name == f.sig.name => Some(bf),
+                        _ => None,
+                    }) {
+                        if !contracts_match(&f.sig.contracts, &bf.sig.contracts) {
+                            let pos = if self.path.ends_with(".spec.segl") {
+                                f.sig
+                                    .contracts
+                                    .first()
+                                    .map(|c| c.expr.pos.clone())
+                                    .unwrap_or_else(|| f.sig.pos.clone())
+                            } else {
+                                bf.sig
+                                    .contracts
+                                    .first()
+                                    .map(|c| c.expr.pos.clone())
+                                    .unwrap_or_else(|| bf.sig.pos.clone())
+                            };
+                            self.err("E0402", "body contract does not match the specification", &pos);
+                        }
                     }
                 }
                 Decl::Const(c) => {
@@ -989,9 +1009,15 @@ impl Checker {
                     self.check_block(&t.body);
                 }
                 Decl::Type(t) => {
-                    if let TypeDef::Record { invariants, .. } = &t.def {
+                    if let TypeDef::Record { fields, invariants, .. } = &t.def {
+                        self.locals = vec![BTreeMap::new()];
+                        for f in fields {
+                            let ty = self.resolve_type(&f.ty);
+                            self.locals[0].insert(f.name.clone(), ty);
+                        }
                         for inv in invariants {
                             self.in_contract = true;
+                            self.contract_effects(inv);
                             let ty = self.check_expr(inv, Some(&Ty::Bool));
                             self.in_contract = false;
                             if ty != Ty::Bool {
@@ -1002,6 +1028,105 @@ impl Checker {
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn contract_effects(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Literal(_) | ExprKind::SelfKw | ExprKind::Name(_) => {}
+            ExprKind::Record { fields, .. } => {
+                for (_, v) in fields {
+                    self.contract_effects(v);
+                }
+            }
+            ExprKind::Tuple(es) | ExprKind::Array(es) => {
+                for x in es {
+                    self.contract_effects(x);
+                }
+            }
+            ExprKind::Unary { op, expr } => {
+                if matches!(op, UnaryOp::RefMut) {
+                    self.err("E0401", "contract has side effects", &e.pos);
+                }
+                self.contract_effects(expr);
+            }
+            ExprKind::Binary { left, right, .. } => {
+                self.contract_effects(left);
+                self.contract_effects(right);
+            }
+            ExprKind::Field { base, .. } | ExprKind::TupleField { base, .. } => {
+                self.contract_effects(base);
+            }
+            ExprKind::Index { base, index } => {
+                self.contract_effects(base);
+                match index {
+                    Index::Expr(x) => self.contract_effects(x),
+                    Index::Range(a, b) => {
+                        self.contract_effects(a);
+                        self.contract_effects(b);
+                    }
+                }
+            }
+            ExprKind::Call { callee, args } => {
+                if self.call_has_side_effect(callee) {
+                    self.err("E0401", "contract has side effects", &e.pos);
+                }
+                self.contract_effects(callee);
+                for a in args {
+                    self.contract_effects(&a.value);
+                }
+            }
+            ExprKind::Try(inner) => {
+                self.err("E0401", "contract has side effects", &e.pos);
+                self.contract_effects(inner);
+            }
+            ExprKind::Range { start, end } => {
+                self.contract_effects(start);
+                if let Some(end) = end {
+                    self.contract_effects(end);
+                }
+            }
+        }
+    }
+
+    fn call_has_side_effect(&self, callee: &Expr) -> bool {
+        match &callee.kind {
+            ExprKind::Name(parts) if parts.len() == 1 => {
+                let n = &parts[0];
+                if matches!(
+                    n.as_str(),
+                    "Some" | "Ok" | "Err" | "assert" | "old" | "wrapping_add" | "wrapping_sub"
+                        | "wrapping_mul" | "wrapping_div" | "checked_add" | "checked_sub"
+                        | "checked_mul" | "checked_div"
+                ) {
+                    return false;
+                }
+                if let Some(info) = self.fns.get(n) {
+                    return fn_has_mut(info);
+                }
+                false
+            }
+            ExprKind::Field { name, .. } => {
+                if matches!(
+                    name.as_str(),
+                    "push" | "pop" | "clear" | "push_str"
+                ) {
+                    return true;
+                }
+                if matches!(
+                    name.as_str(),
+                    "is_ok" | "is_err" | "len" | "get" | "as_str" | "new" | "from" | "try_from"
+                ) {
+                    return false;
+                }
+                for ((_, m), info) in &self.impl_methods {
+                    if m == name && fn_has_mut(info) {
+                        return true;
+                    }
+                }
+                false
+            }
+            _ => false,
         }
     }
 
@@ -1022,6 +1147,7 @@ impl Checker {
         for c in &sig.contracts {
             self.in_contract = true;
             self.in_post = matches!(c.kind, ContractKind::Post);
+            self.contract_effects(&c.expr);
             let ty = self.check_expr(&c.expr, Some(&Ty::Bool));
             if ty != Ty::Bool {
                 self.err("E0201", "contract must be bool", &c.expr.pos);
@@ -2030,8 +2156,13 @@ impl Checker {
                             self.err("E0101", "unknown name", &callee.pos);
                         }
                         if args.len() == 1 {
-                            return self.check_expr(&args[0].value, None);
+                            let t = self.check_expr(&args[0].value, None);
+                            if !self.is_copy(&t) {
+                                self.err("E0403", "old(x) where x is not Copy", &callee.pos);
+                            }
+                            return t;
                         }
+                        self.err("E0201", "old needs one argument", &e.pos);
                         return Ty::Unit;
                     }
                     "channel" => {
@@ -2735,6 +2866,100 @@ fn name_of(e: &Expr) -> Option<String> {
     match &e.kind {
         ExprKind::Name(parts) if parts.len() == 1 => Some(parts[0].clone()),
         _ => None,
+    }
+}
+
+fn fn_has_mut(info: &FnInfo) -> bool {
+    if info.has_self == Some(true) {
+        return true;
+    }
+    info.params.iter().any(|(_, t)| matches!(t, Ty::Ref { mutable: true, .. }))
+}
+
+fn contracts_match(a: &[Contract], b: &[Contract]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b.iter()).all(|(x, y)| {
+        std::mem::discriminant(&x.kind) == std::mem::discriminant(&y.kind) && expr_same(&x.expr, &y.expr)
+    })
+}
+
+fn expr_same(a: &Expr, b: &Expr) -> bool {
+    if a.paren != b.paren {
+        return false;
+    }
+    match (&a.kind, &b.kind) {
+        (ExprKind::Literal(x), ExprKind::Literal(y)) => x == y,
+        (ExprKind::SelfKw, ExprKind::SelfKw) => true,
+        (ExprKind::Name(x), ExprKind::Name(y)) => x == y,
+        (
+            ExprKind::Record { name: n1, fields: f1 },
+            ExprKind::Record { name: n2, fields: f2 },
+        ) => {
+            n1 == n2
+                && f1.len() == f2.len()
+                && f1.iter().zip(f2.iter()).all(|((a, x), (b, y))| a == b && expr_same(x, y))
+        }
+        (ExprKind::Tuple(x), ExprKind::Tuple(y)) | (ExprKind::Array(x), ExprKind::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| expr_same(p, q))
+        }
+        (
+            ExprKind::Unary { op: o1, expr: e1 },
+            ExprKind::Unary { op: o2, expr: e2 },
+        ) => o1 == o2 && expr_same(e1, e2),
+        (
+            ExprKind::Binary {
+                op: o1,
+                left: l1,
+                right: r1,
+            },
+            ExprKind::Binary {
+                op: o2,
+                left: l2,
+                right: r2,
+            },
+        ) => o1 == o2 && expr_same(l1, l2) && expr_same(r1, r2),
+        (
+            ExprKind::Field { base: b1, name: n1 },
+            ExprKind::Field { base: b2, name: n2 },
+        )
+        | (
+            ExprKind::TupleField { base: b1, index: n1 },
+            ExprKind::TupleField { base: b2, index: n2 },
+        ) => n1 == n2 && expr_same(b1, b2),
+        (
+            ExprKind::Index { base: b1, index: i1 },
+            ExprKind::Index { base: b2, index: i2 },
+        ) => {
+            expr_same(b1, b2)
+                && match (i1, i2) {
+                    (Index::Expr(x), Index::Expr(y)) => expr_same(x, y),
+                    (Index::Range(a, b), Index::Range(c, d)) => expr_same(a, c) && expr_same(b, d),
+                    _ => false,
+                }
+        }
+        (
+            ExprKind::Call { callee: c1, args: a1 },
+            ExprKind::Call { callee: c2, args: a2 },
+        ) => {
+            expr_same(c1, c2)
+                && a1.len() == a2.len()
+                && a1.iter().zip(a2.iter()).all(|(x, y)| x.name == y.name && expr_same(&x.value, &y.value))
+        }
+        (ExprKind::Try(x), ExprKind::Try(y)) => expr_same(x, y),
+        (
+            ExprKind::Range { start: s1, end: e1 },
+            ExprKind::Range { start: s2, end: e2 },
+        ) => {
+            expr_same(s1, s2)
+                && match (e1, e2) {
+                    (None, None) => true,
+                    (Some(x), Some(y)) => expr_same(x, y),
+                    _ => false,
+                }
+        }
+        _ => false,
     }
 }
 

@@ -44,8 +44,7 @@ fn cmd_check(path: &str) -> ExitCode {
                 if let Err(errs) = check_own(&checked.spec, &checked.body, &prog) {
                     return print_errs(&errs);
                 }
-                eprintln!("{path}:1:1: not supported yet: contracts and later stages");
-                ExitCode::from(1)
+                ExitCode::from(0)
             }
             Err(errs) => print_errs(&errs),
         },

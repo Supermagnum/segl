@@ -10,10 +10,10 @@ Segl is a draft programming language. It combines ownership, range types, contra
 
 - The specification is a draft, version 0.7.0.
 - Segl has its own compiler design. The compiler checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust.
-- A lexer, parser, names/types/ranges checker, SIR lowering, SIR checker, ownership checker and interpreter exist in `tools/segl-compiler`. The program name is `seglc`. `seglc check` parses Segl source and checks names, types, ranges and ownership on SIR. It then reports that contracts and later stages are not supported yet. `seglc emit-sir` writes SIR after those checks. `seglc test` runs each `test` block in its own process in the interpreter. Contracts are not checked. There is no machine code.
+- A lexer, parser, names/types/ranges checker, SIR lowering, SIR checker, ownership checker, contract checker and interpreter exist in `tools/segl-compiler`. The program name is `seglc`. `seglc check` parses Segl source and checks names, types, ranges, ownership and contracts. `seglc emit-sir` writes SIR after those checks. `seglc test` runs each `test` block in its own process in the interpreter. There is no machine code.
 - Do not claim that any Segl program has been compiled to machine code. Interpreter tests are not a native build.
 - A container tool exists in `tools/segl-container`. It does not compile Segl source.
-- The examples in `examples/` and the complete Segl examples in the specification have been parsed and type-checked. They have not been compiled to machine code. Examples that use contracts, `Vec` or `String` are not run by `seglc test` yet.
+- The examples in `examples/` and the complete Segl examples in the specification have been parsed and type-checked. They have not been compiled to machine code. `examples/step_counter` tests run in the interpreter. Examples that use `Vec` or `String` methods are not run by `seglc test` yet. `C6` (`E0404`) is not checked.
 - Do not call Segl, or software written in it, "secure", "tamper-proof" or "unhackable". Say what is checked, when, and what is not.
 
 ## Where things are
@@ -35,7 +35,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |
 | `docs/ai-testing.md` | How to plan leak tests, illegal-operation tests and fuzzing. |
 | `tools/segl-container/` | Container pack, sign, attach, verify and verify-source tool. |
-| `tools/segl-compiler/` | Segl compiler. Stage 4 checks ownership on SIR and runs an interpreter. |
+| `tools/segl-compiler/` | Segl compiler. Stage 5 checks contracts and runs an interpreter. |
 | `tests/keys/` | Published test keys. Never trust them. |
 
 ## Working rules

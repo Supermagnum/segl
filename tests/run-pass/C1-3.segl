@@ -1,0 +1,16 @@
+-- test: C1-3
+-- expect: run-pass
+container body Test
+
+   fn inc(n: i32) -> i32
+      pre n >= 0
+      post result == old(n) + 1
+   is
+      return n + 1
+   end
+
+   test "post holds with old and result" is
+      let x := inc(3)
+      assert(x == 4)
+   end
+end

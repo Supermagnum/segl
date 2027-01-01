@@ -132,7 +132,7 @@ fn interpreter_matches_run_pass_without_cli() {
 }
 
 #[test]
-fn step_counter_not_run_until_contracts() {
+fn step_counter_tests_run_in_interpreter() {
     let path = repo_root().join("examples/step_counter/step_counter.segl");
     let bin = env!("CARGO_BIN_EXE_seglc");
     let out = Command::new(bin)
@@ -140,8 +140,7 @@ fn step_counter_not_run_until_contracts() {
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{err}");
-    assert!(err.contains("not supported yet: contracts"), "{err}");
+    assert_eq!(out.status.code(), Some(0), "{err}");
 }
 
 #[test]

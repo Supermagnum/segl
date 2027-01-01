@@ -53,7 +53,10 @@ enum TypeDefKind {
         hi: Option<i128>,
     },
     Enum { variants: Vec<Variant> },
-    Record { fields: Vec<(String, Ty)> },
+    Record {
+        fields: Vec<(String, Ty)>,
+        invariants: Vec<Expr>,
+    },
     Private,
 }
 
@@ -73,6 +76,12 @@ struct Lower {
     ret: Ty,
     loops: Vec<(String, String)>,
     terminated: bool,
+    in_post: bool,
+    posts: Vec<Expr>,
+    pres: Vec<Expr>,
+    result_slot: Option<u32>,
+    old_slots: Vec<(Expr, u32)>,
+    mut_records: Vec<(u32, Ty)>,
 }
 
 impl Lower {
@@ -93,6 +102,12 @@ impl Lower {
             ret: Ty::Unit,
             loops: Vec::new(),
             terminated: false,
+            in_post: false,
+            posts: Vec::new(),
+            pres: Vec::new(),
+            result_slot: None,
+            old_slots: Vec::new(),
+            mut_records: Vec::new(),
         }
     }
 
@@ -212,9 +227,6 @@ impl Lower {
                 invariants,
                 layout,
             } => {
-                if !invariants.is_empty() {
-                    self.unsupported("contracts", &t.pos);
-                }
                 if layout.is_some() {
                     self.unsupported("record layout", &t.pos);
                 }
@@ -225,7 +237,10 @@ impl Lower {
                 self.types.insert(
                     t.name.clone(),
                     TypeInfo {
-                        def: TypeDefKind::Record { fields: fs },
+                        def: TypeDefKind::Record {
+                            fields: fs,
+                            invariants: invariants.clone(),
+                        },
                     },
                 );
             }
@@ -233,14 +248,11 @@ impl Lower {
         }
     }
 
-    fn lower_files(&mut self, spec: Option<&File>, body: Option<&File>) {
+    fn lower_files(&mut self, _spec: Option<&File>, body: Option<&File>) {
         if let Some(body) = body {
             for d in &body.decls {
                 match d {
                     Decl::Fn(f) => {
-                        if !f.sig.contracts.is_empty() {
-                            self.unsupported("contracts", &f.sig.pos);
-                        }
                         if let Some(stmts) = &f.body {
                             self.lower_fn(&f.sig, stmts, false);
                         }
@@ -256,15 +268,6 @@ impl Lower {
                         self.lower_test(t);
                     }
                     _ => {}
-                }
-            }
-        }
-        if let Some(spec) = spec {
-            for d in &spec.decls {
-                if let Decl::Fn(f) = d {
-                    if !f.sig.contracts.is_empty() {
-                        self.unsupported("contracts", &f.sig.pos);
-                    }
                 }
             }
         }
@@ -318,11 +321,11 @@ impl Lower {
                 }
             }
         }
+        self.enter_contracts(sig);
         self.lower_block(stmts);
         if !self.terminated {
-            self.drop_all(sig.pos.clone());
             if self.ret == Ty::Unit {
-                self.emit(sig.pos.clone(), None, InstKind::Return { val: None });
+                self.emit_fn_exit(sig.pos.clone(), None);
             } else {
                 self.err("function does not return a value", &sig.pos);
                 self.emit(
@@ -354,6 +357,160 @@ impl Lower {
         self.block_n = 0;
         self.loops.clear();
         self.terminated = false;
+        self.in_post = false;
+        self.posts.clear();
+        self.pres.clear();
+        self.result_slot = None;
+        self.old_slots.clear();
+        self.mut_records.clear();
+    }
+
+    fn enter_contracts(&mut self, sig: &Signature) {
+        for c in &sig.contracts {
+            match c.kind {
+                ContractKind::Pre => self.pres.push(c.expr.clone()),
+                ContractKind::Post => self.posts.push(c.expr.clone()),
+            }
+        }
+        if !self.posts.is_empty() {
+            let s = self.add_slot("$result", self.ret.clone());
+            self.result_slot = Some(s);
+        }
+        let mut olds = Vec::new();
+        for p in &self.posts.clone() {
+            collect_old(p, &mut olds);
+        }
+        for (i, inner) in olds.into_iter().enumerate() {
+            let (v, ty) = self.lower_expr(&inner, None);
+            let slot = self.add_slot(&format!("$old{i}"), ty);
+            self.emit(
+                inner.pos.clone(),
+                None,
+                InstKind::Store {
+                    place: Place::Slot(slot),
+                    val: v,
+                },
+            );
+            self.old_slots.push((inner, slot));
+        }
+        for pre in self.pres.clone() {
+            let (v, _) = self.lower_expr(&pre, Some(&Ty::Bool));
+            self.emit(pre.pos.clone(), None, InstKind::CheckPre { val: v });
+        }
+        for (i, (_, ty)) in self.slots.iter().enumerate() {
+            if let Ty::Ref {
+                mutable: true,
+                inner,
+            } = ty
+            {
+                if matches!(inner.as_ref(), Ty::Record { .. }) {
+                    self.mut_records.push((i as u32, ty.clone()));
+                }
+            }
+        }
+    }
+
+    fn emit_fn_exit(&mut self, pos: Pos, val: Option<Value>) {
+        if self.terminated {
+            return;
+        }
+        if let Some(v) = &val {
+            if let Some(s) = self.result_slot {
+                self.emit(
+                    pos.clone(),
+                    None,
+                    InstKind::Store {
+                        place: Place::Slot(s),
+                        val: v.clone(),
+                    },
+                );
+            }
+            self.check_record_invariants(v, &self.ret.clone(), &pos);
+        }
+        self.in_post = true;
+        for post in self.posts.clone() {
+            let (v, _) = self.lower_expr(&post, Some(&Ty::Bool));
+            self.emit(post.pos.clone(), None, InstKind::CheckPost { val: v });
+        }
+        self.in_post = false;
+        for (slot, ty) in self.mut_records.clone() {
+            let ptr = self.load_read_slot(slot, pos.clone());
+            let inner = match ty {
+                Ty::Ref { inner, .. } => *inner,
+                other => other,
+            };
+            let t = self.new_temp();
+            self.emit(
+                pos.clone(),
+                Some(t),
+                InstKind::Load {
+                    place: Place::Deref { ptr },
+                },
+            );
+            self.check_record_invariants(&Value::Temp(t), &inner, &pos);
+        }
+        self.drop_all(pos.clone());
+        self.emit(pos, None, InstKind::Return { val });
+    }
+
+    fn check_record_invariants(&mut self, val: &Value, ty: &Ty, pos: &Pos) {
+        let Ty::Record { name } = ty else {
+            return;
+        };
+        let Some(TypeInfo {
+            def:
+                TypeDefKind::Record {
+                    fields,
+                    invariants,
+                },
+        }) = self.types.get(name).cloned()
+        else {
+            return;
+        };
+        if invariants.is_empty() {
+            return;
+        }
+        let slot = self.add_slot("$inv", ty.clone());
+        self.emit(
+            pos.clone(),
+            None,
+            InstKind::Store {
+                place: Place::Slot(slot),
+                val: val.clone(),
+            },
+        );
+        self.locals.push(BTreeMap::new());
+        for (i, (fname, fty)) in fields.iter().enumerate() {
+            let t = self.new_temp();
+            self.emit(
+                pos.clone(),
+                Some(t),
+                InstKind::Load {
+                    place: Place::Field {
+                        base: Box::new(Place::Slot(slot)),
+                        index: i as u32,
+                    },
+                },
+            );
+            let fs = self.add_slot(fname, fty.clone());
+            self.emit(
+                pos.clone(),
+                None,
+                InstKind::Store {
+                    place: Place::Slot(fs),
+                    val: Value::Temp(t),
+                },
+            );
+        }
+        for inv in invariants {
+            let (v, _) = self.lower_expr(&inv, Some(&Ty::Bool));
+            self.emit(
+                inv.pos.clone(),
+                None,
+                InstKind::CheckInvariant { val: v },
+            );
+        }
+        self.locals.pop();
     }
 
     fn named_params(&mut self, sig: &Signature) -> Vec<(String, Ty)> {
@@ -457,7 +614,7 @@ impl Lower {
                 }
                 if let Some(info) = self.types.get(name) {
                     match &info.def {
-                        TypeDefKind::Record { fields } => {
+                        TypeDefKind::Record { fields, .. } => {
                             fields.iter().all(|(_, ft)| self.is_copy(ft))
                         }
                         TypeDefKind::Enum { .. } => true,
@@ -479,7 +636,7 @@ impl Lower {
                 let core = bt.deref_ty();
                 if let Ty::Record { name } = core {
                     if let Some(TypeInfo {
-                        def: TypeDefKind::Record { fields },
+                        def: TypeDefKind::Record { fields, .. },
                     }) = self.types.get(name)
                     {
                         return fields
@@ -556,19 +713,9 @@ impl Lower {
                     let (val, ty) = self.lower_expr(e, Some(&self.ret.clone()));
                     let stored = self.coerce(val, &self.ret.clone(), &e.pos);
                     let _ = ty;
-                    self.drop_all(e.pos.clone());
-                    self.emit(
-                        e.pos.clone(),
-                        None,
-                        InstKind::Return { val: Some(stored) },
-                    );
+                    self.emit_fn_exit(e.pos.clone(), Some(stored));
                 } else {
-                    self.drop_all(Pos { line: 1, column: 1 });
-                    self.emit(
-                        Pos { line: 1, column: 1 },
-                        None,
-                        InstKind::Return { val: None },
-                    );
+                    self.emit_fn_exit(Pos { line: 1, column: 1 }, None);
                 }
             }
             Stmt::Break => {
@@ -610,6 +757,7 @@ impl Lower {
 
     fn lower_if(&mut self, arms: &[(Expr, Vec<Stmt>)], otherwise: Option<&[Stmt]>) {
         let join = self.new_block("endif");
+        let mut fell = otherwise.is_none();
         for (i, (cond, body)) in arms.iter().enumerate() {
             let (c, _) = self.lower_expr(cond, Some(&Ty::Bool));
             let then_b = self.new_block("then");
@@ -630,6 +778,7 @@ impl Lower {
             self.switch(&then_b);
             self.lower_block(body);
             if !self.terminated {
+                fell = true;
                 self.jump(cond.pos.clone(), join.clone());
             }
             self.switch(&else_b);
@@ -637,10 +786,18 @@ impl Lower {
         if let Some(body) = otherwise {
             self.lower_block(body);
             if !self.terminated {
+                fell = true;
                 self.jump(Pos { line: 1, column: 1 }, join.clone());
             }
         }
         self.switch(&join);
+        if !fell && self.blocks[self.cur].insts.is_empty() {
+            self.emit(
+                Pos { line: 1, column: 1 },
+                None,
+                InstKind::Fault { code: "F-ASSERT" },
+            );
+        }
     }
 
     fn lower_loop(&mut self, body: &[Stmt]) {
@@ -984,6 +1141,7 @@ impl Lower {
             },
         );
         let join = self.new_block("endmatch");
+        let mut fell = false;
         for arm in arms {
             let body_b = self.new_block("arm");
             let next = self.new_block("nextarm");
@@ -1030,14 +1188,33 @@ impl Lower {
             }
             self.locals.pop();
             if !self.terminated {
+                fell = true;
                 self.jump(pos.clone(), join.clone());
             }
             self.switch(&next);
         }
-        if !self.terminated {
-            self.jump(pos.clone(), join.clone());
+        if fell {
+            if !self.terminated {
+                self.jump(pos.clone(), join.clone());
+            }
+            self.switch(&join);
+        } else {
+            if !self.terminated {
+                self.emit(
+                    pos.clone(),
+                    None,
+                    InstKind::Fault { code: "F-ASSERT" },
+                );
+            }
+            self.switch(&join);
+            if self.blocks[self.cur].insts.is_empty() {
+                self.emit(
+                    pos.clone(),
+                    None,
+                    InstKind::Fault { code: "F-ASSERT" },
+                );
+            }
         }
-        self.switch(&join);
     }
 
     fn pattern_cond(&mut self, p: &Pattern, scr: u32, vt: &Ty, pos: &Pos) -> Value {
@@ -1408,6 +1585,13 @@ impl Lower {
     }
 
     fn lower_name(&mut self, name: &str, expected: Option<&Ty>, e: &Expr) -> (Value, Ty) {
+        if name == "result" && self.in_post {
+            if let Some(s) = self.result_slot {
+                let ty = self.slot_ty(s);
+                return (self.load_read_slot(s, e.pos.clone()), ty);
+            }
+            return (Value::Unit, Ty::Unit);
+        }
         if name == "None" {
             let ty = expected.cloned().unwrap_or(Ty::Option(Box::new(Ty::Unit)));
             let t = self.new_temp();
@@ -1448,7 +1632,7 @@ impl Lower {
         };
         let fts = match self.types.get(name) {
             Some(TypeInfo {
-                def: TypeDefKind::Record { fields },
+                def: TypeDefKind::Record { fields, .. },
             }) => fields.clone(),
             _ => {
                 self.err("unknown record", &e.pos);
@@ -1471,6 +1655,7 @@ impl Lower {
                 fields: vals,
             },
         );
+        self.check_record_invariants(&Value::Temp(t), &ty, &e.pos);
         (Value::Temp(t), ty)
     }
 
@@ -1768,7 +1953,7 @@ impl Lower {
         let core = ty.deref_ty().clone();
         if let Ty::Record { name: rn } = &core {
             if let Some(TypeInfo {
-                def: TypeDefKind::Record { fields },
+                def: TypeDefKind::Record { fields, .. },
             }) = self.types.get(rn).cloned()
             {
                 if let Some((i, (_, ft))) = fields.iter().enumerate().find(|(_, (n, _))| n == name)
@@ -1995,6 +2180,21 @@ impl Lower {
                 );
                 (Value::Temp(d), ty)
             }
+            "old" => {
+                if args.len() == 1 {
+                    if let Some((_, slot)) = self
+                        .old_slots
+                        .iter()
+                        .find(|(ex, _)| expr_same(ex, &args[0].value))
+                        .cloned()
+                    {
+                        let ty = self.slot_ty(slot);
+                        return (self.load_read_slot(slot, e.pos.clone()), ty);
+                    }
+                }
+                self.err("old value was not saved", &e.pos);
+                (Value::Unit, Ty::Unit)
+            }
             "assert" => {
                 if args.len() == 1 {
                     let (v, _) = self.lower_expr(&args[0].value, Some(&Ty::Bool));
@@ -2211,14 +2411,7 @@ impl Lower {
                         payload: Value::Temp(payload),
                     },
                 );
-                self.drop_all(e.pos.clone());
-                self.emit(
-                    e.pos.clone(),
-                    None,
-                    InstKind::Return {
-                        val: Some(Value::Temp(r)),
-                    },
-                );
+                self.emit_fn_exit(e.pos.clone(), Some(Value::Temp(r)));
             }
             Ty::Option(_) => {
                 let n = self.new_temp();
@@ -2230,14 +2423,7 @@ impl Lower {
                         some: None,
                     },
                 );
-                self.drop_all(e.pos.clone());
-                self.emit(
-                    e.pos.clone(),
-                    None,
-                    InstKind::Return {
-                        val: Some(Value::Temp(n)),
-                    },
-                );
+                self.emit_fn_exit(e.pos.clone(), Some(Value::Temp(n)));
             }
             _ => {
                 self.emit(
@@ -2280,7 +2466,7 @@ impl Lower {
                 let core = ty.deref_ty().clone();
                 if let Ty::Record { name: rn } = core {
                     if let Some(TypeInfo {
-                        def: TypeDefKind::Record { fields },
+                        def: TypeDefKind::Record { fields, .. },
                     }) = self.types.get(&rn).cloned()
                     {
                         if let Some((i, (_, ft))) =
@@ -2738,4 +2924,135 @@ fn parse_int(s: &str) -> Option<i128> {
 
 fn callee_pos(e: &Expr) -> Pos {
     e.pos.clone()
+}
+
+fn collect_old(e: &Expr, out: &mut Vec<Expr>) {
+    match &e.kind {
+        ExprKind::Call { callee, args } => {
+            if let ExprKind::Name(parts) = &callee.kind {
+                if parts.len() == 1 && parts[0] == "old" && args.len() == 1 {
+                    out.push(args[0].value.clone());
+                    return;
+                }
+            }
+            collect_old(callee, out);
+            for a in args {
+                collect_old(&a.value, out);
+            }
+        }
+        ExprKind::Record { fields, .. } => {
+            for (_, v) in fields {
+                collect_old(v, out);
+            }
+        }
+        ExprKind::Tuple(es) | ExprKind::Array(es) => {
+            for x in es {
+                collect_old(x, out);
+            }
+        }
+        ExprKind::Unary { expr, .. } => collect_old(expr, out),
+        ExprKind::Binary { left, right, .. } => {
+            collect_old(left, out);
+            collect_old(right, out);
+        }
+        ExprKind::Field { base, .. } | ExprKind::TupleField { base, .. } => collect_old(base, out),
+        ExprKind::Index { base, index } => {
+            collect_old(base, out);
+            match index {
+                Index::Expr(x) => collect_old(x, out),
+                Index::Range(a, b) => {
+                    collect_old(a, out);
+                    collect_old(b, out);
+                }
+            }
+        }
+        ExprKind::Try(inner) => collect_old(inner, out),
+        ExprKind::Range { start, end } => {
+            collect_old(start, out);
+            if let Some(end) = end {
+                collect_old(end, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn expr_same(a: &Expr, b: &Expr) -> bool {
+    match (&a.kind, &b.kind) {
+        (ExprKind::Literal(x), ExprKind::Literal(y)) => x == y,
+        (ExprKind::SelfKw, ExprKind::SelfKw) => true,
+        (ExprKind::Name(x), ExprKind::Name(y)) => x == y,
+        (
+            ExprKind::Record {
+                name: n1,
+                fields: f1,
+            },
+            ExprKind::Record {
+                name: n2,
+                fields: f2,
+            },
+        ) => {
+            n1 == n2
+                && f1.len() == f2.len()
+                && f1
+                    .iter()
+                    .zip(f2.iter())
+                    .all(|((a, x), (b, y))| a == b && expr_same(x, y))
+        }
+        (ExprKind::Tuple(x), ExprKind::Tuple(y)) | (ExprKind::Array(x), ExprKind::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| expr_same(p, q))
+        }
+        (ExprKind::Unary { op: o1, expr: e1 }, ExprKind::Unary { op: o2, expr: e2 }) => {
+            o1 == o2 && expr_same(e1, e2)
+        }
+        (
+            ExprKind::Binary {
+                op: o1,
+                left: l1,
+                right: r1,
+            },
+            ExprKind::Binary {
+                op: o2,
+                left: l2,
+                right: r2,
+            },
+        ) => o1 == o2 && expr_same(l1, l2) && expr_same(r1, r2),
+        (ExprKind::Field { base: b1, name: n1 }, ExprKind::Field { base: b2, name: n2 })
+        | (
+            ExprKind::TupleField {
+                base: b1,
+                index: n1,
+            },
+            ExprKind::TupleField {
+                base: b2,
+                index: n2,
+            },
+        ) => n1 == n2 && expr_same(b1, b2),
+        (ExprKind::Index { base: b1, index: i1 }, ExprKind::Index { base: b2, index: i2 }) => {
+            expr_same(b1, b2)
+                && match (i1, i2) {
+                    (Index::Expr(x), Index::Expr(y)) => expr_same(x, y),
+                    (Index::Range(a, b), Index::Range(c, d)) => expr_same(a, c) && expr_same(b, d),
+                    _ => false,
+                }
+        }
+        (ExprKind::Call { callee: c1, args: a1 }, ExprKind::Call { callee: c2, args: a2 }) => {
+            expr_same(c1, c2)
+                && a1.len() == a2.len()
+                && a1
+                    .iter()
+                    .zip(a2.iter())
+                    .all(|(x, y)| x.name == y.name && expr_same(&x.value, &y.value))
+        }
+        (ExprKind::Try(x), ExprKind::Try(y)) => expr_same(x, y),
+        (ExprKind::Range { start: s1, end: e1 }, ExprKind::Range { start: s2, end: e2 }) => {
+            expr_same(s1, s2)
+                && match (e1, e2) {
+                    (None, None) => true,
+                    (Some(x), Some(y)) => expr_same(x, y),
+                    _ => false,
+                }
+        }
+        _ => false,
+    }
 }

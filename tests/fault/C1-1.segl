@@ -1,0 +1,14 @@
+-- test: C1-1
+-- expect: fault
+-- fault: F-PRE
+container body Test
+
+   fn positive(n: i32)
+      pre n > 0
+   is
+   end
+
+   test "call that breaks pre" is
+      positive(0)
+   end
+end

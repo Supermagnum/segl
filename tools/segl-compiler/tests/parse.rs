@@ -256,11 +256,9 @@ fn seglc_does_not_need_rustc_on_path() {
         .args(["check", path.to_str().unwrap()])
         .output()
         .unwrap();
-    assert_eq!(out1.status.code(), Some(1));
+    assert_eq!(out1.status.code(), Some(0));
     assert_eq!(out1.stdout, out2.stdout);
     assert_eq!(out1.stderr, out2.stderr);
-    let err = String::from_utf8_lossy(&out1.stderr);
-    assert!(err.contains("not supported yet"), "{err}");
 }
 
 #[test]

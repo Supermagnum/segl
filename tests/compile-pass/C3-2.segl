@@ -1,0 +1,13 @@
+-- test: C3-2
+-- expect: compile-pass
+container body Test
+
+   fn ready(n: i32) -> bool is
+      return n > 0
+   end
+
+   fn f(n: i32)
+      pre ready(n)
+   is
+   end
+end

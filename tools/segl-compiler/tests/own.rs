@@ -97,9 +97,10 @@ fn compile_pass_ownership_is_accepted() {
             "{}: {err}",
             path.display()
         );
-        assert!(
-            err.contains("not supported yet: contracts"),
-            "{} should pass ownership and wait for contracts: {err}",
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{} should pass ownership: {err}",
             path.display()
         );
     }

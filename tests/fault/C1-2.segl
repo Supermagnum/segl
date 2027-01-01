@@ -1,0 +1,16 @@
+-- test: C1-2
+-- expect: fault
+-- fault: F-POST
+container body Test
+
+   fn zero() -> i32
+      post result > 0
+   is
+      return 0
+   end
+
+   test "body that breaks post" is
+      let x := zero()
+      assert(x == 0)
+   end
+end

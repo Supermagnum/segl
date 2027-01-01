@@ -1,0 +1,18 @@
+-- test: INV-1
+-- expect: fault
+-- fault: F-INVARIANT
+container body Test
+
+   type Counted is record
+      n: i32
+      invariant n >= 0
+   end
+
+   fn bad() -> Counted is
+      return Counted { n: 0 - 1 }
+   end
+
+   test "record invariant is false" is
+      let c := bad()
+   end
+end

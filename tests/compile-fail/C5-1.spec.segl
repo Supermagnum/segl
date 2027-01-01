@@ -1,0 +1,9 @@
+-- test: C5-1
+-- expect: compile-fail
+-- error: E0402 at 8:13
+container Test version 1.0.0
+   profile server
+
+   fn f(n: i32)
+      pre n > 0
+end
