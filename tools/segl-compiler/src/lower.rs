@@ -12,7 +12,7 @@ fn unit() -> V {
     (Op::Const(Const::Unit), Ty::Unit)
 }
 fn int(v: i128, k: IntK) -> Op {
-    Op::Const(Const::Int(v, Ty::Int(k)))
+    Op::Const(Const::Int(k.enc(v), Ty::Int(k)))
 }
 
 #[derive(Clone)]
@@ -2138,6 +2138,12 @@ impl<'a> L<'a> {
     fn expr(&mut self, e: &Expr, want: Option<&Ty>) -> R<V> {
         let pos = e.pos;
         if let Some(v) = lit_value(e) {
+            if let Some((w, k)) = want.and_then(|w| self.cx.prog.int_kind(w).map(|k| (w, k))) {
+                if k.wide() {
+                    let v = wide_lit(e, k)?;
+                    return self.literal(v, Some(w), pos);
+                }
+            }
             return self.literal(v, want, pos);
         }
         if float_lit(e).is_some() {
@@ -2428,7 +2434,7 @@ impl<'a> L<'a> {
                 let Ty::Int(k) = v.1 else {
                     return err("E0201", "~ needs an integer", pos);
                 };
-                let ones = if k.signed() { -1 } else { k.max() };
+                let ones = if k.signed() || k.wide() { -1 } else { k.max() };
                 Ok(self.arith(
                     Arith::Xor,
                     Mode::Trap,
@@ -2905,6 +2911,9 @@ impl<'a> L<'a> {
         let (a, from) = self.expr(&args[0].value, None)?;
         let a = self.fix((a, from.clone()), pos);
         if matches!(to, Ty::Float(_)) || matches!(from, Ty::Float(_)) {
+            if self.cx.prog.is_wide(&to) || self.cx.prog.is_wide(&from) {
+                return unsupported("conversion between 128-bit integers and floats", pos);
+            }
             let checked = name == "try_from";
             let num = |t: &Ty| matches!(t, Ty::Float(_)) || self.cx.prog.int_kind(t).is_some();
             if !num(&from) {
@@ -2933,10 +2942,7 @@ impl<'a> L<'a> {
             self.emit(InstKind::Convert { dst, a, checked }, pos);
             return Ok(out);
         }
-        let Some((lo, hi)) = self.cx.prog.bounds(&to) else {
-            return err("E0201", format!("{tn} has no {name}"), pos);
-        };
-        let Some((flo, fhi)) = self.cx.prog.bounds(&from) else {
+        let Some(_) = self.cx.prog.bounds(&from) else {
             return err(
                 "E0201",
                 format!("cannot convert {} to {tn}", self.tn(&from)),
@@ -2944,7 +2950,7 @@ impl<'a> L<'a> {
             );
         };
         if name == "from" {
-            if flo < lo || fhi > hi {
+            if !self.cx.prog.covers(&from, &to) {
                 return err(
                     "E0201",
                     format!(

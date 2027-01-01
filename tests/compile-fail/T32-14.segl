@@ -1,0 +1,9 @@
+-- test: T32-14
+-- expect: compile-fail
+-- error: E0202 at 7:22
+container body Test
+
+   fn f() is
+      let x: u128 := 340282366920938463463374607431768211456
+   end
+end

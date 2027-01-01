@@ -1,0 +1,95 @@
+-- test: T32-2
+-- expect: run-pass
+container body Test
+
+   const K: u128 := 340282366920938463463374607431768211455
+   const J: u128 := K - 1
+   const I: i128 := -170141183460469231731687303715884105728
+   type R is range -5 .. 1267650600228229401496703205376
+   type N is new u128 range 0 .. 1298074214633706907132624082305024
+   type P is record
+      a: u128
+      b: i128
+   end
+   impl Copy for P
+   end
+   fn g(x: &mut u128)
+      post *x == old(*x) + 1
+   is
+      *x += 1
+   end
+   test "t" is
+      assert(J == 340282366920938463463374607431768211454)
+      assert(I == -170141183460469231731687303715884105728)
+      let mut u: u128 := 1 << 100
+      g(&mut u)
+      assert(u == 1267650600228229401496703205377)
+      let p := P { a: u, b: -1 }
+      let q := P { a: u, b: -1 }
+      assert(p == q)
+      let r := P { a: 1, b: -1 }
+      assert(p != r)
+      let mut c := 0
+      for i in J .. K loop
+         c += 1
+      end
+      assert(c == 2)
+      match u is
+         when 1267650600228229401496703205377 => ()
+         when _ => assert(false)
+      end
+      let small: i128 := -1
+      let w: i128 := -small
+      assert(w == 1)
+      let rg: R := 633825300114114700748351602688
+      let rg2: R := rg + rg
+      assert(rg2 == 1267650600228229401496703205376)
+      let nn: N := 5
+      assert(nn * 3 == 15)
+      let xs := [10, 20, 30]
+      let ix: u128 := 1
+      assert(xs[ix] == 20)
+      let sl := xs[ix .. ix]
+      assert(sl.len() == 1)
+      let mut v: Vec<u128> := Vec.new()
+      v.push(K)
+      match v.get(w) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      match v.get(K) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      match v.pop() is
+         when Some(z) => assert(z == K)
+         when None => assert(false)
+      end
+      let m: i64 := -9
+      assert(i128.from(m) == -9)
+      let um: u64 := 18446744073709551615
+      assert(u128.from(um) == 18446744073709551615)
+      assert(i128.from(um) == 18446744073709551615)
+      assert(u128.try_from(small).is_err())
+      assert(i128.try_from(K).is_err())
+      assert(u64.try_from(u).is_err())
+      assert(i64.try_from(I).is_err())
+      assert(R.try_from(u).is_err())
+      match i64.try_from(small) is
+         when Ok(v) => assert(v == -1)
+         when Err(_) => assert(false)
+      end
+      match u128.try_from(w) is
+         when Ok(v) => assert(v == 1)
+         when Err(_) => assert(false)
+      end
+      match i128.try_from(u) is
+         when Ok(v) => assert(v == 1267650600228229401496703205377)
+         when Err(_) => assert(false)
+      end
+      match u8.try_from(w) is
+         when Ok(v) => assert(v == 1)
+         when Err(_) => assert(false)
+      end
+   end
+end

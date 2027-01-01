@@ -15,10 +15,15 @@ pub enum IntK {
     U32,
     U64,
     Usize,
+    I128,
+    /// Stored in an `i128` with the top bit flipped, so that the order holds.
+    U128,
 }
 
+const TOP: u128 = 1 << 127;
+
 impl IntK {
-    pub const ALL: [IntK; 9] = [
+    pub const ALL: [IntK; 11] = [
         IntK::I8,
         IntK::I16,
         IntK::I32,
@@ -28,30 +33,39 @@ impl IntK {
         IntK::U32,
         IntK::U64,
         IntK::Usize,
+        IntK::I128,
+        IntK::U128,
     ];
     pub fn name(self) -> &'static str {
         [
-            "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize",
+            "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "i128", "u128",
         ][self as usize]
     }
     pub fn parse(s: &str) -> Option<IntK> {
         IntK::ALL.into_iter().find(|k| k.name() == s)
     }
     pub fn signed(self) -> bool {
-        (self as usize) < 4
+        (self as usize) < 4 || self == IntK::I128
     }
     pub fn bits(self) -> u32 {
-        [8, 16, 32, 64, 8, 16, 32, 64, 64][self as usize]
+        [8, 16, 32, 64, 8, 16, 32, 64, 64, 128, 128][self as usize]
+    }
+    pub fn wide(self) -> bool {
+        self.bits() == 128
     }
     pub fn min(self) -> i128 {
-        if self.signed() {
+        if self.wide() {
+            i128::MIN
+        } else if self.signed() {
             -(1i128 << (self.bits() - 1))
         } else {
             0
         }
     }
     pub fn max(self) -> i128 {
-        if self.signed() {
+        if self.wide() {
+            i128::MAX
+        } else if self.signed() {
             (1i128 << (self.bits() - 1)) - 1
         } else {
             (1i128 << self.bits()) - 1
@@ -61,12 +75,62 @@ impl IntK {
         v >= self.min() && v <= self.max()
     }
     pub fn wrap(self, v: i128) -> i128 {
+        if self.wide() {
+            return v;
+        }
         let m = 1i128 << self.bits();
         let x = v.rem_euclid(m);
         if x > self.max() {
             x - m
         } else {
             x
+        }
+    }
+    /// The stored form of a non-negative or signed value that fits.
+    pub fn enc(self, v: i128) -> i128 {
+        if self == IntK::U128 {
+            ((v as u128) ^ TOP) as i128
+        } else {
+            v
+        }
+    }
+    /// The machine bits of a stored value.
+    pub fn raw(self, v: i128) -> u128 {
+        self.enc(v) as u128
+    }
+    pub fn unraw(self, v: u128) -> i128 {
+        self.enc(v as i128)
+    }
+    /// The value as a sign and a magnitude.
+    pub fn parts(self, v: i128) -> (bool, u128) {
+        if self.signed() {
+            (v < 0, v.unsigned_abs())
+        } else {
+            (false, self.raw(v))
+        }
+    }
+    pub fn make(self, neg: bool, mag: u128) -> Option<i128> {
+        if self == IntK::U128 {
+            return (!neg || mag == 0).then(|| self.unraw(mag));
+        }
+        let v = if neg {
+            0i128.checked_sub_unsigned(mag)?
+        } else {
+            i128::try_from(mag).ok()?
+        };
+        self.fits(v).then_some(v)
+    }
+    pub fn text(self, v: i128) -> String {
+        let (n, m) = self.parts(v);
+        format!("{}{m}", if n { "-" } else { "" })
+    }
+    /// Order-preserving key across all integer types.
+    pub fn key(self, v: i128) -> (i8, u128) {
+        let (n, m) = self.parts(v);
+        if n {
+            (-1, u128::MAX - m)
+        } else {
+            (0, m)
         }
     }
 }
@@ -362,11 +426,35 @@ impl Program {
     pub fn float_lossless(&self, from: &Ty, to: &Ty) -> bool {
         match (from, to) {
             (Ty::Float(a), Ty::Float(b)) => a == b || *b == FloatK::F64,
-            (_, Ty::Float(b)) => self
+            (_, Ty::Float(b)) if !self.is_wide(from) => self
                 .bounds(from)
                 .is_some_and(|(lo, hi)| lo >= -b.exact() && hi <= b.exact()),
             _ => false,
         }
+    }
+    pub fn is_wide(&self, t: &Ty) -> bool {
+        self.int_kind(t).is_some_and(|k| k.wide())
+    }
+    /// Whether every value of `from` fits in `to`.
+    pub fn covers(&self, from: &Ty, to: &Ty) -> bool {
+        match (
+            self.int_kind(from),
+            self.bounds(from),
+            self.int_kind(to),
+            self.bounds(to),
+        ) {
+            (Some(a), Some((fl, fh)), Some(b), Some((l, h))) => {
+                a.key(fl) >= b.key(l) && a.key(fh) <= b.key(h)
+            }
+            _ => false,
+        }
+    }
+    /// Converts a stored integer. `None` when it is outside `to`.
+    pub fn convert(&self, v: i128, from: &Ty, to: &Ty) -> Option<i128> {
+        let (a, b) = (self.int_kind(from)?, self.int_kind(to)?);
+        let (lo, hi) = self.bounds(to)?;
+        let (n, m) = a.parts(v);
+        b.make(n, m).filter(|x| *x >= lo && *x <= hi)
     }
     /// Variants of an enum-like type. `Some` and `Ok` are variant 0.
     pub fn variants(&self, t: &Ty) -> Option<Vec<(String, Vec<Ty>)>> {
@@ -865,8 +953,18 @@ impl Program {
         let _ = writeln!(o, "container {} {}", self.name, self.version);
         for d in &self.defs {
             let body = match &d.kind {
-                DefKind::Range { base, lo, hi } => format!("range {lo} .. {hi} in {}", base.name()),
-                DefKind::New { base, lo, hi } => format!("new {} range {lo} .. {hi}", base.name()),
+                DefKind::Range { base, lo, hi } => format!(
+                    "range {} .. {} in {}",
+                    base.text(*lo),
+                    base.text(*hi),
+                    base.name()
+                ),
+                DefKind::New { base, lo, hi } => format!(
+                    "new {} range {} .. {}",
+                    base.name(),
+                    base.text(*lo),
+                    base.text(*hi)
+                ),
                 DefKind::Record { fields, .. } => fields
                     .iter()
                     .map(|f| format!("{}: {}", f.0, self.ty_name(&f.1)))
@@ -1049,7 +1147,11 @@ impl Program {
         match o {
             Op::Const(Const::Unit) => "()".into(),
             Op::Const(Const::Bool(b)) => b.to_string(),
-            Op::Const(Const::Int(v, t)) => format!("{v}:{}", self.ty_name(t)),
+            Op::Const(Const::Int(v, t)) => format!(
+                "{}:{}",
+                self.int_kind(t).unwrap_or(IntK::I128).text(*v),
+                self.ty_name(t)
+            ),
             Op::Const(Const::Float(v, k)) => format!("{:?}:{}", k.get(*v), k.name()),
             Op::Const(Const::Str(s)) => format!("{s:?}"),
             Op::Load(p) => place_text(p),
@@ -1074,6 +1176,9 @@ fn place_text(p: &Place) -> String {
 /// Computes an integer operation. Returns the wrapped result and whether it overflowed.
 /// The divisor must not be zero.
 pub fn arith(op: Arith, k: IntK, a: i128, b: i128) -> (i128, bool) {
+    if k.wide() {
+        return wide_arith(op, k == IntK::I128, a, b);
+    }
     let bits = k.bits() as i128;
     let exact = match op {
         Arith::Add => a + b,
@@ -1112,4 +1217,50 @@ pub fn arith(op: Arith, k: IntK, a: i128, b: i128) -> (i128, bool) {
         Arith::Xor => a ^ b,
     };
     (k.wrap(exact), !k.fits(exact))
+}
+
+fn wide_arith(op: Arith, signed: bool, a: i128, b: i128) -> (i128, bool) {
+    let k = if signed { IntK::I128 } else { IntK::U128 };
+    let (x, y) = (k.raw(a), k.raw(b));
+    let (v, o) = match op {
+        Arith::And => (x & y, false),
+        Arith::Or => (x | y, false),
+        Arith::Xor => (x ^ y, false),
+        Arith::Add | Arith::Sub | Arith::Mul if signed => {
+            let (v, o) = match op {
+                Arith::Add => a.overflowing_add(b),
+                Arith::Sub => a.overflowing_sub(b),
+                _ => a.overflowing_mul(b),
+            };
+            (v as u128, o)
+        }
+        Arith::Add => x.overflowing_add(y),
+        Arith::Sub => x.overflowing_sub(y),
+        Arith::Mul => x.overflowing_mul(y),
+        Arith::Div | Arith::Rem => {
+            if y == 0 {
+                return (k.unraw(0), true);
+            }
+            if signed {
+                if a == i128::MIN && b == -1 {
+                    return (if op == Arith::Div { a } else { 0 }, true);
+                }
+                return (if op == Arith::Div { a / b } else { a % b }, false);
+            }
+            (if op == Arith::Div { x / y } else { x % y }, false)
+        }
+        Arith::Shl | Arith::Shr => {
+            if y >= 128 {
+                return (k.unraw(0), true);
+            }
+            let n = y as u32;
+            match (op, signed) {
+                (Arith::Shr, true) => ((a >> n) as u128, false),
+                (Arith::Shr, false) => (x >> n, false),
+                (_, true) => ((a << n) as u128, (a << n) >> n != a),
+                _ => (x << n, (x << n) >> n != x),
+            }
+        }
+    };
+    (k.unraw(v), o)
 }

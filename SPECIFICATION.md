@@ -341,6 +341,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T29.** Dividing a float by `0.0` or `-0.0` is `F-DIVZERO` (`T10`).
 - **T30.** Every NaN that an operation or conversion produces has the bits `0x7fc00000` for `f32` and `0x7ff8000000000000` for `f64`. This includes unary `-`. When either operand is NaN, `!=` is true and every other comparison is false. `0.0 == -0.0` is true. Fields of records and enums compare the same way.
 - **T31.** `T.from(x)` exists between equal float types, from `f32` to `f64`, and from an integer type to a float when every value of that integer type lies within 2^24 for `f32` or 2^53 for `f64`. `T.try_from(x)` exists between any float and integer type and between floats. It returns `Ok` only when the result equals `x` exactly. A float with a fraction, NaN, infinity or a value outside the target gives `Err(Range_Error)` when the target is an integer. Between floats, NaN converts to NaN.
+- **T32.** `i128` and `u128` follow the rules for the other integers, including overflow, shifts, `wrapping_add`, `checked_add`, conversions and indexes. A range type that does not fit `i64` uses `i128` (`T3`). A range bound outside `i128` is `E0202`.
 
 ### 5.3 Small library example
 
@@ -1833,6 +1834,10 @@ end
 | M30-1 | Record field whose type is `&i32` | `E0201` |
 | M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
 | M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
+| T32-1 | Arithmetic on `i128` and `u128` | `run-pass` |
+| T32-3 | Add 1 to the largest `i128` | `F-OVERFLOW` |
+| T32-11 | Index an array with the `u128` value 2^64 | `F-BOUNDS` |
+| T32-14 | A `u128` literal above its maximum | `E0202` |
 | T28-1 | Arithmetic on `f32` and `f64` | `run-pass` |
 | T28-4 | Add an `f32` and an `f64` | `E0201` |
 | T29-1 | Divide an `f64` by `0.0` | `F-DIVZERO` |

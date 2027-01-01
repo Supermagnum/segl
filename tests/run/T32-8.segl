@@ -1,0 +1,10 @@
+-- test: T32-8
+-- expect: fault
+-- fault: F-OVERFLOW
+container body Test
+
+   test "t" is
+      let x: u128 := 340282366920938463463374607431768211455
+      let y := x >> 128
+   end
+end

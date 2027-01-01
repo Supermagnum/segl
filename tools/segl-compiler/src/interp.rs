@@ -311,6 +311,21 @@ impl M<'_> {
             }
         })
     }
+    fn op_ty(&self, o: &Op) -> R<Ty> {
+        match o {
+            Op::Const(Const::Int(_, t)) => Ok(t.clone()),
+            Op::Load(p) | Op::Move(p) => self.ty(p),
+            _ => bug("expected an integer"),
+        }
+    }
+    /// An index. Values that cannot be valid become -1.
+    fn index(&mut self, o: &Op) -> R<i128> {
+        let v = self.num(o)?;
+        if self.prog.int_kind(&self.op_ty(o)?) == Some(IntK::U128) {
+            return Ok(i128::try_from(IntK::U128.raw(v)).unwrap_or(-1));
+        }
+        Ok(v)
+    }
     fn num(&mut self, o: &Op) -> R<i128> {
         int(&self.op(o)?)
     }
@@ -379,7 +394,7 @@ impl M<'_> {
                     self.write(dst, v)?;
                 }
                 InstKind::Slice { dst, place, lo, hi } => {
-                    let (lo, hi) = (self.num(lo)? as usize, self.num(hi)? as usize);
+                    let (lo, hi) = (self.index(lo)? as usize, self.index(hi)? as usize);
                     let (b, s, _) = self.base(place)?;
                     let n = if hi < lo { 0 } else { hi - lo + 1 };
                     self.write(dst, Val::Slice(b, s + lo, n))?;
@@ -511,14 +526,15 @@ impl M<'_> {
                         let Ty::Result(t, _) = self.ty(dst)? else {
                             return bug("bad try_from");
                         };
-                        let (lo, hi) = prog.bounds(&t).ok_or(Stop::Bug("bad try_from"))?;
-                        if x >= lo && x <= hi {
-                            Val::Enum(0, vec![Val::Int(x)])
-                        } else {
-                            Val::Enum(1, vec![Val::Unit])
+                        match prog.convert(x, &self.op_ty(a)?, &t) {
+                            Some(v) => Val::Enum(0, vec![Val::Int(v)]),
+                            None => Val::Enum(1, vec![Val::Unit]),
                         }
                     } else {
-                        Val::Int(x)
+                        Val::Int(
+                            prog.convert(x, &self.op_ty(a)?, &self.ty(dst)?)
+                                .ok_or(Stop::Bug("bad conversion"))?,
+                        )
                     };
                     self.write(dst, v)?;
                 }
@@ -526,6 +542,9 @@ impl M<'_> {
                     let mut vs = Vec::with_capacity(args.len());
                     for o in args {
                         vs.push(self.op(o)?);
+                    }
+                    if matches!(callee, Callee::Builtin(Builtin::VecGet)) {
+                        vs[1] = Val::Int(self.index(&args[1])?);
                     }
                     match callee {
                         Callee::Fn(i) => {
@@ -566,12 +585,13 @@ impl M<'_> {
                         }
                         continue;
                     }
-                    if self.num(val)? == 0 {
+                    let z = prog.int_kind(&self.op_ty(val)?).unwrap_or(IntK::I64).enc(0);
+                    if self.num(val)? == z {
                         return fault(Fault::DivZero);
                     }
                 }
                 InstKind::CheckBounds { idx, place } => {
-                    let i = self.num(idx)?;
+                    let i = self.index(idx)?;
                     if i < 0 || i >= self.len(place)? as i128 {
                         return fault(Fault::Bounds);
                     }

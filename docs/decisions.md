@@ -108,6 +108,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B33 | `seglc build` writes a build record. `segl-test pack` packs programs into test containers. Services wait. `segl run` stays unsupported until the sandbox is decided. | 14.6, 16.8 | Used |
 | B34 | A method may take `self` by value. | `M34` | Used |
 | B35 | `f32` and `f64` are defined, with one fixed NaN pattern. | `T28` to `T31` | Used |
+| B36 | `i128` and `u128` are supported. | `T32` | Used |
 
 ## Open questions
 
@@ -294,6 +295,9 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V114 | `try_from` involving a float accepts only exact values. A fraction is `Err`. | Provisional |
 | V115 | A SIR instruction `fbits` reads the bits of a float. Only the compiler tests use it. | Provisional |
 | V116 | Float constants are literals or other constants. Float arithmetic in constants is not supported yet. | Provisional |
+| V117 | A range bound outside `i128` is `E0202`. | Provisional |
+| V118 | Conversion between 128-bit integers and floats is not supported yet. | Provisional |
+| V119 | Machine code does 128-bit arithmetic in the runtime `tools/segl-rt`. | Provisional |
 
 ## Crates used by the compiler
 

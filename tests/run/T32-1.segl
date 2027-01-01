@@ -1,0 +1,298 @@
+-- test: T32-1
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let a1: i128 := 170141183460469231731687303715884105727
+      let b1: i128 := 3
+      assert(a1 / b1 == 56713727820156410577229101238628035242)
+      assert(a1 % b1 == 1)
+      assert(wrapping_add(a1, b1) == -170141183460469231731687303715884105726)
+      assert(wrapping_sub(a1, b1) == 170141183460469231731687303715884105724)
+      assert(wrapping_mul(a1, b1) == 170141183460469231731687303715884105725)
+      assert((a1 & b1) == 3)
+      assert((a1 | b1) == 170141183460469231731687303715884105727)
+      assert((a1 ^ b1) == 170141183460469231731687303715884105724)
+      assert((a1 < b1) == false)
+      assert((a1 >= b1) == true)
+      assert((a1 >> 77) == 1125899906842623)
+      assert((a1 >> 3) == 21267647932558653966460912964485513215)
+      match checked_add(a1, b1) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(a1 - b1 == 170141183460469231731687303715884105724)
+      match checked_sub(a1, b1) is
+         when Some(v) => assert(v == 170141183460469231731687303715884105724)
+         when None => assert(false)
+      end
+      match checked_mul(a1, b1) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(~a1 == -170141183460469231731687303715884105728)
+      let a2: i128 := -170141183460469231731687303715884105728
+      let b2: i128 := 7
+      assert(a2 / b2 == -24305883351495604533098186245126300818)
+      assert(a2 % b2 == -2)
+      assert(wrapping_add(a2, b2) == -170141183460469231731687303715884105721)
+      assert(wrapping_sub(a2, b2) == 170141183460469231731687303715884105721)
+      assert(wrapping_mul(a2, b2) == -170141183460469231731687303715884105728)
+      assert((a2 & b2) == 0)
+      assert((a2 | b2) == -170141183460469231731687303715884105721)
+      assert((a2 ^ b2) == -170141183460469231731687303715884105721)
+      assert((a2 < b2) == true)
+      assert((a2 >= b2) == false)
+      assert((a2 >> 77) == -1125899906842624)
+      assert((a2 >> 3) == -21267647932558653966460912964485513216)
+      assert(a2 + b2 == -170141183460469231731687303715884105721)
+      match checked_add(a2, b2) is
+         when Some(v) => assert(v == -170141183460469231731687303715884105721)
+         when None => assert(false)
+      end
+      match checked_sub(a2, b2) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      match checked_mul(a2, b2) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(~a2 == 170141183460469231731687303715884105727)
+      let a3: i128 := -12345678901234567890123
+      let b3: i128 := 987654321
+      assert(a3 / b3 == -12499999887343)
+      assert(a3 % b3 == -740731020)
+      assert(wrapping_add(a3, b3) == -12345678901233580235802)
+      assert(wrapping_sub(a3, b3) == -12345678901235555544444)
+      assert(wrapping_mul(a3, b3) == -12193263112482853211247834171483)
+      assert((a3 & b3) == 178006065)
+      assert((a3 | b3) == -12345678901233758241867)
+      assert((a3 ^ b3) == -12345678901233936247932)
+      assert((a3 < b3) == true)
+      assert((a3 >= b3) == false)
+      assert((a3 >> 77) == -1)
+      assert((a3 >> 3) == -1543209862654320986266)
+      assert(a3 + b3 == -12345678901233580235802)
+      match checked_add(a3, b3) is
+         when Some(v) => assert(v == -12345678901233580235802)
+         when None => assert(false)
+      end
+      assert(a3 - b3 == -12345678901235555544444)
+      match checked_sub(a3, b3) is
+         when Some(v) => assert(v == -12345678901235555544444)
+         when None => assert(false)
+      end
+      assert(a3 * b3 == -12193263112482853211247834171483)
+      match checked_mul(a3, b3) is
+         when Some(v) => assert(v == -12193263112482853211247834171483)
+         when None => assert(false)
+      end
+      assert(~a3 == 12345678901234567890122)
+      let a4: i128 := -5
+      let b4: i128 := 3
+      assert(a4 / b4 == -1)
+      assert(a4 % b4 == -2)
+      assert(wrapping_add(a4, b4) == -2)
+      assert(wrapping_sub(a4, b4) == -8)
+      assert(wrapping_mul(a4, b4) == -15)
+      assert((a4 & b4) == 3)
+      assert((a4 | b4) == -5)
+      assert((a4 ^ b4) == -8)
+      assert((a4 < b4) == true)
+      assert((a4 >= b4) == false)
+      assert((a4 >> 77) == -1)
+      assert((a4 >> 3) == -1)
+      assert(a4 + b4 == -2)
+      match checked_add(a4, b4) is
+         when Some(v) => assert(v == -2)
+         when None => assert(false)
+      end
+      assert(a4 - b4 == -8)
+      match checked_sub(a4, b4) is
+         when Some(v) => assert(v == -8)
+         when None => assert(false)
+      end
+      assert(a4 * b4 == -15)
+      match checked_mul(a4, b4) is
+         when Some(v) => assert(v == -15)
+         when None => assert(false)
+      end
+      assert(~a4 == 4)
+      let a5: i128 := 1180591620717411303424
+      let b5: i128 := -1099511627776
+      assert(a5 / b5 == -1073741824)
+      assert(a5 % b5 == 0)
+      assert(wrapping_add(a5, b5) == 1180591619617899675648)
+      assert(wrapping_sub(a5, b5) == 1180591621816922931200)
+      assert(wrapping_mul(a5, b5) == -1298074214633706907132624082305024)
+      assert((a5 & b5) == 1180591620717411303424)
+      assert((a5 | b5) == -1099511627776)
+      assert((a5 ^ b5) == -1180591621816922931200)
+      assert((a5 < b5) == false)
+      assert((a5 >= b5) == true)
+      assert((a5 >> 77) == 0)
+      assert((a5 >> 3) == 147573952589676412928)
+      assert(a5 + b5 == 1180591619617899675648)
+      match checked_add(a5, b5) is
+         when Some(v) => assert(v == 1180591619617899675648)
+         when None => assert(false)
+      end
+      assert(a5 - b5 == 1180591621816922931200)
+      match checked_sub(a5, b5) is
+         when Some(v) => assert(v == 1180591621816922931200)
+         when None => assert(false)
+      end
+      assert(a5 * b5 == -1298074214633706907132624082305024)
+      match checked_mul(a5, b5) is
+         when Some(v) => assert(v == -1298074214633706907132624082305024)
+         when None => assert(false)
+      end
+      assert(~a5 == -1180591620717411303425)
+      let a6: i128 := -170141183460469231731687303715884105728
+      let b6: i128 := 1
+      assert(a6 / b6 == -170141183460469231731687303715884105728)
+      assert(a6 % b6 == 0)
+      assert(wrapping_add(a6, b6) == -170141183460469231731687303715884105727)
+      assert(wrapping_sub(a6, b6) == 170141183460469231731687303715884105727)
+      assert(wrapping_mul(a6, b6) == -170141183460469231731687303715884105728)
+      assert((a6 & b6) == 0)
+      assert((a6 | b6) == -170141183460469231731687303715884105727)
+      assert((a6 ^ b6) == -170141183460469231731687303715884105727)
+      assert((a6 < b6) == true)
+      assert((a6 >= b6) == false)
+      assert((a6 >> 77) == -1125899906842624)
+      assert((a6 >> 3) == -21267647932558653966460912964485513216)
+      assert(a6 + b6 == -170141183460469231731687303715884105727)
+      match checked_add(a6, b6) is
+         when Some(v) => assert(v == -170141183460469231731687303715884105727)
+         when None => assert(false)
+      end
+      match checked_sub(a6, b6) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(a6 * b6 == -170141183460469231731687303715884105728)
+      match checked_mul(a6, b6) is
+         when Some(v) => assert(v == -170141183460469231731687303715884105728)
+         when None => assert(false)
+      end
+      assert(~a6 == 170141183460469231731687303715884105727)
+      let a7: u128 := 340282366920938463463374607431768211455
+      let b7: u128 := 10
+      assert(a7 / b7 == 34028236692093846346337460743176821145)
+      assert(a7 % b7 == 5)
+      assert(wrapping_add(a7, b7) == 9)
+      assert(wrapping_sub(a7, b7) == 340282366920938463463374607431768211445)
+      assert(wrapping_mul(a7, b7) == 340282366920938463463374607431768211446)
+      assert((a7 & b7) == 10)
+      assert((a7 | b7) == 340282366920938463463374607431768211455)
+      assert((a7 ^ b7) == 340282366920938463463374607431768211445)
+      assert((a7 < b7) == false)
+      assert((a7 >= b7) == true)
+      assert((a7 >> 77) == 2251799813685247)
+      assert((a7 >> 3) == 42535295865117307932921825928971026431)
+      match checked_add(a7, b7) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(a7 - b7 == 340282366920938463463374607431768211445)
+      match checked_sub(a7, b7) is
+         when Some(v) => assert(v == 340282366920938463463374607431768211445)
+         when None => assert(false)
+      end
+      match checked_mul(a7, b7) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(~a7 == 0)
+      let a8: u128 := 1267650600228229401496703217721
+      let b8: u128 := 73786976294838206471
+      assert(a8 / b8 == 17179869183)
+      assert(a8 % b8 == 73786976174579134528)
+      assert(wrapping_add(a8, b8) == 1267650600302016377791541424192)
+      assert(wrapping_sub(a8, b8) == 1267650600154442425201865011250)
+      assert(wrapping_mul(a8, b8) == 8873555112497828170254581322127)
+      assert((a8 & b8) == 1)
+      assert((a8 | b8) == 1267650600302016377791541424191)
+      assert((a8 ^ b8) == 1267650600302016377791541424190)
+      assert((a8 < b8) == false)
+      assert((a8 >= b8) == true)
+      assert((a8 >> 77) == 8388608)
+      assert((a8 >> 3) == 158456325028528675187087902215)
+      assert(a8 + b8 == 1267650600302016377791541424192)
+      match checked_add(a8, b8) is
+         when Some(v) => assert(v == 1267650600302016377791541424192)
+         when None => assert(false)
+      end
+      assert(a8 - b8 == 1267650600154442425201865011250)
+      match checked_sub(a8, b8) is
+         when Some(v) => assert(v == 1267650600154442425201865011250)
+         when None => assert(false)
+      end
+      match checked_mul(a8, b8) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(~a8 == 340282365653287863235145205935064993734)
+      let a9: u128 := 5
+      let b9: u128 := 1237940039285380274899124224
+      assert(a9 / b9 == 0)
+      assert(a9 % b9 == 5)
+      assert(wrapping_add(a9, b9) == 1237940039285380274899124229)
+      assert(wrapping_sub(a9, b9) == 340282366919700523424089227156869087237)
+      assert(wrapping_mul(a9, b9) == 6189700196426901374495621120)
+      assert((a9 & b9) == 0)
+      assert((a9 | b9) == 1237940039285380274899124229)
+      assert((a9 ^ b9) == 1237940039285380274899124229)
+      assert((a9 < b9) == true)
+      assert((a9 >= b9) == false)
+      assert((a9 >> 77) == 0)
+      assert((a9 >> 3) == 0)
+      assert(a9 + b9 == 1237940039285380274899124229)
+      match checked_add(a9, b9) is
+         when Some(v) => assert(v == 1237940039285380274899124229)
+         when None => assert(false)
+      end
+      match checked_sub(a9, b9) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      assert(a9 * b9 == 6189700196426901374495621120)
+      match checked_mul(a9, b9) is
+         when Some(v) => assert(v == 6189700196426901374495621120)
+         when None => assert(false)
+      end
+      assert(~a9 == 340282366920938463463374607431768211450)
+      let a10: u128 := 18446744073709551616
+      let b10: u128 := 9223372036854775808
+      assert(a10 / b10 == 2)
+      assert(a10 % b10 == 0)
+      assert(wrapping_add(a10, b10) == 27670116110564327424)
+      assert(wrapping_sub(a10, b10) == 9223372036854775808)
+      assert(wrapping_mul(a10, b10) == 170141183460469231731687303715884105728)
+      assert((a10 & b10) == 0)
+      assert((a10 | b10) == 27670116110564327424)
+      assert((a10 ^ b10) == 27670116110564327424)
+      assert((a10 < b10) == false)
+      assert((a10 >= b10) == true)
+      assert((a10 >> 77) == 0)
+      assert((a10 >> 3) == 2305843009213693952)
+      assert(a10 + b10 == 27670116110564327424)
+      match checked_add(a10, b10) is
+         when Some(v) => assert(v == 27670116110564327424)
+         when None => assert(false)
+      end
+      assert(a10 - b10 == 9223372036854775808)
+      match checked_sub(a10, b10) is
+         when Some(v) => assert(v == 9223372036854775808)
+         when None => assert(false)
+      end
+      assert(a10 * b10 == 170141183460469231731687303715884105728)
+      match checked_mul(a10, b10) is
+         when Some(v) => assert(v == 170141183460469231731687303715884105728)
+         when None => assert(false)
+      end
+      assert(~a10 == 340282366920938463444927863358058659839)
+   end
+end

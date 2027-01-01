@@ -1,0 +1,12 @@
+-- test: T32-21
+-- expect: compile-fail
+-- error: E0302 at 9:7
+container body Test
+
+   fn f() is
+      let mut a: u128 := 1
+      let r := &a
+      a += 1
+      let b := *r
+   end
+end

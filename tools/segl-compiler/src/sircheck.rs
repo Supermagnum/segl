@@ -351,14 +351,17 @@ impl C<'_> {
                     _ => return Err("bad try_from"),
                 };
                 if matches!(from, Ty::Float(_)) || matches!(to, Ty::Float(_)) {
-                    let num = |t: &Ty| matches!(t, Ty::Float(_)) || self.prog.int_kind(t).is_some();
+                    let num = |t: &Ty| {
+                        matches!(t, Ty::Float(_))
+                            || (self.prog.int_kind(t).is_some() && !self.prog.is_wide(t))
+                    };
                     need(num(&from) && num(&to), "bad conversion")?;
                     return need(
                         *checked || self.prog.float_lossless(&from, &to),
                         "conversion can lose information",
                     );
                 }
-                let (flo, fhi) = self.prog.bounds(&from).ok_or("expected an integer")?;
+                self.prog.bounds(&from).ok_or("expected an integer")?;
                 let d = self.whole(dst)?;
                 if *checked {
                     return need(
@@ -367,10 +370,14 @@ impl C<'_> {
                     );
                 }
                 let (lo, hi) = self.prog.bounds(&d).ok_or("expected an integer")?;
-                if flo >= lo && fhi <= hi {
+                if self.prog.covers(&from, &d) {
                     return Ok(());
                 }
-                let ranged = before.iter().any(|i| matches!(&i.kind, InstKind::CheckRange { val, lo: l, hi: h } if val == a && *l >= lo && *h <= hi));
+                let (fk, tk) = (
+                    self.int(a)?,
+                    self.prog.int_kind(&d).ok_or("expected an integer")?,
+                );
+                let ranged = before.iter().any(|i| matches!(&i.kind, InstKind::CheckRange { val, lo: l, hi: h } if val == a && fk.key(*l) >= tk.key(lo) && fk.key(*h) <= tk.key(hi)));
                 let index = d == Ty::Int(IntK::Usize)
                     && matches!(before.last().map(|i| &i.kind), Some(InstKind::CheckBounds { idx, .. }) if idx == a);
                 need(ranged || index, "conversion without check_range")

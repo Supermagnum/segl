@@ -101,6 +101,7 @@ fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
         ("segl_rt_reserve", 3, true),
         ("segl_rt_free", 2, false),
         ("segl_rt_zero", 2, false),
+        ("segl_rt_wide", 5, true),
     ] {
         let s = sig(&m, a, r);
         rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
@@ -253,6 +254,7 @@ impl<'p> G<'p> {
     fn size(&self, t: &Ty) -> i64 {
         match t {
             Ty::Slice(_) | Ty::SliceMut(_) | Ty::Str => 16,
+            _ if self.prog.is_wide(t) => 16,
             Ty::Vec(_) | Ty::String => 24,
             Ty::Array(x, n) => self.size(x).saturating_mul(*n as i64),
             _ => {
@@ -413,6 +415,120 @@ fn fty(k: FloatK) -> types::Type {
 }
 
 impl<'p> C<'_, 'p, '_> {
+    fn halves(&mut self, a: Value) -> (Value, Value) {
+        (self.load(a, 0), self.load(a, 8))
+    }
+    fn put2(&mut self, d: Value, v: (Value, Value)) {
+        self.store(v.0, d, 0);
+        self.store(v.1, d, 8);
+    }
+    fn k2(&mut self, v: u128) -> (Value, Value) {
+        (self.k(v as u64 as i128), self.k((v >> 64) as u64 as i128))
+    }
+    fn kind(&self, t: &Ty) -> R<IntK> {
+        self.g
+            .prog
+            .int_kind(t)
+            .ok_or_else(|| "expected an integer".into())
+    }
+    /// Any integer as 128 bits.
+    fn val2(&mut self, o: &Op) -> R<(Value, Value)> {
+        let k = self.kind(&self.op_ty(o)?)?;
+        if k.wide() {
+            let a = self.op_addr(o)?;
+            return Ok(self.halves(a));
+        }
+        let v = self.val(o)?;
+        let h = if k.signed() {
+            self.b.ins().sshr_imm_s(v, 63)
+        } else {
+            self.k(0)
+        };
+        Ok((v, h))
+    }
+    fn store_int(&mut self, d: Value, k: IntK, v: (Value, Value)) {
+        if k.wide() {
+            self.put2(d, v);
+        } else {
+            self.store(v.0, d, 0);
+        }
+    }
+    fn cmp2(&mut self, c: Cmp, signed: bool, a: (Value, Value), b: (Value, Value)) -> Value {
+        let eq = self.b.ins().icmp(IntCC::Equal, a.1, b.1);
+        match c {
+            Cmp::Eq | Cmp::Ne => {
+                let l = self.b.ins().icmp(IntCC::Equal, a.0, b.0);
+                let both = self.b.ins().band(eq, l);
+                if c == Cmp::Eq {
+                    both
+                } else {
+                    self.b.ins().icmp_imm_s(IntCC::Equal, both, 0)
+                }
+            }
+            _ => {
+                let h = self.b.ins().icmp(cond(c, signed), a.1, b.1);
+                let l = self.b.ins().icmp(cond(c, false), a.0, b.0);
+                self.b.ins().select(eq, l, h)
+            }
+        }
+    }
+    /// True when the integer `v` of type `from` is outside `lo ..= hi` of type `to`.
+    fn outside2(&mut self, v: (Value, Value), from: IntK, to: IntK, lo: i128, hi: i128) -> Value {
+        // Compare as signed 128-bit numbers. A u128 above i128::MAX is handled apart.
+        let clamp = |x: i128| -> (u128, bool) {
+            let (n, m) = to.parts(x);
+            if !n && m > i128::MAX as u128 {
+                (i128::MAX as u128, true)
+            } else {
+                (to.raw(x), false)
+            }
+        };
+        if from == IntK::U128 && to == IntK::U128 {
+            let (l, h) = (self.k2(to.raw(lo)), self.k2(to.raw(hi)));
+            let a = self.cmp2(Cmp::Lt, false, v, l);
+            let b = self.cmp2(Cmp::Gt, false, v, h);
+            return self.b.ins().bor(a, b);
+        }
+        let big = if from == IntK::U128 {
+            Some(self.b.ins().icmp_imm_s(IntCC::SignedLessThan, v.1, 0))
+        } else {
+            None
+        };
+        let (l, lbig) = clamp(lo);
+        let (h, hbig) = clamp(hi);
+        let l = self.k2(l);
+        let mut r = if lbig {
+            let z = self.k(0);
+            self.b.ins().icmp_imm_s(IntCC::Equal, z, 0)
+        } else {
+            self.cmp2(Cmp::Lt, true, v, l)
+        };
+        if !hbig {
+            let h = self.k2(h);
+            let b = self.cmp2(Cmp::Gt, true, v, h);
+            r = self.b.ins().bor(r, b);
+        }
+        if let Some(big) = big {
+            r = self.b.ins().bor(r, big);
+        }
+        r
+    }
+    fn arith2(&mut self, op: Arith, k: IntK, a: &Op, b: &Op, part: i128) -> R<Value> {
+        let (x, y) = (self.val2(a)?, self.val2(b)?);
+        let code = self.k(op as i128 | ((k.signed() as i128) << 8) | (part << 16));
+        Ok(self.rt("segl_rt_wide", &[code, x.0, x.1, y.0, y.1]))
+    }
+    /// An index as 64 bits. A 128-bit value that does not fit becomes all ones.
+    fn index(&mut self, o: &Op) -> R<Value> {
+        let v = self.val(o)?;
+        if !self.g.prog.is_wide(&self.op_ty(o)?) {
+            return Ok(v);
+        }
+        let (l, h) = self.val2(o)?;
+        let far = self.b.ins().icmp_imm_s(IntCC::NotEqual, h, 0);
+        let ones = self.k(-1);
+        Ok(self.b.ins().select(far, ones, l))
+    }
     fn unpack(&mut self, k: FloatK, v: Value) -> Value {
         let v = if k == FloatK::F32 {
             self.b.ins().ireduce(types::I32, v)
@@ -676,6 +792,11 @@ impl<'p> C<'_, 'p, '_> {
                 self.store(p, d, 0);
                 self.store_k(d, 8, s.len() as i128);
             }
+            Op::Const(Const::Int(v, t)) if self.g.prog.is_wide(t) => {
+                let k = self.kind(t)?;
+                let v = self.k2(k.raw(*v));
+                self.put2(d, v);
+            }
             Op::Const(_) => {
                 let v = self.val(o)?;
                 self.store(v, d, 0);
@@ -869,6 +990,10 @@ impl<'p> C<'_, 'p, '_> {
     fn eq_into(&mut self, t: &Ty, a: Value, b: Value, no: Block) -> R<()> {
         if matches!(t, Ty::Str | Ty::String) {
             let c = self.compare_bytes(a, b);
+            self.jump_if(c, no);
+        } else if self.g.prog.is_wide(t) {
+            let (x, y) = (self.halves(a), self.halves(b));
+            let c = self.cmp2(Cmp::Ne, false, x, y);
             self.jump_if(c, no);
         } else if let Ty::Float(k) = t {
             let (x, y) = (self.load(a, 0), self.load(b, 0));
@@ -1123,7 +1248,7 @@ impl<'p> C<'_, 'p, '_> {
                 })?;
             }
             Builtin::VecGet => {
-                let i = self.val(&args[1])?;
+                let i = self.index(&args[1])?;
                 let n = self.load(v, 8);
                 // A negative index is huge when read as unsigned.
                 let hit = self.b.ins().icmp(IntCC::UnsignedLessThan, i, n);
@@ -1277,7 +1402,7 @@ impl<'p> C<'_, 'p, '_> {
             }
             InstKind::Slice { dst, place, lo, hi } => {
                 let el = self.g.prog.elem(&self.ty(place)?).ok_or("bad slice")?;
-                let (lo, hi) = (self.val(lo)?, self.val(hi)?);
+                let (lo, hi) = (self.index(lo)?, self.index(hi)?);
                 let (p, _) = self.base(place)?;
                 let sz = self.k(self.g.size(&el) as i128);
                 let off = self.b.ins().imul(lo, sz);
@@ -1317,6 +1442,22 @@ impl<'p> C<'_, 'p, '_> {
                 a,
                 b,
             } => {
+                if kind.wide() {
+                    let v = (
+                        self.arith2(*op, *kind, a, b, 0)?,
+                        self.arith2(*op, *kind, a, b, 1)?,
+                    );
+                    let d = self.addr(dst)?;
+                    if *mode == Mode::Checked {
+                        let o = self.arith2(*op, *kind, a, b, 2)?;
+                        self.store(o, d, 0);
+                        let inner = self.at(d, 8);
+                        self.put2(inner, v);
+                    } else {
+                        self.put2(d, v);
+                    }
+                    return Ok(());
+                }
                 let (x, y) = (self.val(a)?, self.val(b)?);
                 let (v, o) = self.arith(*op, *kind, x, y);
                 let d = self.addr(dst)?;
@@ -1366,6 +1507,10 @@ impl<'p> C<'_, 'p, '_> {
                     let (x, y) = (self.op_addr(a)?, self.op_addr(b)?);
                     let r = self.compare_bytes(x, y);
                     self.b.ins().icmp_imm_s(cond(*op, true), r, 0)
+                } else if self.g.prog.is_wide(&t) {
+                    let s = self.signed(a)?;
+                    let (x, y) = (self.val2(a)?, self.val2(b)?);
+                    self.cmp2(*op, s, x, y)
                 } else if let Ty::Float(k) = t {
                     let (x, y) = (self.val(a)?, self.val(b)?);
                     let (x, y) = (self.unpack(k, x), self.unpack(k, y));
@@ -1396,7 +1541,20 @@ impl<'p> C<'_, 'p, '_> {
                     Ty::Result(t, _) if *checked => *t,
                     t => t,
                 };
-                if matches!(from, Ty::Float(_)) || matches!(to, Ty::Float(_)) {
+                if self.g.prog.is_wide(&from) || self.g.prog.is_wide(&to) {
+                    let (fk, tk) = (self.kind(&from)?, self.kind(&to)?);
+                    let w = self.val2(a)?;
+                    if *checked {
+                        let (lo, hi) = self.g.prog.bounds(&to).ok_or("bad try_from")?;
+                        let o = self.outside2(w, fk, tk, lo, hi);
+                        let o = self.wide(o);
+                        self.store(o, d, 0);
+                        let inner = self.at(d, 8);
+                        self.store_int(inner, tk, w);
+                    } else {
+                        self.store_int(d, tk, w);
+                    }
+                } else if matches!(from, Ty::Float(_)) || matches!(to, Ty::Float(_)) {
                     let (r, ok) = self.float_convert(&from, &to, v)?;
                     if *checked {
                         let bad = self.b.ins().icmp_imm_s(IntCC::Equal, ok, 0);
@@ -1455,11 +1613,21 @@ impl<'p> C<'_, 'p, '_> {
                     self.zero(a, n);
                 }
             }
+            InstKind::CheckRange { val, lo, hi } if self.g.prog.is_wide(&self.op_ty(val)?) => {
+                let k = self.kind(&self.op_ty(val)?)?;
+                let v = self.val2(val)?;
+                let o = self.outside2(v, k, k, *lo, *hi);
+                self.fault_if(o, Fault::Range)?;
+            }
             InstKind::CheckRange { val, lo, hi } => {
                 let s = self.signed(val)?;
                 let v = self.val(val)?;
                 let o = self.outside(v, s, *lo, *hi);
                 self.fault_if(o, Fault::Range)?;
+            }
+            InstKind::CheckOverflow { op, kind, a, b } if kind.wide() => {
+                let o = self.arith2(*op, *kind, a, b, 2)?;
+                self.fault_if(o, Fault::Overflow)?;
             }
             InstKind::CheckOverflow { op, kind, a, b } => {
                 let (x, y) = (self.val(a)?, self.val(b)?);
@@ -1468,6 +1636,10 @@ impl<'p> C<'_, 'p, '_> {
             }
             InstKind::CheckDivZero { val } => {
                 let mut v = self.val(val)?;
+                if self.g.prog.is_wide(&self.op_ty(val)?) {
+                    let (l, h) = self.val2(val)?;
+                    v = self.b.ins().bor(l, h);
+                }
                 if let Ty::Float(k) = self.op_ty(val)? {
                     // Both zeros count.
                     let m = self.k((k.sign() - 1) as i128);
@@ -1477,7 +1649,7 @@ impl<'p> C<'_, 'p, '_> {
                 self.fault_if(o, Fault::DivZero)?;
             }
             InstKind::CheckBounds { idx, place } => {
-                let i = self.val(idx)?;
+                let i = self.index(idx)?;
                 let n = self.len(place)?;
                 // A negative index is huge when read as unsigned.
                 let o = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, i, n);

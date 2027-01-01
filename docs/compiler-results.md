@@ -28,8 +28,8 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | Tests | Count | Passed |
 |---|---|---|
 | `tests/compile-pass` files | 123 | 123 |
-| `tests/compile-fail` files | 462 | 462 |
-| `tests/run` files, 146 of them expecting a fault | 256 | 256 |
+| `tests/compile-fail` files | 471 | 471 |
+| `tests/run` files, 157 of them expecting a fault | 269 | 269 |
 | `tests/projects` folders, with 56 `.segl` files | 23 | 23 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
@@ -88,7 +88,7 @@ No example needs an unsupported feature. `examples/first_program` is a program. 
 
 ## Supported
 
-Integers up to 64 bits, `f32`, `f64`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+Integers up to 128 bits, `f32`, `f64`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
 
 ## Not supported yet
 
@@ -100,7 +100,8 @@ These give `not supported yet` with a position and exit code 1.
 - `Secret<T>`
 - Fixed-point types and record layout
 - Generics
-- `i128`, `u128`, `Duration` and `Instant`
+- Conversion between 128-bit integers and floats
+- `Duration` and `Instant`
 - Named arguments, tuple patterns in `for`
 - Default trait methods and contracts on trait methods
 - Recursive types, and `new` types whose base is not an integer
@@ -720,6 +721,15 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T31-3 | E0201 at 7:16 | E0201 at 7:16 |
 | T31-4 | E0201 at 7:16 | E0201 at 7:16 |
 | T31-5 | E0201 at 7:16 | E0201 at 7:16 |
+| T32-14 | E0202 at 7:22 | E0202 at 7:22 |
+| T32-15 | E0202 at 7:22 | E0202 at 7:22 |
+| T32-16 | E0202 at 7:22 | E0202 at 7:22 |
+| T32-17 | E0202 at 7:22 | E0202 at 7:22 |
+| T32-18 | E0201 at 7:16 | E0201 at 7:16 |
+| T32-19 | E0201 at 7:18 | E0201 at 7:18 |
+| T32-20 | E0201 at 7:16 | E0201 at 7:16 |
+| T32-21 | E0302 at 9:7 | E0302 at 9:7 |
+| T32-22 | E0202 at 6:25 | E0202 at 6:25 |
 | VEC-4 | E0303 at 11:15 | E0303 at 11:15 |
 | X2-1 | E0002 at 7:11 | E0002 at 7:11 |
 | X9-90 | E0001 at 6:7 | E0001 at 6:7 |
@@ -973,6 +983,19 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T29-2 | fault F-DIVZERO | fault F-DIVZERO |
 | T30-1 | run-pass | run-pass |
 | T31-1 | run-pass | run-pass |
+| T32-1 | run-pass | run-pass |
+| T32-2 | run-pass | run-pass |
+| T32-3 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T32-4 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T32-5 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T32-6 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T32-7 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T32-8 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T32-9 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T32-10 | fault F-DIVZERO | fault F-DIVZERO |
+| T32-11 | fault F-BOUNDS | fault F-BOUNDS |
+| T32-12 | fault F-BOUNDS | fault F-BOUNDS |
+| T32-13 | fault F-RANGE | fault F-RANGE |
 | VEC-1 | run-pass | run-pass |
 | VEC-2 | run-pass | run-pass |
 | VEC-3 | run-pass | run-pass |

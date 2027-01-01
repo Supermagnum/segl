@@ -231,29 +231,53 @@ fn simple(t: &Type) -> Option<&str> {
     }
 }
 
-pub fn int_lit(s: &str) -> Option<i128> {
-    let v = if let Some(h) = s.strip_prefix("0x") {
-        u128::from_str_radix(h, 16).ok()?
+fn mag_lit(s: &str) -> Option<u128> {
+    if let Some(h) = s.strip_prefix("0x") {
+        u128::from_str_radix(h, 16).ok()
     } else if let Some(b) = s.strip_prefix("0b") {
-        u128::from_str_radix(b, 2).ok()?
+        u128::from_str_radix(b, 2).ok()
     } else {
-        s.parse::<u128>().ok()?
-    };
-    i128::try_from(v).ok()
+        s.parse::<u128>().ok()
+    }
 }
 
-/// Value of an integer literal, with an optional minus sign.
-pub fn lit_value(e: &Expr) -> Option<i128> {
+pub fn int_lit(s: &str) -> Option<i128> {
+    i128::try_from(mag_lit(s)?).ok()
+}
+
+/// Sign and magnitude of an integer literal. The magnitude is `None` above 128 bits.
+pub fn lit_parts(e: &Expr) -> Option<(bool, Option<u128>)> {
     match &e.kind {
-        ExprKind::Literal(Literal::Int(s)) => Some(int_lit(s).unwrap_or(i128::MAX)),
+        ExprKind::Literal(Literal::Int(s)) => Some((false, mag_lit(s))),
         ExprKind::Unary {
             op: UnaryOp::Neg,
             expr,
         } => match &expr.kind {
-            ExprKind::Literal(Literal::Int(s)) => Some(-int_lit(s).unwrap_or(i128::MAX)),
+            ExprKind::Literal(Literal::Int(s)) => Some((true, mag_lit(s))),
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// Value of an integer literal, with an optional minus sign.
+pub fn lit_value(e: &Expr) -> Option<i128> {
+    let (neg, m) = lit_parts(e)?;
+    Some(
+        m.and_then(|m| IntK::I128.make(neg, m))
+            .unwrap_or(if neg { i128::MIN } else { i128::MAX }),
+    )
+}
+
+/// The stored value of a literal in a 128-bit type.
+pub fn wide_lit(e: &Expr, k: IntK) -> R<i128> {
+    match lit_parts(e) {
+        Some((neg, Some(m))) if k.make(neg, m).is_some() => Ok(k.make(neg, m).unwrap()),
+        _ => err(
+            "E0202",
+            format!("constant outside the range of {}", k.name()),
+            e.pos,
+        ),
     }
 }
 
@@ -937,7 +961,7 @@ impl Cx {
                 } else if IntK::I64.fits(lo) && IntK::I64.fits(hi) {
                     IntK::I64
                 } else {
-                    return unsupported("128-bit integers", t.pos);
+                    IntK::I128
                 };
                 self.prog.defs[id].copy = true;
                 DefKind::Range { base, lo, hi }
@@ -947,6 +971,7 @@ impl Cx {
                     return unsupported("new type whose base is not an integer", base.pos);
                 };
                 let (lo, hi) = match range {
+                    Some((a, b)) if k == IntK::U128 => (self.const_u128(a)?, self.const_u128(b)?),
                     Some((a, b)) => (self.const_int(a)?, self.const_int(b)?),
                     None => (k.min(), k.max()),
                 };
@@ -1049,7 +1074,7 @@ impl Cx {
 
     fn layout(&mut self, l: &Type, fields: &[Field], pos: Pos) -> R<()> {
         let width = match simple(l).and_then(IntK::parse) {
-            Some(k) if !k.signed() && k != IntK::Usize => k.bits() as i128,
+            Some(k) if !k.signed() && k != IntK::Usize && !k.wide() => k.bits() as i128,
             _ => return err("E0205", "layout type must be u8, u16, u32 or u64", l.pos),
         };
         let mut used = vec![false; width as usize];
@@ -1085,7 +1110,7 @@ impl Cx {
         if *depth > 64 {
             return err("", "type is nested too deeply", pos);
         }
-        let mut size: u64 = 8;
+        let mut size: u64 = if self.prog.is_wide(t) { 16 } else { 8 };
         let add = |s: &mut u64, x: u64| *s = s.saturating_add(x);
         match t {
             Ty::Def(d) => {
@@ -1224,7 +1249,6 @@ impl Cx {
             a.push(Box::new(self.resolve_inner(x)?));
         }
         Ok(match n {
-            "i128" | "u128" => return unsupported("128-bit integers", pos),
             "f32" => Ty::Float(FloatK::F32),
             "f64" => Ty::Float(FloatK::F64),
             "Duration" | "Instant" => return unsupported("Duration and Instant", pos),
@@ -1282,6 +1306,13 @@ impl Cx {
                 if vt != t && vt != Ty::Unknown && !self.storable(&vt, &t) {
                     return err("E0201", "constant type mismatch", c.value.pos);
                 }
+                let v = if vt == Ty::Unknown && self.prog.int_kind(&t) == Some(IntK::U128) {
+                    IntK::U128
+                        .make(v < 0, v.unsigned_abs())
+                        .unwrap_or(i128::MIN)
+                } else {
+                    v
+                };
                 if v < lo || v > hi {
                     return err("E0202", "constant outside its range", c.value.pos);
                 }
@@ -1310,8 +1341,28 @@ impl Cx {
         }
     }
 
+    fn const_u128(&mut self, e: &Expr) -> R<i128> {
+        let t = Ty::Int(IntK::U128);
+        match self.const_eval(e, Some(&t))? {
+            Const::Int(v, vt) if vt == t => Ok(v),
+            Const::Int(v, vt) => {
+                let k = self.prog.int_kind(&vt).unwrap_or(IntK::I128);
+                let (n, m) = k.parts(v);
+                IntK::U128.make(n, m).map_or_else(
+                    || err("E0202", "range does not fit the base type", e.pos),
+                    Ok,
+                )
+            }
+            _ => err("E0201", "expected an integer constant", e.pos),
+        }
+    }
+
     fn const_int(&mut self, e: &Expr) -> R<i128> {
         match self.const_eval(e, None)? {
+            Const::Int(v, vt) if self.prog.int_kind(&vt) == Some(IntK::U128) => {
+                i128::try_from(IntK::U128.raw(v))
+                    .or_else(|_| err("E0202", "constant outside its range", e.pos))
+            }
             Const::Int(v, _) => Ok(v),
             _ => err("E0201", "expected an integer constant", e.pos),
         }
@@ -1329,10 +1380,13 @@ impl Cx {
         if matches!(want, Some(Ty::Float(_))) && matches!(e.kind, ExprKind::Binary { .. }) {
             return unsupported("floating-point arithmetic in a constant", e.pos);
         }
-        if let Some(v) = lit_value(e) {
-            if v.unsigned_abs() > 1u128 << 100 {
-                return err("E0202", "constant outside its range", e.pos);
+        if let Some((neg, m)) = lit_parts(e) {
+            if let Some(w) = want.filter(|w| self.prog.int_kind(w) == Some(IntK::U128)) {
+                return Ok(Const::Int(wide_lit(e, IntK::U128)?, w.clone()));
             }
+            let Some(v) = m.and_then(|m| IntK::I128.make(neg, m)) else {
+                return err("E0202", "constant outside its range", e.pos);
+            };
             return Ok(Const::Int(v, Ty::Unknown));
         }
         match &e.kind {

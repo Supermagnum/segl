@@ -1,0 +1,11 @@
+-- test: T32-11
+-- expect: fault
+-- fault: F-BOUNDS
+container body Test
+
+   test "t" is
+      let xs := [1, 2]
+      let i: u128 := 18446744073709551616
+      let y := xs[i]
+   end
+end

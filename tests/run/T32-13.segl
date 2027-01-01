@@ -1,0 +1,11 @@
+-- test: T32-13
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type R is range 0 .. 1267650600228229401496703205376
+   test "t" is
+      let r: R := 1267650600228229401496703205376
+      let s: R := r + 1
+   end
+end

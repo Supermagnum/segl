@@ -1,0 +1,10 @@
+-- test: T32-10
+-- expect: fault
+-- fault: F-DIVZERO
+container body Test
+
+   test "t" is
+      let x: u128 := 5
+      let y := x / 0
+   end
+end

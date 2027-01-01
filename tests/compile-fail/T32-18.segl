@@ -1,0 +1,9 @@
+-- test: T32-18
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn f(a: u128) is
+      let x := i128.from(a)
+   end
+end

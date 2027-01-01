@@ -1,0 +1,9 @@
+-- test: T32-19
+-- expect: compile-fail
+-- error: E0201 at 7:18
+container body Test
+
+   fn f(a: i128, b: u128) is
+      let x := a + b
+   end
+end

@@ -1,0 +1,7 @@
+-- test: T32-22
+-- expect: compile-fail
+-- error: E0202 at 6:25
+container body Test
+
+   type R is range 0 .. 170141183460469231731687303715884105728
+end
