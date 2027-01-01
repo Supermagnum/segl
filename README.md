@@ -2,6 +2,8 @@
 
 Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It is based on Rust and Ada. From Rust it takes ownership, and from Ada it takes range types and contracts. It adds signed containers to these. Segl has its own compiler. That compiler checks Segl, lowers it to SIR, and produces machine code. It is written in Rust for now. A user of a finished compiler does not need Rust.
 
+New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
+
 Status: the specification is a draft. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `C6` (`E0404`) is not checked. `Vec` and `String` are checked but do not run yet. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
@@ -142,6 +144,7 @@ Read [SPECIFICATION.md](SPECIFICATION.md) section 15. A language or format chang
 
 ## Where to read next
 
+- [docs/segl-for-dummies.md](docs/segl-for-dummies.md) for an introduction for non-programmers
 - [SPECIFICATION.md](SPECIFICATION.md) for the language, containers and tools
 - [docs/completeness-report.md](docs/completeness-report.md) for gaps and their status
 - [docs/decisions.md](docs/decisions.md) for decisions and open questions
