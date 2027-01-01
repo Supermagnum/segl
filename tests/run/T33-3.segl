@@ -1,0 +1,10 @@
+-- test: T33-3
+-- expect: fault
+-- fault: F-OVERFLOW
+container body Test
+
+   test "t" is
+      let mut d := 1ms
+      d -= 2ms
+   end
+end

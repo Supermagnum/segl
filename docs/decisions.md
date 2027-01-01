@@ -109,6 +109,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B34 | A method may take `self` by value. | `M34` | Used |
 | B35 | `f32` and `f64` are defined, with one fixed NaN pattern. | `T28` to `T31` | Used |
 | B36 | `i128` and `u128` are supported. | `T32` | Used |
+| B37 | `Duration` is supported. Overflow is a fault. | `T33` | Used |
 
 ## Open questions
 
@@ -298,6 +299,8 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V117 | A range bound outside `i128` is `E0202`. | Provisional |
 | V118 | Conversion between 128-bit integers and floats is not supported yet. | Provisional |
 | V119 | Machine code does 128-bit arithmetic in the runtime `tools/segl-rt`. | Provisional |
+| V120 | `Duration` is an unsigned 64-bit count of nanoseconds. A result below zero is `F-OVERFLOW`. | Provisional |
+| V121 | `Duration` has only `+`, `-` and comparisons. It has no conversions and cannot be a `for` bound. | Provisional |
 
 ## Crates used by the compiler
 

@@ -1,0 +1,9 @@
+-- test: T33-9
+-- expect: compile-fail
+-- error: E0201 at 7:21
+container body Test
+
+   fn f() is
+      let e: u64 := 5ms
+   end
+end

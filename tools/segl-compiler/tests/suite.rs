@@ -210,7 +210,7 @@ fn unsupported_features_say_so_with_a_position() {
         (body("fn f<T>(x: T) is\nend"), "generics", 2),
         (body("fn f(x: i128) is\nlet _ := f64.try_from(x)\nend"), "128-bit", 3),
         (body("const K: f64 := 1.0 + 2.0"), "floating-point arithmetic", 2),
-        (func("let x := 5ms"), "Duration", 3),
+        (body("fn f(x: Instant) is\nend"), "Instant", 2),
         (func("loop every 5ms\nend"), "loop every", 3),
         (
             body("fn g(a: i32) is\nend\nfn f() is\ng(a: 1)\nend"),

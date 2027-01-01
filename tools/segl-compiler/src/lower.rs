@@ -1004,6 +1004,7 @@ impl<'a> L<'a> {
         let hint = self.arith_hint(&t);
         let (b, bt) = self.expr(rhs, Some(&hint))?;
         let (rt, rk) = self.arith_ty(&t, &bt, at)?;
+        self.dur_op(a, rk, at)?;
         let v = self.arith(a, Mode::Trap, rk, cur, b, rt, at);
         let (src, _) = self.coerce(v, &t, at, None)?;
         self.emit(InstKind::Assign { dst: p, src }, at);
@@ -1077,7 +1078,7 @@ impl<'a> L<'a> {
                 );
             }
             let t = a.1.clone();
-            let Some(k) = self.cx.prog.int_kind(&t) else {
+            let Some(k) = self.cx.prog.number(&t) else {
                 return err("E0201", "for bounds must be integers", start.pos);
             };
             let Some(name) = bind_name(pattern).or(if *pattern == Pattern::Wild {
@@ -1811,7 +1812,7 @@ impl<'a> L<'a> {
     fn index(&mut self, e: &Expr) -> R<Op> {
         let (op, t) = self.expr(e, None)?;
         let ok = match &t {
-            Ty::Int(_) => true,
+            Ty::Int(k) => *k != IntK::Dur,
             Ty::Def(d) => matches!(self.cx.prog.defs[*d].kind, DefKind::Range { .. }),
             _ => false,
         };
@@ -1936,7 +1937,7 @@ impl<'a> L<'a> {
     // ----- expressions -----
 
     fn literal(&self, v: i128, want: Option<&Ty>, pos: Pos) -> R<V> {
-        if let Some(w @ Ty::Float(_)) = want {
+        if let Some(w @ (Ty::Float(_) | Ty::Int(IntK::Dur))) = want {
             return self.mismatch(w, &Ty::Int(IntK::I32), pos);
         }
         let t = match want {
@@ -1966,6 +1967,20 @@ impl<'a> L<'a> {
 
     fn is_new(&self, t: &Ty) -> bool {
         matches!(t, Ty::Def(d) if matches!(self.cx.prog.defs[*d].kind, DefKind::New { .. }))
+    }
+
+    fn number(&self, t: &Ty) -> Option<IntK> {
+        match t {
+            Ty::Int(k) if *k != IntK::Dur => Some(*k),
+            _ => None,
+        }
+    }
+
+    fn dur_op(&self, op: Arith, k: IntK, pos: Pos) -> R<()> {
+        if k == IntK::Dur && !matches!(op, Arith::Add | Arith::Sub) {
+            return err("E0201", "Duration allows only + and -", pos);
+        }
+        Ok(())
     }
 
     fn arith_ty(&self, a: &Ty, b: &Ty, pos: Pos) -> R<(Ty, IntK)> {
@@ -2178,7 +2193,7 @@ impl<'a> L<'a> {
                 Literal::False => Ok((Op::Const(Const::Bool(false)), Ty::Bool)),
                 Literal::String(s) => Ok((Op::Const(Const::Str(s.clone())), Ty::Str)),
                 Literal::Decimal(_) => err("E0202", "constant outside its range", pos),
-                Literal::Duration(_) => unsupported("Duration and Instant", pos),
+                Literal::Duration(s) => Ok((Op::Const(duration(s, pos)?), Ty::Int(IntK::Dur))),
                 Literal::Int(_) => err("E0202", "constant outside its range", pos),
             },
             ExprKind::Name(p) => {
@@ -2431,7 +2446,7 @@ impl<'a> L<'a> {
             }
             UnaryOp::BitNot => {
                 let v = self.expr(x, want)?;
-                let Ty::Int(k) = v.1 else {
+                let Some(k) = self.number(&v.1) else {
                     return err("E0201", "~ needs an integer", pos);
                 };
                 let ones = if k.signed() || k.wide() { -1 } else { k.max() };
@@ -2605,7 +2620,7 @@ impl<'a> L<'a> {
                     }
                 }
                 let (a, b) = self.pair(l, r, want)?;
-                let Ty::Int(k) = a.1 else {
+                let Some(k) = self.number(&a.1) else {
                     return err("E0201", "bit operators need integers", pos);
                 };
                 if a.1 != b.1 {
@@ -2634,6 +2649,7 @@ impl<'a> L<'a> {
                     return self.float(o, a, b, pos);
                 }
                 let (rt, k) = self.arith_ty(&a.1, &b.1, pos)?;
+                self.dur_op(o, k, pos)?;
                 let a = self.fix(a, pos);
                 let b = self.fix(b, pos);
                 Ok(self.arith(o, Mode::Trap, k, a, b, rt, pos))
@@ -2830,7 +2846,7 @@ impl<'a> L<'a> {
                             _ => None,
                         };
                         let (a, b) = self.pair(&args[0].value, &args[1].value, h.as_ref())?;
-                        let Ty::Int(k) = a.1 else {
+                        let Some(k) = self.number(&a.1) else {
                             return err("E0201", format!("{n} needs integers"), pos);
                         };
                         if a.1 != b.1 {
@@ -2905,7 +2921,7 @@ impl<'a> L<'a> {
             return err("E0201", format!("{name} takes one argument"), pos);
         }
         let to = self.cx.named(tn, &[], pos)?;
-        if self.cx.prog.bounds(&to).is_none() && !matches!(to, Ty::Float(_)) {
+        if self.cx.prog.number(&to).is_none() && !matches!(to, Ty::Float(_)) {
             return err("E0201", format!("{tn} has no {name}"), pos);
         }
         let (a, from) = self.expr(&args[0].value, None)?;
@@ -2915,7 +2931,7 @@ impl<'a> L<'a> {
                 return unsupported("conversion between 128-bit integers and floats", pos);
             }
             let checked = name == "try_from";
-            let num = |t: &Ty| matches!(t, Ty::Float(_)) || self.cx.prog.int_kind(t).is_some();
+            let num = |t: &Ty| matches!(t, Ty::Float(_)) || self.cx.prog.number(t).is_some();
             if !num(&from) {
                 return err(
                     "E0201",
@@ -2942,7 +2958,7 @@ impl<'a> L<'a> {
             self.emit(InstKind::Convert { dst, a, checked }, pos);
             return Ok(out);
         }
-        let Some(_) = self.cx.prog.bounds(&from) else {
+        let Some(_) = self.cx.prog.number(&from) else {
             return err(
                 "E0201",
                 format!("cannot convert {} to {tn}", self.tn(&from)),

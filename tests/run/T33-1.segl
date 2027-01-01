@@ -1,0 +1,39 @@
+-- test: T33-1
+-- expect: run-pass
+container body Test
+
+   const K: Duration := 2s
+   const J: Duration := K + 500ms
+   type P is record
+      d: Duration
+   end
+   impl Copy for P
+   end
+   fn g(d: &mut Duration)
+      pre *d < 1s
+      post *d == old(*d) + 1ms
+   is
+      *d += 1ms
+   end
+   test "t" is
+      assert(1000ns == 1us)
+      assert(1000us == 1ms)
+      assert(1000 ms == 1s)
+      assert(J == 2500ms)
+      assert(1s - 1ms == 999ms)
+      assert(1ms < 1s and 1s >= 1000ms and 2s > 1s and 1ns <= 1ns and 1s != 2s)
+      let mut d := 5ms
+      let c := d
+      g(&mut d)
+      d -= 1ms
+      assert(c == d)
+      let p := P { d: d }
+      let q := p
+      assert(p == q)
+      match d is
+         when 5000us => ()
+         when _ => assert(false)
+      end
+      assert(18446744073709551615ns > 18446744073s)
+   end
+end

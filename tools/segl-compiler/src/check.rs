@@ -320,6 +320,21 @@ pub fn float_value(e: &Expr, k: FloatK) -> R<Const> {
     }
 }
 
+/// Nanoseconds in a duration literal.
+pub fn duration(s: &str, pos: Pos) -> R<Const> {
+    let at = s.trim_end_matches(['n', 'u', 'm', 's', ' ']).len();
+    let scale = match s[at..].trim() {
+        "ns" => 1,
+        "us" => 1_000,
+        "ms" => 1_000_000,
+        _ => 1_000_000_000u128,
+    };
+    match mag_lit(&s[..at]).and_then(|v| v.checked_mul(scale)) {
+        Some(v) if v <= u64::MAX as u128 => Ok(Const::Int(v as i128, Ty::Int(IntK::Dur))),
+        _ => err("E0202", "constant outside the range of Duration", pos),
+    }
+}
+
 fn delta_ok(e: &Expr) -> bool {
     let pow = |mut v: u128| {
         if v == 0 {
@@ -967,7 +982,7 @@ impl Cx {
                 DefKind::Range { base, lo, hi }
             }
             TypeDef::New { base, range } => {
-                let Ty::Int(k) = self.resolve(base)? else {
+                let Some(k) = Some(self.resolve(base)?).and_then(|t| self.prog.number(&t)) else {
                     return unsupported("new type whose base is not an integer", base.pos);
                 };
                 let (lo, hi) = match range {
@@ -1251,7 +1266,8 @@ impl Cx {
         Ok(match n {
             "f32" => Ty::Float(FloatK::F32),
             "f64" => Ty::Float(FloatK::F64),
-            "Duration" | "Instant" => return unsupported("Duration and Instant", pos),
+            "Duration" => Ty::Int(IntK::Dur),
+            "Instant" => return unsupported("Instant", pos),
             "Secret" => return unsupported("Secret", pos),
             "Sender" | "Receiver" => return unsupported("channels", pos),
             "Channel_Error" => return unsupported("channels", pos),
@@ -1303,6 +1319,9 @@ impl Cx {
         let v = match v {
             Const::Int(v, vt) => {
                 let (lo, hi) = self.prog.bounds(&t).unwrap_or((0, 0));
+                if vt == Ty::Unknown && t == Ty::Int(IntK::Dur) {
+                    return err("E0201", "constant type mismatch", c.value.pos);
+                }
                 if vt != t && vt != Ty::Unknown && !self.storable(&vt, &t) {
                     return err("E0201", "constant type mismatch", c.value.pos);
                 }
@@ -1363,6 +1382,9 @@ impl Cx {
                 i128::try_from(IntK::U128.raw(v))
                     .or_else(|_| err("E0202", "constant outside its range", e.pos))
             }
+            Const::Int(_, Ty::Int(IntK::Dur)) => {
+                err("E0201", "expected an integer constant", e.pos)
+            }
             Const::Int(v, _) => Ok(v),
             _ => err("E0201", "expected an integer constant", e.pos),
         }
@@ -1394,7 +1416,7 @@ impl Cx {
             ExprKind::Literal(Literal::False) => Ok(Const::Bool(false)),
             ExprKind::Literal(Literal::String(s)) => Ok(Const::Str(s.clone())),
 
-            ExprKind::Literal(Literal::Duration(_)) => unsupported("Duration and Instant", e.pos),
+            ExprKind::Literal(Literal::Duration(s)) => duration(s, e.pos),
             ExprKind::Name(p) if self.is_const(&p[0]) => Ok(self.const_named(&p[0], e.pos)?.0),
             ExprKind::Name(p) => err("E0101", format!("unknown constant {}", p[0]), e.pos),
             ExprKind::Binary { op, left, right } => {
@@ -1423,6 +1445,16 @@ impl Cx {
                 } else {
                     t
                 };
+                let dur = Ty::Int(IntK::Dur);
+                if (t == dur || tx == dur || ty == dur)
+                    && (tx != dur || ty != dur || !matches!(a, Arith::Add | Arith::Sub))
+                {
+                    return err(
+                        "E0201",
+                        "Duration allows only + and - on two durations",
+                        e.pos,
+                    );
+                }
                 let k = match &t {
                     Ty::Int(k) => *k,
                     Ty::Unknown => IntK::I64,

@@ -1,0 +1,9 @@
+-- test: T33-7
+-- expect: compile-fail
+-- error: E0201 at 7:20
+container body Test
+
+   fn f(d: Duration) is
+      let e := d + 1
+   end
+end

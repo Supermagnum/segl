@@ -18,6 +18,8 @@ pub enum IntK {
     I128,
     /// Stored in an `i128` with the top bit flipped, so that the order holds.
     U128,
+    /// `Duration` in nanoseconds, stored as a `u64`.
+    Dur,
 }
 
 const TOP: u128 = 1 << 127;
@@ -39,6 +41,7 @@ impl IntK {
     pub fn name(self) -> &'static str {
         [
             "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "i128", "u128",
+            "Duration",
         ][self as usize]
     }
     pub fn parse(s: &str) -> Option<IntK> {
@@ -48,7 +51,7 @@ impl IntK {
         (self as usize) < 4 || self == IntK::I128
     }
     pub fn bits(self) -> u32 {
-        [8, 16, 32, 64, 8, 16, 32, 64, 64, 128, 128][self as usize]
+        [8, 16, 32, 64, 8, 16, 32, 64, 64, 128, 128, 64][self as usize]
     }
     pub fn wide(self) -> bool {
         self.bits() == 128
@@ -426,11 +429,15 @@ impl Program {
     pub fn float_lossless(&self, from: &Ty, to: &Ty) -> bool {
         match (from, to) {
             (Ty::Float(a), Ty::Float(b)) => a == b || *b == FloatK::F64,
-            (_, Ty::Float(b)) if !self.is_wide(from) => self
+            (_, Ty::Float(b)) if !self.is_wide(from) && self.number(from).is_some() => self
                 .bounds(from)
                 .is_some_and(|(lo, hi)| lo >= -b.exact() && hi <= b.exact()),
             _ => false,
         }
+    }
+    /// The integer type, leaving out `Duration`.
+    pub fn number(&self, t: &Ty) -> Option<IntK> {
+        self.int_kind(t).filter(|k| *k != IntK::Dur)
     }
     pub fn is_wide(&self, t: &Ty) -> bool {
         self.int_kind(t).is_some_and(|k| k.wide())

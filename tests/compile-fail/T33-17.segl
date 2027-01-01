@@ -1,0 +1,7 @@
+-- test: T33-17
+-- expect: compile-fail
+-- error: E0202 at 6:28
+container body Test
+
+   const K: Duration := 0s - 1s
+end

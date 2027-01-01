@@ -1,0 +1,10 @@
+-- test: T33-2
+-- expect: fault
+-- fault: F-OVERFLOW
+container body Test
+
+   test "t" is
+      let d := 18446744073709551615ns
+      let e := d + 1ns
+   end
+end

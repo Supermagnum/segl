@@ -28,8 +28,8 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | Tests | Count | Passed |
 |---|---|---|
 | `tests/compile-pass` files | 123 | 123 |
-| `tests/compile-fail` files | 471 | 471 |
-| `tests/run` files, 157 of them expecting a fault | 269 | 269 |
+| `tests/compile-fail` files | 486 | 486 |
+| `tests/run` files, 159 of them expecting a fault | 272 | 272 |
 | `tests/projects` folders, with 56 `.segl` files | 23 | 23 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
@@ -88,7 +88,7 @@ No example needs an unsupported feature. `examples/first_program` is a program. 
 
 ## Supported
 
-Integers up to 128 bits, `f32`, `f64`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
 
 ## Not supported yet
 
@@ -101,12 +101,12 @@ These give `not supported yet` with a position and exit code 1.
 - Fixed-point types and record layout
 - Generics
 - Conversion between 128-bit integers and floats
-- `Duration` and `Instant`
+- `Instant`
 - Named arguments, tuple patterns in `for`
 - Default trait methods and contracts on trait methods
 - Recursive types, and `new` types whose base is not an integer
 - `\x` escapes above `7f`
-- Constants other than integers, floats, `bool` and `str`, floating-point arithmetic in constants, operators in constants other than `+ - * / %`, arithmetic on range and `new` types in constants, and constants in patterns
+- Constants other than integers, floats, `Duration`, `bool` and `str`, floating-point arithmetic in constants, operators in constants other than `+ - * / %`, arithmetic on range and `new` types in constants, and constants in patterns
 - Function bodies and tests in a specification file
 - Invariant checks for a type the checker cannot walk
 - Targets `xous-rv32`, `linux-arm64` and `linux-rv64`
@@ -730,6 +730,21 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T32-20 | E0201 at 7:16 | E0201 at 7:16 |
 | T32-21 | E0302 at 9:7 | E0302 at 9:7 |
 | T32-22 | E0202 at 6:25 | E0202 at 6:25 |
+| T33-4 | E0202 at 7:16 | E0202 at 7:16 |
+| T33-5 | E0201 at 7:18 | E0201 at 7:18 |
+| T33-6 | E0201 at 7:18 | E0201 at 7:18 |
+| T33-7 | E0201 at 7:20 | E0201 at 7:20 |
+| T33-8 | E0201 at 7:16 | E0201 at 7:16 |
+| T33-9 | E0201 at 7:21 | E0201 at 7:21 |
+| T33-10 | E0201 at 7:26 | E0201 at 7:26 |
+| T33-11 | E0201 at 7:16 | E0201 at 7:16 |
+| T33-12 | E0201 at 7:16 | E0201 at 7:16 |
+| T33-13 | E0201 at 7:16 | E0201 at 7:16 |
+| T33-14 | E0201 at 8:19 | E0201 at 8:19 |
+| T33-15 | E0201 at 7:18 | E0201 at 7:18 |
+| T33-16 | E0302 at 9:7 | E0302 at 9:7 |
+| T33-17 | E0202 at 6:28 | E0202 at 6:28 |
+| T33-18 | E0201 at 8:7 | E0201 at 8:7 |
 | VEC-4 | E0303 at 11:15 | E0303 at 11:15 |
 | X2-1 | E0002 at 7:11 | E0002 at 7:11 |
 | X9-90 | E0001 at 6:7 | E0001 at 6:7 |
@@ -996,6 +1011,9 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T32-11 | fault F-BOUNDS | fault F-BOUNDS |
 | T32-12 | fault F-BOUNDS | fault F-BOUNDS |
 | T32-13 | fault F-RANGE | fault F-RANGE |
+| T33-1 | run-pass | run-pass |
+| T33-2 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T33-3 | fault F-OVERFLOW | fault F-OVERFLOW |
 | VEC-1 | run-pass | run-pass |
 | VEC-2 | run-pass | run-pass |
 | VEC-3 | run-pass | run-pass |

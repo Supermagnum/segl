@@ -1,0 +1,10 @@
+-- test: T33-14
+-- expect: compile-fail
+-- error: E0201 at 8:19
+container body Test
+
+   fn f() is
+      let xs := [1]
+      let e := xs[1ns]
+   end
+end

@@ -1,0 +1,9 @@
+-- test: T33-6
+-- expect: compile-fail
+-- error: E0201 at 7:18
+container body Test
+
+   fn f(d: Duration) is
+      let e := d / 2s
+   end
+end

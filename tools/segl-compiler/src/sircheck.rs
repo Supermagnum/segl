@@ -272,6 +272,11 @@ impl C<'_> {
                     "arithmetic on another type",
                 )?;
                 let d = self.whole(dst)?;
+                need(
+                    *kind != IntK::Dur
+                        || (*mode == Mode::Trap && matches!(op, Arith::Add | Arith::Sub)),
+                    "bad Duration arithmetic",
+                )?;
                 if op.divides() {
                     need(
                         before
@@ -353,7 +358,7 @@ impl C<'_> {
                 if matches!(from, Ty::Float(_)) || matches!(to, Ty::Float(_)) {
                     let num = |t: &Ty| {
                         matches!(t, Ty::Float(_))
-                            || (self.prog.int_kind(t).is_some() && !self.prog.is_wide(t))
+                            || (self.prog.number(t).is_some() && !self.prog.is_wide(t))
                     };
                     need(num(&from) && num(&to), "bad conversion")?;
                     return need(
@@ -369,6 +374,10 @@ impl C<'_> {
                         "bad try_from",
                     );
                 }
+                need(
+                    self.prog.number(&from).is_some() && self.prog.number(&d).is_some(),
+                    "bad conversion",
+                )?;
                 let (lo, hi) = self.prog.bounds(&d).ok_or("expected an integer")?;
                 if self.prog.covers(&from, &d) {
                     return Ok(());

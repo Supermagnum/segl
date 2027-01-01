@@ -1,0 +1,9 @@
+-- test: T33-12
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn f(d: Duration) is
+      let e := wrapping_add(d, d)
+   end
+end
