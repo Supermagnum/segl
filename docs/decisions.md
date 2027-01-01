@@ -244,6 +244,10 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V83 | The runtime reserves 1 GiB of address space for the stack. Running out of it is `F-POOL`. A function with more than 64 MiB of local values is not supported yet. | Provisional |
 | V84 | The runtime applies relative relocations itself at start-up. Any other relocation, or a panic in the runtime, ends the process with exit code 5. | Provisional |
 | V85 | The compiler tests link each test file once with `segl_compiler::native::link_tests` and select a test by argument. `seglc test` still uses the interpreter. | Provisional |
+| V86 | One `Vec` holds at most 67108864 elements and one `String` at most 67108864 bytes. More is `F-POOL` in the interpreter and in native code. Native code also raises `F-POOL` when the system refuses memory. | Provisional |
+| V87 | Native `Vec` and `String` buffers start at 4 items and double. `clear` keeps the buffer. Small freed blocks are reused, and blocks over 128 KiB go back to the system. | Provisional |
+| V88 | A SIR store into a field, an element or a referenced value drops the old value. A store into a whole slot needs a `drop` first. The SIR checker refuses a copy of a value that owns memory. | Provisional |
+| V89 | The interpreter and the test runtime treat memory left at the end of a function or test as an internal error. A fault frees nothing (`F2`). | Provisional |
 
 ## Crates used by the compiler
 

@@ -1,0 +1,27 @@
+-- test: M18-31
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+   fn grow(x: String) -> String is
+      let mut y := x
+      y.push_str("+")
+      return y
+   end
+   test "t" is
+      let mut a := s("a")
+      a := grow(a)
+      assert(a.len() == 2)
+      let mut v := Vec.new()
+      v.push(s("q"))
+      v.push(grow(s("r")))
+   end
+end

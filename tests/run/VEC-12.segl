@@ -1,0 +1,34 @@
+-- test: VEC-12
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let mut v := Vec.new()
+      v.push(s("one"))
+      v.push(s("two"))
+      v.push(s("three"))
+      match v.pop() is
+         when Some(x) => assert(x.as_str() == "three")
+         when None => assert(false)
+      end
+      match v.get(0) is
+         when Some(x) => assert(x.as_str() == "one")
+         when None => assert(false)
+      end
+      for x in v loop
+         assert(x.len() == 3)
+      end
+      v.clear()
+      v.push(s("four"))
+   end
+end

@@ -1,0 +1,38 @@
+-- test: STR-17
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let a := s("héllo")
+      let b := s("héllo")
+      let c := s("abc")
+      assert(a.len() == 6)
+      assert(a == b)
+      assert(a != c)
+      assert(c < a)
+      assert(a >= b)
+      let mut d := String.new()
+      d.push_str("")
+      assert(d.len() == 0)
+      for i in 0 .. 99 loop
+         d.push_str("0123456789")
+      end
+      assert(d.len() == 1000)
+      d.push_str(c.as_str())
+      assert(d.len() == 1003)
+      d.clear()
+      assert(d.as_str() == "")
+      d.push_str("z")
+      assert(d.as_str() == "z")
+   end
+end

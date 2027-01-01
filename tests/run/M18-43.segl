@@ -1,0 +1,26 @@
+-- test: M18-43
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let o := Some(s("abc"))
+      match o is
+         when Some(_) => ()
+         when None => ()
+      end
+      match o is
+         when whole =>
+            let z := whole
+      end
+   end
+end

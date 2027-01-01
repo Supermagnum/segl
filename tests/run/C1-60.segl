@@ -1,0 +1,19 @@
+-- test: C1-60
+-- expect: fault
+-- fault: F-INVARIANT
+container body Test
+
+   type C is record
+      n: i32
+      a: String
+      invariant n >= 0
+   end
+   fn g() -> Vec<C> is
+      let mut v := Vec.new()
+      v.push(C { n: -1, a: String.new() })
+      return v
+   end
+   test "t" is
+      let v := g()
+   end
+end

@@ -1,0 +1,31 @@
+-- test: M18-26
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+   fn h(c: bool) -> Result<String, String> is
+      if c then
+         return Err(s("no"))
+      end
+      return Ok(s("yes"))
+   end
+   fn g(c: bool) -> Result<String, String> is
+      let keep := s("k")
+      let p := (s("first"), h(c)?)
+      return Ok(s("done"))
+   end
+   test "t" is
+      let r := g(true)
+      assert(r.is_err())
+      let r2 := g(false)
+      assert(r2.is_ok())
+   end
+end

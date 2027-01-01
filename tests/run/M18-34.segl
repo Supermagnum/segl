@@ -1,0 +1,28 @@
+-- test: M18-34
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+   type C is record
+      n: i32
+      a: String
+      invariant n >= 0
+   end
+   fn g(v: Vec<C>) -> Vec<C> is
+      return v
+   end
+   test "t" is
+      let mut v := Vec.new()
+      v.push(C { n: 1, a: s("a") })
+      let w := g(v)
+      assert(w.len() == 1)
+   end
+end

@@ -56,7 +56,6 @@ fn one(path: &Path, text: &str) -> Result<(), String> {
         (_, Err(errs)) => Err(show(&errs)),
         ("compile-pass", Ok(_)) => Ok(()),
         ("run-pass" | "fault", Ok(prog)) => {
-            segl_compiler::runnable(&prog).map_err(|e| show(&e))?;
             let rs = run_sir(&prog).map_err(|e| show(&e))?;
             if rs.is_empty() {
                 return Err("no tests".into());
@@ -467,9 +466,6 @@ fn examples_run_or_need_an_unsupported_feature() {
     assert!(dirs.len() > 5);
     for d in dirs {
         let prog = lower_path(&d).unwrap_or_else(|e| panic!("{}", show(&e)));
-        if segl_compiler::runnable(&prog).is_err() {
-            continue;
-        }
         for r in run_sir(&prog).unwrap() {
             assert!(r.ok, "{}: {r:?}", d.display());
         }

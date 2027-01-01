@@ -8,7 +8,7 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, this round's `N8` and `T27` rules, and the own-compiler design. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `C6` (`E0404`) is not checked. `Vec` and `String` are checked but do not run yet. The examples in `examples/` pass `seglc check`. Those without `Vec` or `String` run their tests in the interpreter and, in the compiler tests, as machine code. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them. The old design that translated Segl to Rust is replaced.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, this round's `N8` and `T27` rules, and the own-compiler design. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `Vec` and `String` work. `C6` (`E0404`) is not checked. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them. The old design that translated Segl to Rust is replaced.
 
 ## Build steps
 
@@ -108,7 +108,6 @@ Section 16.3 tests that are not stored:
 
 - `C6-1`, `Y1-1`, `STR-1`: specification gaps (`Q35`, `Q36`, `Q38`).
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
-- `LEN-2`, `VEC-1` to `VEC-3`: wait for compiler stage 7.
 - `M8-1`: deferred in the specification.
 - `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
 - `P3-1`, `P4-1`, `P7-1`, `P11-1`, `P13-1` to `P18-3`: need tasks, protected objects, channels or services.
@@ -150,10 +149,10 @@ Used in this round: exact specification and body files in `N8`, extra top-level 
 
 ## What could not be checked
 
-- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `C6` (`E0404`) is not checked. `Vec` and `String` are checked but do not run yet. The examples in `examples/` pass `seglc check`. Those without `Vec` or `String` run their tests in the interpreter and, in the compiler tests, as machine code.
+- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `Vec` and `String` work. `C6` (`E0404`) is not checked. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code.
 - Container tool tests were run after the `toolchain.backend` change. `cargo test --features test-signing --offline` passed: library unit test 1, `container` 34, `gpg` 1, `release` 4, `signing` 11, `source` 15. `cargo test --offline` passed: `release` 4. The older file `docs/test-signing-results.md` was not changed.
 - Fuzz tests, sealing, rollback and program start were not run. No fuzzer was written.
-- Leak tests for Segl programs were not run. Illegal operations are covered only by the stored compile-fail and fault tests.
+- The compiler tests check that each stored test frees its `Vec` and `String` memory. Long leak tests were not run. Illegal operations are covered only by the stored compile-fail and fault tests.
 - CESS review documents were not opened. Review claims from CESS were not copied.
 - RFC 9580 packet versions were read from the published RFC text in an earlier pass.
 - Presence-token settings were not confirmed on real hardware.

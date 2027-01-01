@@ -10,10 +10,10 @@ Segl is a draft programming language. It combines ownership, range types, contra
 
 - The specification is a draft, version 0.7.0.
 - Segl has its own compiler design. The compiler checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust.
-- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `C6` (`E0404`) is not checked. `Vec` and `String` are checked but do not run yet.
+- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `Vec` and `String` work. `C6` (`E0404`) is not checked.
 - Do not claim that a program built by `seglc` is signed, sandboxed or packed. `seglc test` uses the interpreter.
 - A container tool exists in `tools/segl-container`. It does not compile Segl source.
-- The examples in `examples/` pass `seglc check`. Those without `Vec` or `String` run their tests in the interpreter and, in the compiler tests, as machine code.
+- The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code.
 - Do not call Segl, or software written in it, "secure", "tamper-proof" or "unhackable". Say what is checked, when, and what is not.
 
 ## Where things are
@@ -35,7 +35,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |
 | `docs/ai-testing.md` | How to plan leak tests, illegal-operation tests and fuzzing. |
 | `tools/segl-container/` | Container pack, sign, attach, verify and verify-source tool. |
-| `tools/segl-compiler/` | Segl compiler. Stage 6 builds `linux-x86_64` programs. |
+| `tools/segl-compiler/` | Segl compiler. Stage 7 runs `Vec` and `String`. |
 | `tools/segl-rt/` | Runtime for built programs. `seglc` carries it inside its own binary. |
 | `tests/keys/` | Published test keys. Never trust them. |
 

@@ -1,0 +1,31 @@
+-- test: M18-47
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+   type R is record
+      v: Vec<String>
+   end
+   fn fill(v: &mut Vec<String>) is
+      v.push(s("a"))
+   end
+   fn first(v: &Vec<String>) -> &Vec<String> is
+      return v
+   end
+   test "t" is
+      let mut r := R { v: Vec.new() }
+      fill(&mut r.v)
+      fill(&mut r.v)
+      assert(r.v.len() == 2)
+      let x := first(&r.v)
+      assert(x.len() == 2)
+   end
+end

@@ -64,3 +64,18 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     report(b"internal error in the Segl runtime\n");
     sys::exit(5)
 }
+
+/// Most elements in one `Vec` or bytes in one `String`. The interpreter uses the same limit.
+const MAX_ITEMS: usize = 1 << 26;
+
+/// Capacity for a buffer that must hold `need` items, or 0 when that is too many.
+pub fn grown(cap: usize, need: usize) -> usize {
+    if need > MAX_ITEMS {
+        return 0;
+    }
+    let mut c = if cap < 4 { 4 } else { cap };
+    while c < need {
+        c *= 2;
+    }
+    c
+}

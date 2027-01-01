@@ -1,0 +1,16 @@
+-- test: VEC-40
+-- expect: fault
+-- fault: F-POOL
+container body Test
+
+   test "t" is
+      let mut a := String.new()
+      a.push_str("0123456789abcdef")
+      let mut b := String.new()
+      loop
+         b.clear()
+         b.push_str(a.as_str())
+         a.push_str(b.as_str())
+      end
+   end
+end

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use segl_compiler::native::{link_tests, Entry};
 use segl_compiler::sir::FnKind;
-use segl_compiler::{lower_path, run_main, run_sir, runnable, End, Program};
+use segl_compiler::{lower_path, run_main, run_sir, End, Program};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -102,9 +102,6 @@ fn compare_all(paths: Vec<PathBuf>) -> usize {
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(p) = paths.get(i) else { break };
                 let Ok(prog) = lower_path(p) else { continue };
-                if runnable(&prog).is_err() {
-                    continue;
-                }
                 match compare(&prog) {
                     Ok(n) => {
                         total.fetch_add(n, Ordering::SeqCst);
@@ -323,4 +320,40 @@ fn runtime_follows_the_unsafe_rule() {
     assert!(!fs::read_to_string(dir.join("lib.rs"))
         .unwrap()
         .contains("unsafe {"));
+}
+
+#[test]
+fn the_test_runtime_finds_leaks() {
+    let t = Tmp::new();
+    let mut p = source(
+        &t,
+        "test \"t\" is\nlet mut s := String.new()\ns.push_str(\"abc\")\nend",
+    );
+    assert_eq!(compare(&p), Ok(1));
+    for f in &mut p.functions {
+        for b in &mut f.blocks {
+            b.insts
+                .retain(|i| !matches!(i.kind, segl_compiler::InstKind::Drop { .. }));
+        }
+    }
+    assert!(run_sir(&p).is_err());
+    let exe = t.0.join("leak");
+    link_tests(&p, &[Entry(0)], &exe).unwrap();
+    let o = Command::new(&exe).output().unwrap();
+    assert_eq!(o.status.code(), Some(5));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("not freed"));
+}
+
+#[test]
+fn main_frees_its_result() {
+    let t = Tmp::new();
+    for (r, want) in [("Err(s)", End::Failed), ("Ok(())", End::Normal)] {
+        let d = project(&t, "program", "linux-x86_64", &format!("fn main() -> Result<(), String> is\nlet mut s := String.new()\ns.push_str(\"x\")\nreturn {r}\nend"));
+        assert_eq!(compare(&lower_path(&d).unwrap()), Ok(1));
+        assert_eq!(build(&t, &d).status.code(), Some(0));
+        assert_eq!(
+            outcome(Command::new(d.join("hello")).output().unwrap()),
+            Ok(want)
+        );
+    }
 }

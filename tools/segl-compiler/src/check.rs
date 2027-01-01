@@ -65,7 +65,6 @@ pub fn check_source(src: Source) -> Result<Checked, Vec<Error>> {
             defs: vec![],
             functions: vec![],
             main: None,
-            heap_use: None,
         },
         types: BTreeMap::new(),
         pending: BTreeMap::new(),

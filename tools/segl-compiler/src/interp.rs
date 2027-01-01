@@ -147,6 +147,15 @@ fn boolean(v: &Val) -> R<bool> {
         _ => bug("expected a bool"),
     }
 }
+/// True when the value holds heap memory.
+fn owns(v: &Val) -> bool {
+    match v {
+        Val::Str(s) => !s.is_empty(),
+        Val::List(l) => !l.is_empty(),
+        Val::Enum(_, l) => l.iter().any(owns),
+        _ => false,
+    }
+}
 fn option(v: Option<Val>) -> Val {
     match v {
         Some(v) => Val::Enum(0, vec![v]),
@@ -247,6 +256,25 @@ impl M<'_> {
         *self.get_mut(&a)? = v;
         Ok(())
     }
+    /// Writes a new value and refuses to lose heap memory that was there.
+    fn overwrite(&mut self, p: &Place, v: Val) -> R<()> {
+        let a = self.addr(p)?;
+        let old = std::mem::replace(self.get_mut(&a)?, v);
+        if p.proj.is_empty() && owns(&old) && self.prog.needs_drop(&self.ty(p)?) {
+            return bug("memory was overwritten without drop");
+        }
+        Ok(())
+    }
+    fn too_long(&self, b: Builtin, vs: &[Val]) -> R<bool> {
+        let [Val::Ref(a), x] = vs else {
+            return Ok(false);
+        };
+        Ok(match (b, self.get(a)?, x) {
+            (Builtin::VecPush, Val::List(l), _) => l.len() + 1 > crate::MAX_ITEMS,
+            (Builtin::StrPush, Val::Str(s), Val::Str(x)) => s.len() + x.len() > crate::MAX_ITEMS,
+            _ => false,
+        })
+    }
     fn op(&mut self, o: &Op) -> R<Val> {
         Ok(match o {
             Op::Const(Const::Unit) => Val::Unit,
@@ -305,7 +333,7 @@ impl M<'_> {
             match &inst.kind {
                 InstKind::Assign { dst, src } => {
                     let v = self.op(src)?;
-                    self.write(dst, v)?;
+                    self.overwrite(dst, v)?;
                 }
                 InstKind::Make {
                     dst,
@@ -320,7 +348,7 @@ impl M<'_> {
                         Some(t) => Val::Enum(*t, vs),
                         None => Val::List(vs),
                     };
-                    self.write(dst, v)?;
+                    self.overwrite(dst, v)?;
                 }
                 InstKind::Borrow { dst, place, .. } => {
                     let v = if self.ty(dst)?.is_slice() {
@@ -425,8 +453,11 @@ impl M<'_> {
                             self.push(*i, vs, Some(a));
                         }
                         Callee::Builtin(b) => {
+                            if self.too_long(*b, &vs)? {
+                                return fault(Fault::Pool);
+                            }
                             let v = self.builtin(*b, vs)?;
-                            self.write(dst, v)?;
+                            self.overwrite(dst, v)?;
                         }
                     }
                 }
@@ -468,7 +499,13 @@ impl M<'_> {
                 }
                 InstKind::Return(o) => {
                     let v = self.op(o)?;
-                    match self.frames.pop().and_then(|f| f.ret) {
+                    let done = self.frames.pop().unwrap();
+                    for (x, s) in done.slots.iter().zip(&prog.functions[done.f].slots) {
+                        if owns(x) && prog.needs_drop(&s.ty) {
+                            return bug("memory was not freed");
+                        }
+                    }
+                    match done.ret {
                         Some(a) => *self.get_mut(&a)? = v,
                         None => return Ok(v),
                     }

@@ -1,0 +1,44 @@
+-- test: M18-24
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+   type R is record
+      a: String
+      b: Vec<String>
+   end
+   type E is enum
+      Zero
+      Two(p: String, q: R)
+   end
+   fn mk() -> R is
+      let mut v := Vec.new()
+      v.push(s("v"))
+      return R { a: s("r"), b: v }
+   end
+   test "t" is
+      let r := mk()
+      let a := [mk(), mk()]
+      let o := Some(mk())
+      let e := E.Two(s("x"), mk())
+      let q: Result<R, String> := Err(s("e"))
+      let (x, y) := (s("1"), s("22"))
+      assert(y.len() == 2)
+      match e is
+         when E.Two(p, q2) => assert(p.len() == 1)
+         when E.Zero => assert(false)
+      end
+      match o is
+         when Some(_) => ()
+         when None => assert(false)
+      end
+   end
+end

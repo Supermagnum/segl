@@ -1,0 +1,22 @@
+-- test: M18-19
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let a := s("a")
+      eat(a)
+      let b := s("b")
+      let c := b
+      assert(c.len() == 1)
+   end
+end

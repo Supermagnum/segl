@@ -1,0 +1,34 @@
+-- test: M18-30
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+   type R is record
+      a: String
+   end
+   impl R
+      fn add(&mut self, x: str) is
+         self.a.push_str(x)
+      end
+      fn text(&self) -> str is
+         return self.a.as_str()
+      end
+      fn take(&self) -> String is
+         return s(self.a.as_str())
+      end
+   end
+   test "t" is
+      let mut r := R { a: s("a") }
+      r.add("b")
+      assert(r.text() == "ab")
+      eat(r.take())
+   end
+end

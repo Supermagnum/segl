@@ -198,8 +198,6 @@ pub struct Program {
     pub defs: Vec<Def>,
     pub functions: Vec<Function>,
     pub main: Option<usize>,
-    /// First use of `Vec` or `String` methods.
-    pub heap_use: Option<Pos>,
 }
 
 impl Program {
@@ -532,6 +530,7 @@ pub enum Callee {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum InstKind {
     /// `const`, `load`, `move` or `store`, depending on the operands.
+    /// A store into a part of a value drops what that part held.
     Assign {
         dst: Place,
         src: Op,

@@ -1,0 +1,32 @@
+-- test: M18-48
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let mut i := 0
+      loop
+         let a := s("a")
+         loop
+            let b := s("b")
+            if i < 2 then
+               i += 1
+               break
+            end
+            break
+         end
+         if i == 2 then
+            break
+         end
+      end
+   end
+end

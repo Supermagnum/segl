@@ -30,6 +30,8 @@ pub const MAX_SOURCE_BYTES: usize = 1_048_576;
 pub const MAX_NESTING: usize = 256;
 /// Deeper calls end the program with `F-POOL`.
 pub const MAX_CALL_DEPTH: usize = 10_000;
+/// More elements in one `Vec` or bytes in one `String` is `F-POOL`.
+pub const MAX_ITEMS: usize = 1 << 26;
 
 /// Runs work on a stack large enough for the deepest accepted input.
 pub fn on_big_stack<T: Send>(
@@ -65,18 +67,4 @@ pub fn compile(path: &Path) -> Result<Checked, Vec<Error>> {
 
 pub fn lower_path(path: &Path) -> Result<Program, Vec<Error>> {
     Ok(compile(path)?.program)
-}
-
-/// Refuses programs whose SIR uses features that cannot run yet.
-pub fn runnable(prog: &Program) -> Result<(), Vec<Error>> {
-    match prog.heap_use {
-        Some(p) => Err(vec![Error::new(
-            "",
-            "not supported yet: Vec and String",
-            prog.path.clone(),
-            p.line,
-            p.column,
-        )]),
-        None => Ok(()),
-    }
 }

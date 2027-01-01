@@ -1,0 +1,27 @@
+-- test: M18-29
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+   fn g(x: String, n: i32) -> String
+      pre x.len() > 0
+      post result.len() == 3
+   is
+      if n == 0 then
+         return x
+      end
+      return g(x, n - 1)
+   end
+   test "t" is
+      let a := g(s("abc"), 5)
+      assert(a.len() == 3)
+   end
+end

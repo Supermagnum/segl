@@ -1,0 +1,21 @@
+-- test: VEC-15
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let mut v := Vec.new()
+      v.push([s("a"), s("b")])
+      v.push([s("c"), s("d")])
+      let w := v.pop()
+   end
+end

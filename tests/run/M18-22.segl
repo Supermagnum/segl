@@ -1,0 +1,30 @@
+-- test: M18-22
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      for i in 0 .. 9 loop
+         let a := s("a")
+         if i == 2 then
+            continue
+         end
+         if i == 3 then
+            eat(a)
+            continue
+         end
+         if i == 7 then
+            break
+         end
+      end
+   end
+end

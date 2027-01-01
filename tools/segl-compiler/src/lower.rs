@@ -337,11 +337,6 @@ impl<'a> L<'a> {
         let op = self.take(p.clone(), &t);
         (p, (op, t))
     }
-    fn heap(&mut self, pos: Pos) {
-        if self.cx.prog.heap_use.is_none() {
-            self.cx.prog.heap_use = Some(pos);
-        }
-    }
 
     // ----- functions and contracts -----
 
@@ -644,9 +639,6 @@ impl<'a> L<'a> {
                 }
             }
             Ty::Array(e, _) | Ty::Vec(e) => {
-                if matches!(t, Ty::Vec(_)) {
-                    self.heap(pos);
-                }
                 let e = (**e).clone();
                 self.each(p, pos, &mut |l, q| l.walk_invariant(&q, &e, pos, false))?;
             }
@@ -1189,9 +1181,6 @@ impl<'a> L<'a> {
                 "a reference to a value that holds references is not allowed",
                 at,
             );
-        }
-        if matches!(t, Ty::Vec(_)) {
-            self.heap(at);
         }
         let keep: Vec<usize> = self.temps.split_off(outer);
         self.owned.last_mut().unwrap().extend(keep);
@@ -2546,9 +2535,6 @@ impl<'a> L<'a> {
                         pos,
                     );
                 }
-                if self.cx.prog.needs_drop(&at) {
-                    self.heap(pos);
-                }
                 let (dst, out) = self.out(Ty::Bool, pos);
                 self.emit(InstKind::Cmp { dst, op: c, a, b }, pos);
                 Ok(out)
@@ -2690,7 +2676,6 @@ impl<'a> L<'a> {
     }
 
     fn builtin(&mut self, b: Builtin, args: Vec<Op>, t: Ty, pos: Pos) -> V {
-        self.heap(pos);
         let (dst, out) = self.out(t, pos);
         self.emit(
             InstKind::Call {
@@ -2836,7 +2821,6 @@ impl<'a> L<'a> {
             }
             ("Vec", "new") => {
                 none()?;
-                self.heap(pos);
                 let t = match want {
                     Some(w @ Ty::Vec(_)) => w.clone(),
                     _ => match self.infer.get(&pos) {
@@ -2965,15 +2949,11 @@ impl<'a> L<'a> {
             }
             (Ty::Array(..) | Ty::Slice(_) | Ty::SliceMut(_) | Ty::Vec(_) | Ty::String, "len") => {
                 arity(0)?;
-                if matches!(t, Ty::Vec(_) | Ty::String) {
-                    self.heap(pos);
-                }
                 let (dst, out) = self.out(Ty::Int(IntK::Usize), pos);
                 self.emit(InstKind::Len { dst, place: p }, pos);
                 Ok(out)
             }
             (Ty::Vec(el), "push" | "pop" | "get" | "clear") => {
-                self.heap(pos);
                 let el = (**el).clone();
                 let r = self.receiver(p, t.clone(), name != "get", pos)?;
                 Ok(match name {
@@ -3000,7 +2980,6 @@ impl<'a> L<'a> {
                 })
             }
             (Ty::String, "push_str" | "as_str" | "clear") => {
-                self.heap(pos);
                 let r = self.receiver(p, t.clone(), name != "as_str", pos)?;
                 Ok(match name {
                     "push_str" => {

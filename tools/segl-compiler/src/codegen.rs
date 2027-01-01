@@ -3,6 +3,10 @@
 //! Every scalar takes 8 bytes, extended to 64 bits. Enums start with an
 //! 8-byte tag. A slice or `str` is a pointer and a length. A function takes
 //! the address for its result and the address of its arguments.
+//!
+//! A `Vec` or `String` is a pointer, a length and a capacity. Memory that
+//! held a moved or unset value is zero, and dropping zeros does nothing
+//! (`M18`). Enums that own memory therefore store their tag plus one.
 
 use std::collections::BTreeMap;
 
@@ -55,6 +59,7 @@ struct G<'p> {
     depth: DataId,
     eq: Vec<(Ty, FuncId)>,
     eq_done: usize,
+    drops: Vec<(Ty, FuncId)>,
 }
 
 fn sig(m: &ObjectModule, n: usize, ret: bool) -> Signature {
@@ -91,6 +96,9 @@ fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
         ("segl_rt_compare", 4, true),
         ("segl_rt_move", 3, false),
         ("segl_rt_stack_ok", 1, true),
+        ("segl_rt_reserve", 3, true),
+        ("segl_rt_free", 2, false),
+        ("segl_rt_zero", 2, false),
     ] {
         let s = sig(&m, a, r);
         rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
@@ -113,6 +121,7 @@ fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
         depth,
         eq: vec![],
         eq_done: 0,
+        drops: vec![],
     };
 
     // Only functions that can be reached are generated.
@@ -186,11 +195,13 @@ fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
             c.call(f, &[out, out]);
             let code = if matches!(t, Ty::Result(..)) {
                 let tag = c.load(out, 0);
-                let bad = c.b.ins().icmp_imm_s(IntCC::NotEqual, tag, 0);
+                let ok = c.g.tag(t, 0);
+                let bad = c.b.ins().icmp_imm_s(IntCC::NotEqual, tag, ok);
                 c.wide(bad)
             } else {
                 c.k(0)
             };
+            c.drop_at(t, out)?;
             c.b.ins().return_(&[code]);
             c.b.switch_to_block(next);
         }
@@ -198,6 +209,17 @@ fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
         c.b.ins().return_(&[five]);
         Ok(())
     })?;
+    let mut i = 0;
+    while i < g.drops.len() {
+        let (t, id) = g.drops[i].clone();
+        i += 1;
+        let s = sig(&g.m, 1, false);
+        g.define(id, &s, |c, args| {
+            c.drop_body(&t, args[0])?;
+            c.b.ins().return_(&[]);
+            Ok(())
+        })?;
+    }
     g.m.finish().emit().map_err(e)
 }
 
@@ -215,6 +237,9 @@ fn reachable(f: &Function) -> Vec<usize> {
 }
 
 impl<'p> G<'p> {
+    fn tag(&self, t: &Ty, v: usize) -> i64 {
+        v as i64 + self.prog.needs_drop(t) as i64
+    }
     fn size(&self, t: &Ty) -> i64 {
         match t {
             Ty::Slice(_) | Ty::SliceMut(_) | Ty::Str => 16,
@@ -488,6 +513,9 @@ impl<'p> C<'_, 'p, '_> {
                 let s = self.addr(p)?;
                 let n = self.g.size(&t);
                 self.copy(d, s, n);
+                if matches!(o, Op::Move(_)) && self.g.prog.needs_drop(&t) {
+                    self.zero(s, n);
+                }
             }
         }
         Ok(())
@@ -682,7 +710,7 @@ impl<'p> C<'_, 'p, '_> {
                     continue;
                 }
                 let (yes, next) = (self.b.create_block(), self.b.create_block());
-                let hit = self.b.ins().icmp_imm_s(IntCC::Equal, x, i as i64);
+                let hit = self.b.ins().icmp_imm_s(IntCC::Equal, x, self.g.tag(t, i));
                 self.b.ins().brif(hit, yes, &[], next, &[]);
                 self.b.switch_to_block(yes);
                 self.eq_fields(fs, 8, a, b, no)?;
@@ -730,6 +758,228 @@ impl<'p> C<'_, 'p, '_> {
         Ok(self.call(id, &[a, b]).unwrap())
     }
 
+    fn zero(&mut self, a: Value, n: i64) {
+        if n <= 64 {
+            for i in 0..n / 8 {
+                self.store_k(a, i * 8, 0);
+            }
+        } else {
+            let n = self.k(n as i128);
+            self.rt("segl_rt_zero", &[a, n]);
+        }
+    }
+
+    /// Frees what the value at `a` owns. The bytes at `a` stay behind.
+    fn drop_at(&mut self, t: &Ty, a: Value) -> R<()> {
+        if !self.g.prog.needs_drop(t) {
+            return Ok(());
+        }
+        if *t == Ty::String {
+            let one = self.k(1);
+            self.rt("segl_rt_free", &[a, one]);
+            return Ok(());
+        }
+        let id = match self.g.drops.iter().find(|x| x.0 == *t) {
+            Some(x) => x.1,
+            None => {
+                let s = sig(&self.g.m, 1, false);
+                let name = format!("segl_drop{}", self.g.drops.len());
+                let id = self
+                    .g
+                    .m
+                    .declare_function(&name, Linkage::Local, &s)
+                    .map_err(e)?;
+                self.g.drops.push((t.clone(), id));
+                id
+            }
+        };
+        self.call(id, &[a]);
+        Ok(())
+    }
+    fn drop_fields(&mut self, fs: &[Ty], start: i64, a: Value) -> R<()> {
+        let mut o = start;
+        for f in fs {
+            let x = self.at(a, o);
+            self.drop_at(f, x)?;
+            o += self.g.size(f);
+        }
+        Ok(())
+    }
+    fn drop_items(&mut self, el: &Ty, base: Value, n: Value) -> R<()> {
+        if !self.g.prog.needs_drop(el) {
+            return Ok(());
+        }
+        let (head, body, done) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
+        self.b.append_block_param(head, I64);
+        let z = self.k(0);
+        self.b.ins().jump(head, &[z.into()]);
+        self.b.switch_to_block(head);
+        let i = self.b.block_params(head)[0];
+        let more = self.b.ins().icmp(IntCC::UnsignedLessThan, i, n);
+        self.b.ins().brif(more, body, &[], done, &[]);
+        self.b.switch_to_block(body);
+        let x = self.item(base, i, self.g.size(el));
+        self.drop_at(el, x)?;
+        let j = self.b.ins().iadd_imm_s(i, 1);
+        self.b.ins().jump(head, &[j.into()]);
+        self.b.switch_to_block(done);
+        Ok(())
+    }
+    fn item(&mut self, base: Value, i: Value, size: i64) -> Value {
+        let off = self.b.ins().imul_imm_s(i, size);
+        self.b.ins().iadd(base, off)
+    }
+    fn drop_body(&mut self, t: &Ty, a: Value) -> R<()> {
+        match t {
+            Ty::Vec(el) => {
+                let (p, n) = (self.load(a, 0), self.load(a, 8));
+                self.drop_items(el, p, n)?;
+                let sz = self.k(self.g.size(el) as i128);
+                self.rt("segl_rt_free", &[a, sz]);
+            }
+            Ty::Array(el, n) => {
+                let n = self.k(*n as i128);
+                self.drop_items(el, a, n)?;
+            }
+            _ => {
+                if let Some(fs) = self.g.prog.fields(t) {
+                    self.drop_fields(&fs, 0, a)?;
+                } else if let Some(vs) = self.g.prog.variants(t) {
+                    let x = self.load(a, 0);
+                    let done = self.b.create_block();
+                    for (i, (_, fs)) in vs.iter().enumerate() {
+                        if !fs.iter().any(|f| self.g.prog.needs_drop(f)) {
+                            continue;
+                        }
+                        let (yes, next) = (self.b.create_block(), self.b.create_block());
+                        let hit = self.b.ins().icmp_imm_s(IntCC::Equal, x, self.g.tag(t, i));
+                        self.b.ins().brif(hit, yes, &[], next, &[]);
+                        self.b.switch_to_block(yes);
+                        self.drop_fields(fs, 8, a)?;
+                        self.b.ins().jump(done, &[]);
+                        self.b.switch_to_block(next);
+                    }
+                    self.b.ins().jump(done, &[]);
+                    self.b.switch_to_block(done);
+                } else {
+                    return Err("cannot drop this type".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn reserve(&mut self, b: Value, more: Value, size: i64) -> R<()> {
+        let sz = self.k(size as i128);
+        let ok = self.rt("segl_rt_reserve", &[b, more, sz]);
+        let bad = self.b.ins().icmp_imm_s(IntCC::Equal, ok, 0);
+        self.fault_if(bad, Fault::Pool)
+    }
+
+    /// Writes `Some` and runs `fill` when `hit`, otherwise writes `None`.
+    fn some_or_none(
+        &mut self,
+        dst: &Place,
+        d: Value,
+        hit: Value,
+        fill: impl FnOnce(&mut Self, Value) -> R<()>,
+    ) -> R<()> {
+        let t = self.ty(dst)?;
+        let (yes, no, done) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
+        self.b.ins().brif(hit, yes, &[], no, &[]);
+        self.b.switch_to_block(yes);
+        self.store_k(d, 0, self.g.tag(&t, 0) as i128);
+        let inner = self.at(d, 8);
+        fill(self, inner)?;
+        self.b.ins().jump(done, &[]);
+        self.b.switch_to_block(no);
+        self.store_k(d, 0, self.g.tag(&t, 1) as i128);
+        self.b.ins().jump(done, &[]);
+        self.b.switch_to_block(done);
+        Ok(())
+    }
+
+    fn builtin(&mut self, dst: &Place, b: Builtin, args: &[Op]) -> R<()> {
+        let d = self.addr(dst)?;
+        if matches!(b, Builtin::VecNew | Builtin::StrNew) {
+            self.zero(d, 24);
+            return Ok(());
+        }
+        let Ty::Ref(_, inner) = self.op_ty(&args[0])? else {
+            return Err("bad receiver".into());
+        };
+        let el = self.g.prog.elem(&inner).unwrap_or(Ty::Unit);
+        let sz = if *inner == Ty::String {
+            1
+        } else {
+            self.g.size(&el)
+        };
+        let v = self.val(&args[0])?;
+        match b {
+            Builtin::VecPush => {
+                let one = self.k(1);
+                self.reserve(v, one, sz)?;
+                let (p, n) = (self.load(v, 0), self.load(v, 8));
+                let x = self.item(p, n, sz);
+                self.put(x, &args[1])?;
+                let n = self.b.ins().iadd_imm_s(n, 1);
+                self.store(n, v, 8);
+                self.store_k(d, 0, 0);
+            }
+            Builtin::VecPop => {
+                let n = self.load(v, 8);
+                self.some_or_none(dst, d, n, |c, out| {
+                    let last = c.b.ins().iadd_imm_s(n, -1);
+                    c.store(last, v, 8);
+                    let p = c.load(v, 0);
+                    let x = c.item(p, last, sz);
+                    c.copy(out, x, sz);
+                    Ok(())
+                })?;
+            }
+            Builtin::VecGet => {
+                let i = self.val(&args[1])?;
+                let n = self.load(v, 8);
+                // A negative index is huge when read as unsigned.
+                let hit = self.b.ins().icmp(IntCC::UnsignedLessThan, i, n);
+                self.some_or_none(dst, d, hit, |c, out| {
+                    let p = c.load(v, 0);
+                    let x = c.item(p, i, sz);
+                    c.store(x, out, 0);
+                    Ok(())
+                })?;
+            }
+            Builtin::VecClear | Builtin::StrClear => {
+                let (p, n) = (self.load(v, 0), self.load(v, 8));
+                self.drop_items(&el, p, n)?;
+                self.store_k(v, 8, 0);
+                self.store_k(d, 0, 0);
+            }
+            Builtin::StrPush => {
+                let a = self.op_addr(&args[1])?;
+                let (sp, sn) = (self.load(a, 0), self.load(a, 8));
+                self.reserve(v, sn, 1)?;
+                let (p, n) = (self.load(v, 0), self.load(v, 8));
+                let x = self.b.ins().iadd(p, n);
+                self.rt("segl_rt_move", &[x, sp, sn]);
+                let n = self.b.ins().iadd(n, sn);
+                self.store(n, v, 8);
+                self.store_k(d, 0, 0);
+            }
+            Builtin::StrAsStr => self.copy(d, v, 16),
+            Builtin::VecNew | Builtin::StrNew => unreachable!(),
+        }
+        Ok(())
+    }
+
     fn function(&mut self, f: &'p Function, ret: Value, args: Value) -> R<()> {
         self.f = Some(f);
         self.pos = f.pos;
@@ -763,6 +1013,13 @@ impl<'p> C<'_, 'p, '_> {
         self.frame = self.scratch(total);
         let params = self.offs.get(f.params).copied().unwrap_or(total);
         let fr = self.frame;
+        if f.slots[f.params..]
+            .iter()
+            .any(|s| self.g.prog.needs_drop(&s.ty))
+        {
+            let rest = self.at(fr, params);
+            self.zero(rest, total - params);
+        }
         self.copy(fr, args, params);
         let buf = self.scratch(argbuf);
 
@@ -800,6 +1057,10 @@ impl<'p> C<'_, 'p, '_> {
         match k {
             InstKind::Assign { dst, src } => {
                 let d = self.addr(dst)?;
+                if !dst.proj.is_empty() {
+                    let t = self.ty(dst)?;
+                    self.drop_at(&t, d)?;
+                }
                 self.put(d, src)?;
             }
             InstKind::Make {
@@ -810,7 +1071,8 @@ impl<'p> C<'_, 'p, '_> {
                 let d = self.addr(dst)?;
                 let mut o = 0;
                 if let Some(v) = variant {
-                    self.store_k(d, 0, *v as i128);
+                    let tag = self.g.tag(&self.ty(dst)?, *v);
+                    self.store_k(d, 0, tag as i128);
                     o = 8;
                 }
                 for x in fields {
@@ -858,7 +1120,8 @@ impl<'p> C<'_, 'p, '_> {
             } => {
                 let a = self.addr(place)?;
                 let t = self.load(a, 0);
-                let c = self.b.ins().icmp_imm_s(IntCC::Equal, t, *variant as i64);
+                let tag = self.g.tag(&self.ty(place)?, *variant);
+                let c = self.b.ins().icmp_imm_s(IntCC::Equal, t, tag);
                 let c = self.wide(c);
                 let d = self.addr(dst)?;
                 self.store(c, d, 0);
@@ -931,8 +1194,9 @@ impl<'p> C<'_, 'p, '_> {
                 }
             }
             InstKind::Call { dst, callee, args } => {
-                let Callee::Fn(n) = callee else {
-                    return Err("Vec and String are not generated yet".into());
+                let n = match callee {
+                    Callee::Fn(n) => n,
+                    Callee::Builtin(b) => return self.builtin(dst, *b, args),
                 };
                 let mut o = 0;
                 for x in args {
@@ -955,8 +1219,15 @@ impl<'p> C<'_, 'p, '_> {
                 self.call(f, &[d, buf]);
                 self.store(depth, dp, 0);
             }
-            InstKind::Drop { .. } => return Err("drop is not generated yet".into()),
-            InstKind::End { .. } => {}
+            InstKind::Drop { slot } | InstKind::End { slot } => {
+                let t = &self.func().slots[*slot].ty;
+                if self.g.prog.needs_drop(t) {
+                    let a = self.slot(*slot);
+                    self.drop_at(t, a)?;
+                    let n = self.g.size(t);
+                    self.zero(a, n);
+                }
+            }
             InstKind::CheckRange { val, lo, hi } => {
                 let s = self.signed(val)?;
                 let v = self.val(val)?;

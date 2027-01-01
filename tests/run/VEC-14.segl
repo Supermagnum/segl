@@ -1,0 +1,22 @@
+-- test: VEC-14
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let mut v: Vec<()> := Vec.new()
+      v.push(())
+      v.push(())
+      assert(v.len() == 2)
+      let x := v.pop()
+   end
+end

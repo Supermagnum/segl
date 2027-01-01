@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use segl_compiler::sir::FnKind;
-use segl_compiler::{compile, run_one, runnable, Error, Program, INTERNAL};
+use segl_compiler::{compile, run_one, Error, Program, INTERNAL};
 
 fn usage(m: &str) -> ExitCode {
     eprintln!("{m}");
@@ -45,9 +45,6 @@ fn main() -> ExitCode {
     let prog = checked.program;
     if cmd == "check" {
         return ExitCode::SUCCESS;
-    }
-    if let Err(e) = runnable(&prog) {
-        return print_errs(&e);
     }
     if cmd == "emit-sir" {
         print!("{}", prog.display());

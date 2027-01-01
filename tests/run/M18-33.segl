@@ -1,0 +1,25 @@
+-- test: M18-33
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+   type R is record
+      a: String
+      n: i32
+   end
+   test "t" is
+      let r1 := R { a: s("a"), n: 1 }
+      let r2 := R { a: s("a"), n: 1 }
+      let r3 := R { a: s("b"), n: 1 }
+      assert(r1 == r2)
+      assert(r1 != r3)
+   end
+end

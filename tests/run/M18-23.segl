@@ -1,0 +1,29 @@
+-- test: M18-23
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+   fn g(n: i32) -> i32 is
+      let a := s("a")
+      for i in 0 .. 5 loop
+         let b := s("b")
+         if i == n then
+            return n
+         end
+      end
+      return 3
+   end
+   test "t" is
+      assert(g(1) == 1)
+      assert(g(2) == 2)
+      assert(g(3) == 3)
+   end
+end

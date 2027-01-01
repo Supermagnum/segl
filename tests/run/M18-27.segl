@@ -1,0 +1,24 @@
+-- test: M18-27
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      assert(s("abc").len() == 3)
+      assert(s("a") == s("a"))
+      let r := &s("kept")
+      assert(r.len() == 4)
+      for x in [s("a"), s("b")] loop
+         assert(x.len() == 1)
+      end
+   end
+end

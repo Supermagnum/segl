@@ -1,0 +1,29 @@
+-- test: M18-46
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let mut v := Vec.new()
+      for i in 0 .. 30000 loop
+         v.push(i)
+      end
+      let mut w := Vec.new()
+      for i in 0 .. 30000 loop
+         w.push(i)
+      end
+      match w.get(29999) is
+         when Some(x) => assert(*x == 29999)
+         when None => assert(false)
+      end
+   end
+end

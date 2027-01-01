@@ -147,6 +147,7 @@ unsafe extern "C" fn segl_boot(sp: *const usize, image: usize, dynamic: *const u
         asm!("mov rsp, {top}", "call {start}", top = in(reg) base + STACK_BYTES,
              start = sym segl_start, in("rdi") entry, lateout("rax") code, clobber_abi("C"));
     }
+    check_freed();
     exit(code)
 }
 
@@ -226,4 +227,153 @@ unsafe extern "C" fn memset(d: *mut u8, c: i32, n: usize) -> *mut u8 {
              options(nostack, preserves_flags));
     }
     d
+}
+
+// ----- heap -----
+
+/// A `Vec` or `String`: address, length and capacity.
+#[repr(C)]
+struct Buf {
+    ptr: usize,
+    len: usize,
+    cap: usize,
+}
+
+const CHUNK: usize = 1 << 20;
+const CLASSES: usize = 14; // 16 bytes to 128 KiB
+
+static FREE: [AtomicUsize; CLASSES] = [const { AtomicUsize::new(0) }; CLASSES];
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+static END: AtomicUsize = AtomicUsize::new(0);
+
+#[cfg(count)]
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+
+fn counted(_more: bool) {
+    #[cfg(count)]
+    if _more {
+        LIVE.fetch_add(1, Ordering::Relaxed);
+    } else if LIVE.fetch_sub(1, Ordering::Relaxed) == 0 {
+        crate::report(b"memory freed twice\n");
+        exit(5);
+    }
+}
+
+/// The test runtime refuses to end normally while memory is still allocated.
+fn check_freed() {
+    #[cfg(count)]
+    if LIVE.load(Ordering::Relaxed) != 0 {
+        crate::report(b"memory was not freed\n");
+        exit(5);
+    }
+}
+
+fn class(bytes: usize) -> usize {
+    (bytes.max(16).next_power_of_two().trailing_zeros() - 4) as usize
+}
+
+/// Returns `bytes` of memory aligned to 16, or 0.
+fn alloc(bytes: usize) -> usize {
+    let c = class(bytes);
+    let p = if c >= CLASSES {
+        map(bytes)
+    } else {
+        let head = FREE[c].load(Ordering::Relaxed);
+        if head != 0 {
+            // SAFETY: a free block holds the address of the next free block.
+            FREE[c].store(unsafe { *(head as *const usize) }, Ordering::Relaxed);
+            head
+        } else {
+            let size = 16 << c;
+            let mut at = NEXT.load(Ordering::Relaxed);
+            if at == 0 || at + size > END.load(Ordering::Relaxed) {
+                at = map(CHUNK);
+                if at == 0 {
+                    return 0;
+                }
+                END.store(at + CHUNK, Ordering::Relaxed);
+            }
+            NEXT.store(at + size, Ordering::Relaxed);
+            at
+        }
+    };
+    if p != 0 {
+        counted(true);
+    }
+    p
+}
+
+/// # Safety
+/// `p` must come from `alloc(bytes)` and must not be used again.
+unsafe fn free(p: usize, bytes: usize) {
+    counted(false);
+    let c = class(bytes);
+    // SAFETY: the caller gives up the block. Small blocks are at least 16 bytes.
+    unsafe {
+        if c >= CLASSES {
+            syscall(11, p, bytes, 0, 0, 0, 0);
+        } else {
+            *(p as *mut usize) = FREE[c].load(Ordering::Relaxed);
+            FREE[c].store(p, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Makes room for `more` items of `size` bytes. Returns 0 when there is no memory.
+///
+/// # Safety
+/// `b` must point to a valid buffer whose items have `size` bytes.
+#[no_mangle]
+unsafe extern "C" fn segl_rt_reserve(b: *mut Buf, more: usize, size: usize) -> usize {
+    // SAFETY: generated code passes a valid buffer.
+    let b = unsafe { &mut *b };
+    let Some(need) = b.len.checked_add(more) else {
+        return 0;
+    };
+    if need <= b.cap {
+        return 1;
+    }
+    let cap = crate::grown(b.cap, need);
+    let Some(bytes) = cap.checked_mul(size) else {
+        return 0;
+    };
+    if cap == 0 || bytes > isize::MAX as usize {
+        return 0;
+    }
+    let p = alloc(bytes);
+    if p == 0 {
+        return 0;
+    }
+    if b.cap != 0 {
+        // SAFETY: both blocks hold at least `len` items and do not overlap.
+        unsafe {
+            segl_rt_move(p as *mut u8, b.ptr as *const u8, b.len * size);
+            free(b.ptr, b.cap * size);
+        }
+    }
+    b.ptr = p;
+    b.cap = cap;
+    1
+}
+
+/// # Safety
+/// `b` must point to a valid buffer whose items have `size` bytes.
+#[no_mangle]
+unsafe extern "C" fn segl_rt_free(b: *mut Buf, size: usize) {
+    // SAFETY: generated code passes a valid buffer. Clearing it prevents a second free.
+    unsafe {
+        let b = &mut *b;
+        if b.cap != 0 {
+            free(b.ptr, b.cap * size);
+        }
+        *b = Buf { ptr: 0, len: 0, cap: 0 };
+    }
+}
+
+/// # Safety
+/// `p` must point to `n` writable bytes.
+#[no_mangle]
+unsafe extern "C" fn segl_rt_zero(p: *mut u8, n: usize) {
+    // SAFETY: same contract.
+    unsafe { memset(p, 0, n) };
 }

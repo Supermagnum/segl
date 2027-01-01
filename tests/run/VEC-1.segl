@@ -1,0 +1,10 @@
+-- test: VEC-1
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let mut v := Vec.new()
+      v.push(1)
+      assert(v.len() == 1)
+   end
+end

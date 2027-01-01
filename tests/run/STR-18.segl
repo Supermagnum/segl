@@ -1,0 +1,23 @@
+-- test: STR-18
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let a := s("abc")
+      match a.as_str() is
+         when "x" => assert(false)
+         when "abc" => ()
+         when _ => assert(false)
+      end
+   end
+end

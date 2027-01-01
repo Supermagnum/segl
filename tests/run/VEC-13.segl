@@ -1,0 +1,30 @@
+-- test: VEC-13
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let mut outer := Vec.new()
+      for i in 0 .. 20 loop
+         let mut inner := Vec.new()
+         for j in 0 .. i loop
+            inner.push((j, s("abc")))
+         end
+         outer.push(inner)
+      end
+      assert(outer.len() == 21)
+      match outer.get(20) is
+         when Some(x) => assert(x.len() == 21)
+         when None => assert(false)
+      end
+   end
+end

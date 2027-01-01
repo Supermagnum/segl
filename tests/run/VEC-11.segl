@@ -1,0 +1,44 @@
+-- test: VEC-11
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let mut v := Vec.new()
+      for i in 0 .. 999 loop
+         v.push(i)
+      end
+      assert(v.len() == 1000)
+      let mut sum := 0
+      for x in v loop
+         sum += *x
+      end
+      assert(sum == 499500)
+      match v.get(999) is
+         when Some(x) => assert(*x == 999)
+         when None => assert(false)
+      end
+      match v.get(1000) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+      match v.pop() is
+         when Some(x) => assert(x == 999)
+         when None => assert(false)
+      end
+      assert(v.len() == 999)
+      v.clear()
+      assert(v.len() == 0)
+      v.push(5)
+      assert(v.len() == 1)
+   end
+end

@@ -49,4 +49,5 @@ fn build(out: &str, cfg: Option<&str>) {
 fn main() {
     println!("cargo:rerun-if-changed=../segl-rt/src");
     build("segl_rt.o", None);
+    build("segl_rt_count.o", Some("count"));
 }

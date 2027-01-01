@@ -1,0 +1,23 @@
+-- test: M18-28
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let o := Some(s("abc"))
+      match o is
+         when Some(x) if x.len() > 5 => assert(false)
+         when Some(x) if x.len() == 3 => eat(x)
+         when _ => assert(false)
+      end
+   end
+end

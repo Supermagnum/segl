@@ -1,0 +1,24 @@
+-- test: VEC-16
+-- expect: run-pass
+container body Test
+
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+
+   fn eat(x: String) is
+   end
+
+
+   test "t" is
+      let big: u64 := 18446744073709551615
+      let mut v := Vec.new()
+      v.push(1)
+      match v.get(big) is
+         when Some(_) => assert(false)
+         when None => ()
+      end
+   end
+end

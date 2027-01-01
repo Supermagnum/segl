@@ -159,6 +159,14 @@ impl C<'_> {
             .int_kind(&self.op(o)?)
             .ok_or("expected an integer")
     }
+    /// A value that owns memory can only be moved into a new owner.
+    fn owned(&self, o: &Op, t: &Ty) -> R<()> {
+        self.same(o, t)?;
+        need(
+            !(matches!(o, Op::Load(_)) && self.prog.needs_drop(t)),
+            "copy of an owned value",
+        )
+    }
     fn same(&self, o: &Op, t: &Ty) -> R<()> {
         need(self.op(o)? == *t, "type mismatch")
     }
@@ -170,7 +178,7 @@ impl C<'_> {
     fn inst(&self, b: &[Inst], n: usize) -> R<()> {
         let before = &b[..n];
         match &b[n].kind {
-            InstKind::Assign { dst, src } => self.same(src, &self.place(dst)?),
+            InstKind::Assign { dst, src } => self.owned(src, &self.place(dst)?),
             InstKind::Make {
                 dst,
                 variant,
@@ -191,7 +199,7 @@ impl C<'_> {
                 .ok_or("bad constructor")?;
                 need(want.len() == fields.len(), "wrong number of fields")?;
                 for (o, w) in fields.iter().zip(&want) {
-                    self.same(o, w)?;
+                    self.owned(o, w)?;
                 }
                 Ok(())
             }
@@ -330,7 +338,7 @@ impl C<'_> {
                         )?;
                         need(g.ret == d, "wrong result type")?;
                         for (a, s) in args.iter().zip(&g.slots) {
-                            self.same(a, &s.ty)?;
+                            self.owned(a, &s.ty)?;
                         }
                         Ok(())
                     }
@@ -372,7 +380,13 @@ impl C<'_> {
                             Builtin::StrAsStr => ts.len() == 1 && s(false) && d == Ty::Str,
                             Builtin::StrClear => ts.len() == 1 && s(true) && d == Ty::Unit,
                         };
-                        need(ok, "bad built-in call")
+                        need(ok, "bad built-in call")?;
+                        need(
+                            !(*bi == Builtin::VecPush
+                                && matches!(args[1], Op::Load(_))
+                                && self.prog.needs_drop(&ts[1])),
+                            "copy of an owned value",
+                        )
                     }
                 }
             }
@@ -415,7 +429,7 @@ impl C<'_> {
                 )?;
                 self.same(cond, &Ty::Bool)
             }
-            InstKind::Return(o) => self.same(o, &self.f.ret),
+            InstKind::Return(o) => self.owned(o, &self.f.ret),
             InstKind::Fault(_) => Ok(()),
         }
     }

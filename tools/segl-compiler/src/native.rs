@@ -33,6 +33,7 @@ pub fn backend(target: &str) -> Option<Box<dyn Backend>> {
 }
 
 static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt.o"));
+static COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_count.o"));
 
 fn one(prog: &Program, code: &'static str, m: impl Into<String>) -> Vec<Error> {
     vec![Error::new(code, m, prog.path.clone(), 1, 1)]
@@ -63,7 +64,6 @@ impl Drop for Scratch {
 }
 
 fn link(prog: &Program, entries: &[Entry], runtime: &[u8]) -> Result<Vec<u8>, Vec<Error>> {
-    crate::runnable(prog)?;
     crate::check_sir(prog)?;
     let internal = |m: String| one(prog, INTERNAL, m);
     let b = backend("linux-x86_64").ok_or_else(|| internal("no backend".into()))?;
@@ -117,8 +117,9 @@ fn link(prog: &Program, entries: &[Entry], runtime: &[u8]) -> Result<Vec<u8>, Ve
 }
 
 /// Links a program whose first argument selects one of `entries`.
+/// Its runtime counts allocations and fails when any are left at the end.
 pub fn link_tests(prog: &Program, entries: &[Entry], out: &Path) -> Result<(), Vec<Error>> {
-    let bytes = link(prog, entries, RUNTIME)?;
+    let bytes = link(prog, entries, COUNTING)?;
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create_new(true)

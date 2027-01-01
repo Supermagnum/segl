@@ -155,14 +155,24 @@ fn step_counter_tests_run_in_interpreter() {
 }
 
 #[test]
-fn vec_not_supported_yet_at_sir() {
-    let path = repo_root().join("examples/porting/lua/score/score.segl");
+fn vec_runs_since_stage_7() {
+    let path = repo_root().join("examples/porting/lua/score");
     let bin = env!("CARGO_BIN_EXE_seglc");
     let out = Command::new(bin)
         .args(["emit-sir", path.to_str().unwrap()])
         .output()
         .unwrap();
     let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(out.status.code(), Some(1), "{err}");
-    assert!(err.contains("not supported yet"), "{err}");
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Vec.push"));
+    let out = Command::new(bin)
+        .args(["test", path.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }

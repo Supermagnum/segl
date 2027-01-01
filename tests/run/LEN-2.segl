@@ -1,0 +1,10 @@
+-- test: LEN-2
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let mut s := String.new()
+      s.push_str("ab")
+      assert(s.len() == 2)
+   end
+end
