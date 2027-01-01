@@ -84,7 +84,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B14 | Ownership is checked on SIR along every path. The new rules `M23` to `M32` do not conflict with `M1` to `M22` or with the current examples. `M30` and `Vec.get` need a reading, see `Q37`. `M28` uses `E0301`. `M30` uses `E0201`. | 6.1 | Used in the draft |
 | B15 | The compiler program is `seglc` in `tools/segl-compiler`. Section 14.5 still names `segl` for check and build. | 14.5 | Used. Corrected by `B30`. |
 | B16 | Section 14.2 said that a check follows the operation it guards. A check now comes before the operation. `T2` forbids storing a value outside its range, and an access outside an array or a division by zero cannot be undone afterwards. | 14.2 | Smallest correction |
-| B17 | `tools/segl-compiler` uses Cranelift 0.134.4, because newer versions need a newer `rustc` than 1.94.0. | 14.1 | Approved by the owner |
+| B17 | `tools/segl-compiler` uses Cranelift 0.134.4, because newer versions need a newer `rustc` than 1.94.0. | 14.1 | Replaced by `B32` |
 | B18 | `unsafe` is allowed in bridge crates and in the runtime library `tools/segl-rt`. | 13.1 `R4` | Used in the draft |
 | B19 | `seglc build` links with the `ld` found in `PATH`. It was tested with GNU ld 2.42. | 14.1 | Used. `Q34` stays open |
 | B20 | The specification is 0.9.0 (draft). `seglc` and `segl-rt` use the same number. The container tool keeps 0.7.0, because it did not change. | 15.2 `Z6` | Replaced for the container tool by `B31`. |
@@ -104,6 +104,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B29 | `V48` is removed. An unused reference is in use only where it is created. `M2-1` uses both references. `V30` to `V90` are accepted unless an answer here changes them. | 6.1 `M24`, 16.3 | Used in the draft |
 | B30 | `seglc` has `check`, `emit-sir`, `test` and `build`. `segl` and `segl-test` have the container commands. `D9`, section 14.4 and `J2` now name `seglc build`. | 8.2 `D9`, 14.4, 14.5 | Used in the draft |
 | B31 | The container tool and `seglc` take the Segl version from `tools/version.rs`. | 15.1, 15.3 | Used |
+| B32 | `rust-toolchain.toml` pins Rust 1.101.0 and `tools/segl-compiler` uses Cranelift 0.139.1 for the whole group. Cranelift 0.134, which belongs to Wasmtime 47, does not get the fixes from GHSA-grwg-pjfq-cww7 and GHSA-wpp4-fx5c-2pjv. Both were fixed in Wasmtime 36.0.24, 48.0.11, 50.0.4 and 51.0.1. The first lets spill slot numbers wrap in functions with more than 2^24 spill slots. The second lets jump offsets wrap when a function or a whole body of code nears 2 GiB. | 14.1, `docs/releasing.md` | Used |
 
 ## Open questions
 
@@ -256,7 +257,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V80 | A built program exits with 0 after a normal end, 1 after `Err` and 1 after a fault, as `W10` says for `segl run`. The fault report goes to standard error. Command-line arguments are ignored. | Accepted |
 | V81 | A missing `ld` is exit code 1. A failing `ld` is an internal error, exit code 5. | Accepted |
 | V82 | Native code stores each scalar in 8 bytes. An enum starts with an 8-byte tag. Functions that cannot be reached are left out. | Accepted |
-| V83 | The runtime reserves 1 GiB of address space for the stack. Running out of it is `F-POOL`. A function with more than 64 MiB of local values is not supported yet. | Accepted |
+| V83 | The runtime reserves 1 GiB of address space for the stack. Running out of it is `F-POOL`. A function with more than 64 MiB of local values is not supported yet. | Accepted. `V101` replaces the 64 MiB limit |
 | V84 | The runtime applies relative relocations itself at start-up. Any other relocation, or a panic in the runtime, ends the process with exit code 5. | Accepted |
 | V85 | The compiler tests link each test file once with `segl_compiler::native::link_tests` and select a test by argument. `seglc test` still uses the interpreter. | Accepted |
 | V86 | One `Vec` holds at most 67108864 elements and one `String` at most 67108864 bytes. More is `F-POOL` in the interpreter and in native code. Native code also raises `F-POOL` when the system refuses memory. | Accepted |
@@ -274,6 +275,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V98 | Any use of `new` as a name other than `Vec.new`, `String.new` and `Secret.new` is `E0001`, reported by the parser. | Provisional |
 | V99 | `+=`, `-=`, `*=` and `/=` also work through `*`, because `G10` applies an operator and stores the result. | Provisional |
 | V100 | `tools/version.rs` is the one shared place for the Segl version. The `Cargo.toml` of the container tool keeps its own crate version 0.7.0. | Provisional |
+| V101 | `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code. The error has no code (`V35`) and names the function. The interpreter has no such limit. | Provisional |
 
 ## Crates used by the compiler
 
@@ -286,20 +288,20 @@ These choices were easy to change later and did not weaken a security rule. Each
 | `arbitrary` | 1.5.0 | MIT OR Apache-2.0 |
 | `bumpalo` | 3.20.4 | MIT OR Apache-2.0 |
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |
-| `cranelift-assembler-x64` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-assembler-x64-meta` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-bforest` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-bitset` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-codegen` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-codegen-meta` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-codegen-shared` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-control` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-entity` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-frontend` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-isle` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-module` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-object` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-srcgen` | 0.134.4 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-assembler-x64` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-assembler-x64-meta` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-bforest` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-bitset` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-codegen` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-codegen-meta` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-codegen-shared` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-control` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-entity` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-frontend` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-isle` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-module` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-object` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-srcgen` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `crc32fast` | 1.5.6 | MIT OR Apache-2.0 |
 | `equivalent` | 1.0.3 | Apache-2.0 OR MIT |
 | `fnv` | 1.0.7 | Apache-2.0 / MIT |
@@ -312,7 +314,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | `libm` | 0.2.16 | MIT |
 | `log` | 0.4.35 | MIT OR Apache-2.0 |
 | `memchr` | 2.8.4 | Unlicense OR MIT |
-| `object` | 0.39.1 | Apache-2.0 OR MIT |
+| `object` | 0.40.0 | Apache-2.0 OR MIT |
 | `proc-macro2` | 1.0.113 | MIT OR Apache-2.0 |
 | `quote` | 1.0.47 | MIT OR Apache-2.0 |
 | `regalloc2` | 0.15.4 | Apache-2.0 WITH LLVM-exception |
@@ -325,4 +327,4 @@ These choices were easy to change later and did not weaken a security rule. Each
 | `syn` | 3.0.15 | MIT OR Apache-2.0 |
 | `target-lexicon` | 0.13.6 | Apache-2.0 WITH LLVM-exception |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
-| `wasmtime-internal-core` | 47.0.4 | Apache-2.0 WITH LLVM-exception |
+| `wasmtime-internal-core` | 52.0.1 | Apache-2.0 WITH LLVM-exception |

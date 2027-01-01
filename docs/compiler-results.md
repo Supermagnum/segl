@@ -7,8 +7,8 @@ Results for `seglc` and specification 0.9.0 (draft), recorded on 1 January 2027.
 | Part | Version |
 |---|---|
 | `seglc` | 0.9.0 |
-| `rustc` and `cargo` | 1.94.0, pinned in `rust-toolchain.toml` |
-| Machine-code generator | Cranelift 0.134.4 |
+| `rustc` and `cargo` | 1.101.0, pinned in `rust-toolchain.toml` |
+| Machine-code generator | Cranelift 0.139.1 |
 | Linker for Segl programs | GNU ld 2.42, found as `ld` in `PATH` |
 | Target | `linux-x86_64` |
 
@@ -33,13 +33,13 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tests/projects` folders, with 56 `.segl` files | 23 | 23 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
-| `tools/segl-compiler/tests/native.rs` | 11 | 11 |
+| `tools/segl-compiler/tests/native.rs` | 13 | 13 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
 | `tools/segl-compiler/tests/suite.rs` | 13 | 13 |
 
-All 61 Rust tests passed. None was ignored.
+All 63 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime counts allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
@@ -88,7 +88,6 @@ These give `not supported yet` with a position and exit code 1.
 - Constants other than integers, `bool` and `str`, operators in constants other than `+ - * / %`, arithmetic on range and `new` types in constants, and constants in patterns
 - Function bodies and tests in a specification file
 - Invariant checks for a type the checker cannot walk
-- A function with more than 64 MiB of local values
 - Targets `xous-rv32`, `linux-arm64` and `linux-rv64`
 - `seglc pack`, `seglc build --accel gpu` and `seglc build --target`
 
@@ -98,6 +97,7 @@ These give `not supported yet` with a position and exit code 1.
 - Built programs are unsigned, not sandboxed and not packed. There is no loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
 - `seglc` has no `--json` and does not run files in a project's `tests/` folder.
 - `seglc test` uses the interpreter.
+- `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code (`V101`). The tests reach only the frame and instruction limits.
 - Built programs are position-independent and have no segment that is both writable and executable. They have no stack canaries and no CET. The runtime does not make the relocated table read-only.
 - The ownership checker has only been tested with the stored tests. It has had no independent review.
 

@@ -20,14 +20,14 @@ use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext};
 use cranelift_module::{DataDescription, DataId, FuncId, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
-use crate::native::{Backend, Entry};
+use crate::native::{Backend, Entry, MAX_CODE, MAX_FRAME, MAX_INSTS, MAX_TOTAL, TOO_LARGE};
 use crate::sir::*;
 
 pub struct Cranelift;
 
 impl Backend for Cranelift {
     fn name(&self) -> &'static str {
-        "cranelift 0.134.4"
+        "cranelift 0.139.1"
     }
     fn target(&self) -> &'static str {
         "linux-x86_64"
@@ -42,9 +42,9 @@ fn e<E: std::fmt::Debug>(x: E) -> String {
     format!("{x:?}")
 }
 
-/// Largest stack frame of one function, in bytes.
-const MAX_FRAME: i64 = 64 << 20;
-pub const TOO_LARGE: &str = "not supported yet: a function with more than 64 MiB of local values";
+fn too_large(what: &str) -> String {
+    format!("{TOO_LARGE}{what}")
+}
 
 const I64: types::Type = types::I64;
 const MEM: MemFlagsData = MemFlagsData::trusted();
@@ -60,6 +60,7 @@ struct G<'p> {
     eq: Vec<(Ty, FuncId)>,
     eq_done: usize,
     drops: Vec<(Ty, FuncId)>,
+    code: usize,
 }
 
 fn sig(m: &ObjectModule, n: usize, ret: bool) -> Signature {
@@ -122,6 +123,7 @@ fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
         eq: vec![],
         eq_done: 0,
         drops: vec![],
+        code: 0,
     };
 
     // Only functions that can be reached are generated.
@@ -153,7 +155,14 @@ fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
     }
     for (i, f) in prog.functions.iter().enumerate() {
         if let Some(id) = g.funcs[i] {
-            g.define(id, &fs, |c, args| c.function(f, args[0], args[1]))?;
+            g.define(id, &fs, |c, args| c.function(f, args[0], args[1]))
+                .map_err(|m| match m.strip_prefix(TOO_LARGE) {
+                    Some(w) => format!(
+                        "{TOO_LARGE}{}:{}:function {} is too large: {w}",
+                        f.pos.line, f.pos.column, f.name
+                    ),
+                    None => m,
+                })?;
         }
     }
     while g.eq_done < g.eq.len() {
@@ -311,7 +320,52 @@ impl<'p> G<'p> {
         c.b.seal_all_blocks();
         c.b.finalize(cfg);
         self.fctx = fctx;
-        self.m.define_function(id, &mut ctx).map_err(e)
+        if ctx.func.dfg.num_insts() > MAX_INSTS {
+            return Err(too_large(&format!("more than {MAX_INSTS} instructions")));
+        }
+        let frame: u64 = ctx
+            .func
+            .sized_stack_slots
+            .values()
+            .map(|s| s.size as u64)
+            .sum();
+        let frame_err = || too_large(&format!("stack frame over {} MiB", MAX_FRAME >> 20));
+        if frame > MAX_FRAME {
+            return Err(frame_err());
+        }
+        match self.m.define_function(id, &mut ctx) {
+            Ok(()) => {}
+            Err(cranelift_module::ModuleError::Compilation(
+                cranelift_codegen::CodegenError::ImplLimitExceeded
+                | cranelift_codegen::CodegenError::CodeTooLarge,
+            )) => return Err(too_large("a limit of Cranelift was reached")),
+            Err(x) => return Err(e(x)),
+        }
+        let done = ctx.compiled_code().ok_or("no compiled code")?;
+        if done
+            .buffer
+            .frame_layout()
+            .ok_or("no frame layout")?
+            .frame_to_fp_offset as u64
+            > MAX_FRAME
+        {
+            return Err(frame_err());
+        }
+        let n = done.code_buffer().len();
+        if n > MAX_CODE {
+            return Err(too_large(&format!(
+                "more than {} MiB of machine code",
+                MAX_CODE >> 20
+            )));
+        }
+        self.code += n;
+        if self.code > MAX_TOTAL {
+            return Err(too_large(&format!(
+                "the program has more than {} MiB of machine code",
+                MAX_TOTAL >> 20
+            )));
+        }
+        Ok(())
     }
 }
 
@@ -1003,8 +1057,14 @@ impl<'p> C<'_, 'p, '_> {
                 }
             }
         }
-        if total.saturating_add(argbuf) > MAX_FRAME {
-            return Err(TOO_LARGE.into());
+        if total.saturating_add(argbuf) > MAX_FRAME as i64 {
+            return Err(too_large(&format!(
+                "stack frame over {} MiB",
+                MAX_FRAME >> 20
+            )));
+        }
+        if f.blocks.iter().map(|b| b.insts.len()).sum::<usize>() > MAX_INSTS {
+            return Err(too_large(&format!("more than {MAX_INSTS} instructions")));
         }
         let need = self.k((total + argbuf) as i128 * 2 + 4096);
         let ok = self.rt("segl_rt_stack_ok", &[need]);

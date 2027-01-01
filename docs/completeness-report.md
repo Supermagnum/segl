@@ -131,7 +131,7 @@ Used in 0.7.0: `verify-source`, `D9`, and the language rules `G15`, `G16`, `M15`
 
 Used in 0.9.0: exact specification and body files in `N8`, extra top-level `.segl` files as `L-SOURCE` and `E0405`, the extra `T27` names, acceptance of `V19` to `V22`, the own-compiler design (`B12`, `B13`), and ownership checks on SIR (`M23` to `M32`), Cranelift 0.134.4 (`B17`) and `unsafe` in the runtime (`B18`).
 
-Used after 0.9.0: `--previous` for `C6`, `len` on `str`, the rules for `str`, slices and references, assignment through `*`, `new`, removal of `V48`, acceptance of `V30` to `V90`, the `seglc` command names and one shared version (`B21` to `B31`).
+Used after 0.9.0: `--previous` for `C6`, `len` on `str`, the rules for `str`, slices and references, assignment through `*`, `new`, removal of `V48`, acceptance of `V30` to `V90`, the `seglc` command names and one shared version (`B21` to `B31`), and Rust 1.101.0 with Cranelift 0.139.1 (`B32`).
 
 Waiting from 0.9.0: the linker (`Q34`).
 

@@ -32,6 +32,33 @@ pub fn backend(target: &str) -> Option<Box<dyn Backend>> {
     }
 }
 
+// Limits far below the sizes in GHSA-grwg-pjfq-cww7 (2^24 spill slots)
+// and GHSA-wpp4-fx5c-2pjv (about 2 GiB of code).
+/// Largest stack frame of one function, in bytes.
+pub const MAX_FRAME: u64 = 16 << 20;
+/// Most instructions in one function, in SIR and in the generator.
+pub const MAX_INSTS: usize = 200_000;
+/// Most machine code for one function, in bytes.
+pub const MAX_CODE: usize = 8 << 20;
+/// Most machine code for one program, in bytes.
+pub const MAX_TOTAL: usize = 256 << 20;
+pub(crate) const TOO_LARGE: &str = "too large:";
+
+fn limit_error(prog: &Program, m: &str) -> Option<Vec<Error>> {
+    let rest = m.strip_prefix(TOO_LARGE)?;
+    let mut it = rest.splitn(3, ':');
+    if let (Some(l), Some(c), Some(text)) = (it.next(), it.next(), it.next()) {
+        if let (Ok(l), Ok(c)) = (l.parse(), c.parse()) {
+            return Some(vec![Error::new("", text, prog.path.clone(), l, c)]);
+        }
+    }
+    Some(one(
+        prog,
+        "",
+        format!("generated code is too large: {rest}"),
+    ))
+}
+
 static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt.o"));
 static COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_count.o"));
 
@@ -69,7 +96,9 @@ fn link(prog: &Program, entries: &[Entry], runtime: &[u8]) -> Result<Vec<u8>, Ve
     let b = backend("linux-x86_64").ok_or_else(|| internal("no backend".into()))?;
     let obj = crate::on_big_stack(|| {
         b.object(prog, entries).map_err(|m| {
-            if m.starts_with("not supported yet") {
+            if let Some(e) = limit_error(prog, &m) {
+                e
+            } else if m.starts_with("not supported yet") {
                 one(prog, "", m)
             } else {
                 internal(m)

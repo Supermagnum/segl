@@ -52,6 +52,18 @@ fn outcome(o: std::process::Output) -> Result<End, String> {
     }
 }
 
+/// Another thread may briefly hold the file open between fork and exec.
+fn start(c: &mut Command) -> std::io::Result<std::process::Output> {
+    loop {
+        match c.output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::yield_now()
+            }
+            r => return r,
+        }
+    }
+}
+
 /// Runs every test and `main` both ways. Returns the number of runs.
 fn compare(prog: &Program) -> Result<usize, String> {
     let show = |e: Vec<segl_compiler::Error>| format!("{e:?}");
@@ -75,15 +87,7 @@ fn compare(prog: &Program) -> Result<usize, String> {
     let exe = t.0.join("prog");
     link_tests(prog, &entries, &exe).map_err(show)?;
     for (i, w) in want.iter().enumerate() {
-        let o = loop {
-            match Command::new(&exe).arg(i.to_string()).output() {
-                // Another thread may briefly hold the file open between fork and exec.
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                    std::thread::yield_now()
-                }
-                r => break r.map_err(|e| e.to_string())?,
-            }
-        };
+        let o = start(Command::new(&exe).arg(i.to_string())).map_err(|e| e.to_string())?;
         let got = outcome(o)?;
         if got != *w {
             return Err(format!("entry {i}: interpreter {w:?}, native {got:?}"));
@@ -218,7 +222,7 @@ fn build_works_without_rustc_and_is_repeatable() {
     assert_eq!(&first[..4], b"\x7fELF");
     assert_eq!(first[16], 3, "expected a position-independent file");
     assert_eq!(
-        outcome(Command::new(&exe).output().unwrap()),
+        outcome(start(&mut Command::new(&exe)).unwrap()),
         Ok(End::Normal)
     );
     fs::remove_file(&exe).unwrap();
@@ -243,7 +247,7 @@ fn built_programs_report_their_end() {
         let d = project(&t, "program", "linux-x86_64", body);
         assert_eq!(build(&t, &d).status.code(), Some(0));
         assert_eq!(
-            outcome(Command::new(d.join("hello")).output().unwrap()),
+            outcome(start(&mut Command::new(d.join("hello"))).unwrap()),
             Ok(want)
         );
     }
@@ -293,7 +297,7 @@ fn built_programs_ignore_arguments() {
     let d = project(&t, "program", "linux-x86_64", "fn main() is\nend");
     assert_eq!(build(&t, &d).status.code(), Some(0));
     assert_eq!(
-        outcome(Command::new(d.join("hello")).arg("x").output().unwrap()),
+        outcome(start(Command::new(d.join("hello")).arg("x")).unwrap()),
         Ok(End::Normal)
     );
 }
@@ -339,7 +343,7 @@ fn the_test_runtime_finds_leaks() {
     assert!(run_sir(&p).is_err());
     let exe = t.0.join("leak");
     link_tests(&p, &[Entry(0)], &exe).unwrap();
-    let o = Command::new(&exe).output().unwrap();
+    let o = start(&mut Command::new(&exe)).unwrap();
     assert_eq!(o.status.code(), Some(5));
     assert!(String::from_utf8_lossy(&o.stderr).contains("not freed"));
 }
@@ -352,7 +356,7 @@ fn main_frees_its_result() {
         assert_eq!(compare(&lower_path(&d).unwrap()), Ok(1));
         assert_eq!(build(&t, &d).status.code(), Some(0));
         assert_eq!(
-            outcome(Command::new(d.join("hello")).output().unwrap()),
+            outcome(start(&mut Command::new(d.join("hello"))).unwrap()),
             Ok(want)
         );
     }
@@ -382,4 +386,39 @@ fn packing_and_gpu_are_not_supported() {
         assert_eq!(o.status.code(), Some(1), "{err}");
         assert!(err.contains(&format!("{d}:1:1: {what}")), "{err}");
     }
+}
+
+#[test]
+fn oversized_functions_are_refused() {
+    use segl_compiler::native::{MAX_CODE, MAX_FRAME, MAX_INSTS};
+    let t = Tmp::new();
+    let base = source(&t, "test \"t\" is\nlet x := 1\nend");
+    let refused = |p: &Program, what: &str| {
+        let errs = link_tests(p, &[Entry(0)], &t.0.join("big")).unwrap_err();
+        assert_eq!(errs[0].code, "", "{errs:?}");
+        assert!(errs[0].message.contains("too large"), "{errs:?}");
+        assert!(errs[0].message.contains(what), "{errs:?}");
+        assert_eq!(errs[0].line, 2);
+    };
+    let mut p = base.clone();
+    let f = &mut p.functions[0];
+    let mut s = f.slots[0].clone();
+    s.ty = segl_compiler::sir::Ty::Array(Box::new(s.ty), MAX_FRAME / 8 + 1);
+    f.slots.push(s);
+    refused(&p, "stack frame");
+    let mut p = base.clone();
+    let i = p.functions[0].blocks[0].insts[0].clone();
+    p.functions[0].blocks[0]
+        .insts
+        .splice(0..0, std::iter::repeat_n(i, MAX_INSTS));
+    refused(&p, "instructions");
+    assert!(MAX_CODE <= 64 << 20);
+}
+
+#[test]
+fn backend_version_matches_the_manifest() {
+    let b = segl_compiler::native::backend("linux-x86_64").unwrap();
+    let v = b.name().strip_prefix("cranelift ").unwrap();
+    assert!(include_str!("../Cargo.toml")
+        .contains(&format!("cranelift-codegen = {{ version = \"={v}\"")));
 }

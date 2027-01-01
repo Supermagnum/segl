@@ -15,6 +15,17 @@ This document describes how a release of `seglc` would be built and signed. No r
 
 The file names in step 6 are examples. The release layout is not decided.
 
+## Check advisories before each release
+
+Do this before step 1.
+
+1. List every dependency and its version from `tools/segl-compiler/Cargo.lock` and `tools/segl-container/Cargo.lock`.
+2. Look up each crate in the [RustSec advisory database](https://rustsec.org/advisories/). `cargo audit` can do this for a whole lock file.
+3. Read the [Wasmtime security advisories](https://github.com/bytecodealliance/wasmtime/security/advisories). They often name only `wasmtime`, although the fault is in Cranelift. Cranelift `0.N` belongs to Wasmtime `N - 87`, so Cranelift 0.139 belongs to Wasmtime 52.
+4. If an advisory affects a version in use, upgrade to a fixed version, or record why the fault cannot be reached. Then run all tests again.
+
+Cranelift was moved from 0.134.4 to 0.139.1 for this reason. GHSA-grwg-pjfq-cww7 (spill slots wrap above 2^24 of them) and GHSA-wpp4-fx5c-2pjv (jump offsets wrap near 2 GiB of code) have no fix for 0.134. `seglc` also limits the size of each function (`V101` in `docs/decisions.md`). The second advisory says that limits on input size alone are not a reliable defence, so the limits do not replace an upgrade.
+
 ## Limits
 
 - A virtual machine on the same computer is not fully independent. Whoever controls that computer can change both builds.
@@ -24,12 +35,12 @@ The file names in step 6 are examples. The release layout is not decided.
 
 ## Trial with two builds
 
-`seglc` from commit `6ef3bf2` was built twice on one computer, in two folders with different names. Both builds used `rustc` 1.94.0 and `cargo build --release --locked --offline`. No virtual machine was used.
+`seglc` from the source of the commit that moved to Cranelift 0.139.1 was built twice on one computer, in two folders with different names. Both builds used `rustc` 1.101.0 and `cargo build --release --locked --offline`. No virtual machine was used.
 
 | Build | SHA-256 of `seglc` |
 |---|---|
-| First folder | `24f016181ae2a303f0716e4b8b655e13d0c1fab92c4964172f9c00c708b6c21f` |
-| Second folder | `93e358d909d0554fd28a6b3312a90698850481afa7dbc030fc9166256e5a7603` |
+| First folder | `777ee5fbf73ecc1552a831d62d8361eca56985b52413e97c655da4852b5cc007` |
+| Second folder | `8f5b3b7d3b2b494789a6eb0f65b1dd28d637f59aca3ca672637d3f953694a467` |
 
 The builds differ. The binary holds absolute paths to source files that Cranelift generates inside the build folder. The runtime objects from `tools/segl-rt` were identical.
 
@@ -44,6 +55,6 @@ RUSTFLAGS="--remap-path-prefix=$root=/segl --remap-path-prefix=$HOME/.cargo=/car
   cargo build --release --locked
 ```
 
-With these flags both builds gave `cbc8eeaf49b4ff7dd1e6b0f0eb2446b61a000642e90c28499b371b285ac5e750`. Building in the same fixed path on both machines is another way.
+With these flags both builds gave `ee14e88ae9cd11b15806e5e1dbfd2a96beb68495aa2176baf9658c05e1f28fa4`. Building in the same fixed path on both machines is another way.
 
 On two different machines, the system linker and C library used to link `seglc` would also have to match. That was not tried. A release build should fix these flags and tools in a build script or image.
