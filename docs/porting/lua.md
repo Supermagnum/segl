@@ -99,4 +99,4 @@ Lua is often an embedded scripting language. Version 1 has no script host and no
 - Closures as Lua writes them.
 - Coroutines as Lua writes them.
 - Lua as an embedded scripting language.
-- Any claim that this port compiles. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
+- Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.

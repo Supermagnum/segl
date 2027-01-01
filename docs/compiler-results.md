@@ -1,0 +1,910 @@
+# Compiler test results
+
+Results for `seglc` and specification 0.9.0 (draft), recorded on 1 January 2027. An AI tool ran these tests.
+
+## Versions
+
+| Part | Version |
+|---|---|
+| `seglc` | 0.9.0 |
+| `rustc` and `cargo` | 1.94.0, pinned in `rust-toolchain.toml` |
+| Machine-code generator | Cranelift 0.134.4 |
+| Linker for Segl programs | GNU ld 2.42, found as `ld` in `PATH` |
+| Target | `linux-x86_64` |
+
+Every crate and its licence is listed in `docs/decisions.md`.
+
+## How to run
+
+```sh
+cd tools/segl-compiler
+cargo test --locked
+```
+
+The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tools/segl-rt` has a `// SAFETY:` comment (`R4`).
+
+## Summary
+
+| Tests | Count | Passed |
+|---|---|---|
+| `tests/compile-pass` files | 116 | 116 |
+| `tests/compile-fail` files | 405 | 405 |
+| `tests/run` files, 143 of them expecting a fault | 239 | 239 |
+| `tests/projects` folders, with 29 `.segl` files | 14 | 14 |
+| `tools/segl-compiler/tests/check.rs` | 6 | 6 |
+| `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
+| `tools/segl-compiler/tests/native.rs` | 11 | 11 |
+| `tools/segl-compiler/tests/own.rs` | 3 | 3 |
+| `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
+| `tools/segl-compiler/tests/run.rs` | 8 | 8 |
+| `tools/segl-compiler/tests/suite.rs` | 12 | 12 |
+
+All 60 Rust tests passed. None was ignored.
+
+- Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
+- The native test runtime counts allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
+- `seglc build` works with a `PATH` that holds only `ld`, so `rustc` and `cargo` are absent.
+- The same input gives the same SIR and the same program file twice.
+- Input nested deeper than 256 levels is refused for blocks, expressions, patterns and types.
+
+## Examples
+
+| Example | Expected | Actual |
+|---|---|---|
+| `examples/step_counter` | 3 passed | 3 passed |
+| `examples/porting/c/sum_list` | 1 passed | 1 passed |
+| `examples/porting/cmake/clamp` | 1 passed | 1 passed |
+| `examples/porting/cpp/level_box` | 2 passed | 2 passed |
+| `examples/porting/csharp/ticket` | 2 passed | 2 passed |
+| `examples/porting/cuda/vector_add` | 1 passed | 1 passed |
+| `examples/porting/java/counter` | 1 passed | 1 passed |
+| `examples/porting/lua/score` | 1 passed | 1 passed |
+| `examples/porting/objective-c/meter` | 2 passed | 2 passed |
+| `examples/porting/objective-cpp/mixer` | 2 passed | 2 passed |
+| `examples/porting/opencv/grey_image` | 1 passed | 1 passed |
+| `examples/porting/python/clamp` | 1 passed | 1 passed |
+
+No example needs an unsupported feature. All examples are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
+
+## Supported
+
+Integers up to 64 bits, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods, traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+
+## Not supported yet
+
+These give `not supported yet` with a position and exit code 1.
+
+- Tasks, `loop every`, protected objects, channels and `select`
+- Bridges, permissions and dependencies
+- The `embedded` profile
+- `Secret<T>`
+- Fixed-point types and record layout
+- Generics
+- `i128`, `u128`, `f32`, `f64`, `Duration` and `Instant`
+- `self` by value, named arguments, assignment through `*`, tuple patterns in `for`
+- Default trait methods and contracts on trait methods
+- Recursive types, and `new` types whose base is not an integer
+- `str` in records, enums, `Vec` and slices, and references to `str`
+- `\x` escapes above `7f`
+- Constants other than integers, `bool` and `str`, operators in constants other than `+ - * / %`, arithmetic on range and `new` types in constants, and constants in patterns
+- Function bodies and tests in a specification file
+- Invariant checks for a type the checker cannot walk
+- A function with more than 64 MiB of local values
+- Targets `xous-rv32`, `linux-arm64` and `linux-rv64`
+- `seglc pack`, `seglc build --accel gpu` and `seglc build --target`
+
+## Other limits
+
+- `C6` (`E0404`) is not checked (`Q35`).
+- Built programs are unsigned, not sandboxed and not packed. There is no loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
+- `seglc` has no `--json` and does not run files in a project's `tests/` folder.
+- `seglc test` uses the interpreter.
+- Built programs are position-independent and have no segment that is both writable and executable. They have no stack canaries and no CET. The runtime does not make the relocated table read-only.
+- The ownership checker has only been tested with the stored tests. It has had no independent review.
+
+## Not run
+
+Section 16.3 tests that are not stored:
+
+- `C6-1`, `Y1-1`, `STR-1`: specification gaps (`Q35`, `Q36`, `Q38`).
+- `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
+- `M8-1`: deferred in the specification.
+- `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
+- `P3-1`, `P4-1`, `P7-1`, `P11-1`, `P13-1` to `P18-3`: need tasks, protected objects, channels or services.
+- `A2-1`, `A3-1`, `A4-1`, `D4-1`: need permissions, bridges or dependencies.
+
+Also not run: fuzzing, long leak tests, Miri and sanitizers, builds on other machines or with other linkers, and the container tool tests, because that tool did not change.
+
+## Compile-pass tests
+
+| Test | Expected | Actual |
+|---|---|---|
+| C1-41 | compile-pass | compile-pass |
+| C3-2 | compile-pass | compile-pass |
+| G15-1 | compile-pass | compile-pass |
+| G15-2 | compile-pass | compile-pass |
+| M1-32 | compile-pass | compile-pass |
+| M1-33 | compile-pass | compile-pass |
+| M1-34 | compile-pass | compile-pass |
+| M1-35 | compile-pass | compile-pass |
+| M1-36 | compile-pass | compile-pass |
+| M1-37 | compile-pass | compile-pass |
+| M1-38 | compile-pass | compile-pass |
+| M1-39 | compile-pass | compile-pass |
+| M1-40 | compile-pass | compile-pass |
+| M1-41 | compile-pass | compile-pass |
+| M1-44 | compile-pass | compile-pass |
+| M1-47 | compile-pass | compile-pass |
+| M1-48 | compile-pass | compile-pass |
+| M1-49 | compile-pass | compile-pass |
+| M1-50 | compile-pass | compile-pass |
+| M1-51 | compile-pass | compile-pass |
+| M2-15 | compile-pass | compile-pass |
+| M2-16 | compile-pass | compile-pass |
+| M2-17 | compile-pass | compile-pass |
+| M2-38 | compile-pass | compile-pass |
+| M2-39 | compile-pass | compile-pass |
+| M4-10 | compile-pass | compile-pass |
+| M5-10 | compile-pass | compile-pass |
+| M5-11 | compile-pass | compile-pass |
+| M5-12 | compile-pass | compile-pass |
+| M5-13 | compile-pass | compile-pass |
+| M5-14 | compile-pass | compile-pass |
+| M5-15 | compile-pass | compile-pass |
+| M5-16 | compile-pass | compile-pass |
+| M12-1 | compile-pass | compile-pass |
+| M22-1 | compile-pass | compile-pass |
+| M22-10 | compile-pass | compile-pass |
+| M22-11 | compile-pass | compile-pass |
+| M22-12 | compile-pass | compile-pass |
+| M22-13 | compile-pass | compile-pass |
+| M23-16 | compile-pass | compile-pass |
+| M23-17 | compile-pass | compile-pass |
+| M23-18 | compile-pass | compile-pass |
+| M23-19 | compile-pass | compile-pass |
+| M23-20 | compile-pass | compile-pass |
+| M23-21 | compile-pass | compile-pass |
+| M23-22 | compile-pass | compile-pass |
+| M24-1 | compile-pass | compile-pass |
+| M24-10 | compile-pass | compile-pass |
+| M24-11 | compile-pass | compile-pass |
+| M24-12 | compile-pass | compile-pass |
+| M24-13 | compile-pass | compile-pass |
+| M24-14 | compile-pass | compile-pass |
+| M24-15 | compile-pass | compile-pass |
+| M24-16 | compile-pass | compile-pass |
+| M24-17 | compile-pass | compile-pass |
+| M24-18 | compile-pass | compile-pass |
+| M24-19 | compile-pass | compile-pass |
+| M25-28 | compile-pass | compile-pass |
+| M25-29 | compile-pass | compile-pass |
+| M25-30 | compile-pass | compile-pass |
+| M25-31 | compile-pass | compile-pass |
+| M25-32 | compile-pass | compile-pass |
+| M25-33 | compile-pass | compile-pass |
+| M26-19 | compile-pass | compile-pass |
+| M26-20 | compile-pass | compile-pass |
+| M28-2 | compile-pass | compile-pass |
+| M28-27 | compile-pass | compile-pass |
+| M28-28 | compile-pass | compile-pass |
+| M28-29 | compile-pass | compile-pass |
+| M28-30 | compile-pass | compile-pass |
+| M28-31 | compile-pass | compile-pass |
+| M28-32 | compile-pass | compile-pass |
+| M28-33 | compile-pass | compile-pass |
+| M28-34 | compile-pass | compile-pass |
+| M29-27 | compile-pass | compile-pass |
+| M29-28 | compile-pass | compile-pass |
+| M29-29 | compile-pass | compile-pass |
+| M29-30 | compile-pass | compile-pass |
+| M29-31 | compile-pass | compile-pass |
+| M29-32 | compile-pass | compile-pass |
+| M29-33 | compile-pass | compile-pass |
+| M29-34 | compile-pass | compile-pass |
+| M29-35 | compile-pass | compile-pass |
+| M29-36 | compile-pass | compile-pass |
+| M29-37 | compile-pass | compile-pass |
+| M29-38 | compile-pass | compile-pass |
+| M30-22 | compile-pass | compile-pass |
+| M31-1 | compile-pass | compile-pass |
+| M31-12 | compile-pass | compile-pass |
+| M31-13 | compile-pass | compile-pass |
+| M31-14 | compile-pass | compile-pass |
+| M31-15 | compile-pass | compile-pass |
+| M31-16 | compile-pass | compile-pass |
+| M31-17 | compile-pass | compile-pass |
+| M31-18 | compile-pass | compile-pass |
+| M31-19 | compile-pass | compile-pass |
+| M31-20 | compile-pass | compile-pass |
+| M31-21 | compile-pass | compile-pass |
+| M31-22 | compile-pass | compile-pass |
+| M31-43 | compile-pass | compile-pass |
+| M31-44 | compile-pass | compile-pass |
+| M31-45 | compile-pass | compile-pass |
+| M31-46 | compile-pass | compile-pass |
+| M31-47 | compile-pass | compile-pass |
+| M32-29 | compile-pass | compile-pass |
+| M32-30 | compile-pass | compile-pass |
+| M32-45 | compile-pass | compile-pass |
+| T7-20 | compile-pass | compile-pass |
+| T12-35 | compile-pass | compile-pass |
+| T13-11 | compile-pass | compile-pass |
+| T16-16 | compile-pass | compile-pass |
+| T16-16 | compile-pass | compile-pass |
+| T21-1 | compile-pass | compile-pass |
+| T21-2 | compile-pass | compile-pass |
+| T22-2 | compile-pass | compile-pass |
+| T26-1 | compile-pass | compile-pass |
+
+## Compile-fail tests
+
+| Test | Expected | Actual |
+|---|---|---|
+| C1-34 | E0201 at 8:17 | E0201 at 8:17 |
+| C1-35 | E0101 at 8:17 | E0101 at 8:17 |
+| C1-42 | E0201 at 7:11 | E0201 at 7:11 |
+| C3-1 | E0401 at 11:11 | E0401 at 11:11 |
+| C3-10 | E0401 at 17:11 | E0401 at 17:11 |
+| C3-11 | E0401 at 11:11 | E0401 at 11:11 |
+| C3-12 | E0401 at 7:13 | E0401 at 7:13 |
+| C3-13 | E0401 at 7:12 | E0401 at 7:12 |
+| C4-1 | E0403 at 7:12 | E0403 at 7:12 |
+| C4-10 | E0101 at 7:11 | E0101 at 7:11 |
+| C4-11 | E0101 at 7:14 | E0101 at 7:14 |
+| C4-12 | E0403 at 7:12 | E0403 at 7:12 |
+| C5-1 | E0402 at 7:13 | E0402 at 7:13 |
+| C5-1 | E0402 at 8:13 | E0402 at 8:13 |
+| C5-10 | E0402 at 6:4 | E0402 at 6:4 |
+| C5-10 | E0402 at 8:13 | E0402 at 8:13 |
+| C5-11 | E0402 at 7:13 | E0402 at 7:13 |
+| C5-11 | E0402 at 7:4 | E0402 at 7:4 |
+| E0102-1 | E0102 at 8:4 | E0102 at 8:4 |
+| G1-1 | E0001 at 7:22 | E0001 at 7:22 |
+| G2-1 | E0206 at 7:22 | E0206 at 7:22 |
+| G4-40 | E0302 at 37:19 | E0302 at 37:19 |
+| G6-10 | E0102 at 6:4 | E0102 at 6:4 |
+| G6-11 | E0102 at 6:4 | E0102 at 6:4 |
+| G6-12 | E0102 at 7:21 | E0102 at 7:21 |
+| G8-14 | E0201 at 7:18 | E0201 at 7:18 |
+| G8-15 | E0201 at 7:16 | E0201 at 7:16 |
+| G12-1 | E0201 at 7:21 | E0201 at 7:21 |
+| G12-11 | E0201 at 11:19 | E0201 at 11:19 |
+| G15-3 | E0201 at 7:21 | E0201 at 7:21 |
+| G15-13 | E0201 at 7:16 | E0201 at 7:16 |
+| G16-10 | E0201 at 7:16 | E0201 at 7:16 |
+| M1-1 | E0301 at 9:16 | E0301 at 9:16 |
+| M1-10 | E0301 at 20:12 | E0301 at 20:12 |
+| M1-11 | E0301 at 20:12 | E0301 at 20:12 |
+| M1-12 | E0301 at 16:20 | E0301 at 16:20 |
+| M1-13 | E0301 at 20:12 | E0301 at 20:12 |
+| M1-14 | E0301 at 21:29 | E0301 at 21:29 |
+| M1-15 | E0301 at 17:16 | E0301 at 17:16 |
+| M1-16 | E0301 at 39:16 | E0301 at 39:16 |
+| M1-17 | E0301 at 17:16 | E0301 at 17:16 |
+| M1-18 | E0301 at 17:16 | E0301 at 17:16 |
+| M1-19 | E0301 at 17:16 | E0301 at 17:16 |
+| M1-20 | E0301 at 9:16 | E0301 at 9:16 |
+| M1-21 | E0301 at 9:16 | E0301 at 9:16 |
+| M1-22 | E0301 at 9:16 | E0301 at 9:16 |
+| M1-23 | E0301 at 9:16 | E0301 at 9:16 |
+| M1-24 | E0301 at 15:12 | E0301 at 15:12 |
+| M1-25 | E0301 at 10:16 | E0301 at 10:16 |
+| M1-26 | E0301 at 18:16 | E0301 at 18:16 |
+| M1-27 | E0301 at 17:18 | E0301 at 17:18 |
+| M1-28 | E0301 at 21:12 | E0301 at 21:12 |
+| M1-29 | E0301 at 21:12 | E0301 at 21:12 |
+| M1-30 | E0301 at 15:14 | E0301 at 15:14 |
+| M1-31 | E0301 at 12:16 | E0301 at 12:16 |
+| M1-42 | E0301 at 18:16 | E0301 at 18:16 |
+| M1-43 | E0301 at 15:30 | E0301 at 15:30 |
+| M1-45 | E0201 at 14:4 | E0201 at 14:4 |
+| M1-46 | E0201 at 10:4 | E0201 at 10:4 |
+| M1-52 | E0301 at 23:12 | E0301 at 23:12 |
+| M1-53 | E0301 at 20:15 | E0301 at 20:15 |
+| M1-54 | E0301 at 20:12 | E0301 at 20:12 |
+| M1-55 | E0301 at 20:7 | E0301 at 20:7 |
+| M2-1 | E0302 at 9:16 | E0302 at 9:16 |
+| M2-10 | E0302 at 20:16 | E0302 at 20:16 |
+| M2-11 | E0302 at 20:16 | E0302 at 20:16 |
+| M2-12 | E0302 at 19:20 | E0302 at 19:20 |
+| M2-13 | E0302 at 21:15 | E0302 at 21:15 |
+| M2-14 | E0302 at 20:17 | E0302 at 20:17 |
+| M2-18 | E0302 at 16:16 | E0302 at 16:16 |
+| M2-19 | E0302 at 16:7 | E0302 at 16:7 |
+| M2-20 | E0302 at 16:7 | E0302 at 16:7 |
+| M2-21 | E0302 at 9:16 | E0302 at 9:16 |
+| M2-22 | E0302 at 11:7 | E0302 at 11:7 |
+| M2-23 | E0302 at 15:12 | E0302 at 15:12 |
+| M2-24 | E0302 at 16:16 | E0302 at 16:16 |
+| M2-25 | E0302 at 38:7 | E0302 at 38:7 |
+| M2-26 | E0302 at 33:7 | E0302 at 33:7 |
+| M2-27 | E0302 at 11:7 | E0302 at 11:7 |
+| M2-28 | E0302 at 8:10 | E0302 at 8:10 |
+| M2-29 | E0302 at 17:10 | E0302 at 17:10 |
+| M2-30 | E0302 at 9:7 | E0302 at 9:7 |
+| M2-31 | E0302 at 9:7 | E0302 at 9:7 |
+| M2-32 | E0302 at 8:7 | E0302 at 8:7 |
+| M2-33 | E0302 at 12:7 | E0302 at 12:7 |
+| M2-34 | E0302 at 10:16 | E0302 at 10:16 |
+| M2-35 | E0302 at 9:7 | E0302 at 9:7 |
+| M2-36 | E0302 at 17:10 | E0302 at 17:10 |
+| M2-37 | E0302 at 11:14 | E0302 at 11:14 |
+| M3-1 | E0303 at 8:14 | E0303 at 8:14 |
+| M3-10 | E0303 at 16:14 | E0303 at 16:14 |
+| M3-11 | E0303 at 17:14 | E0303 at 17:14 |
+| M3-12 | E0303 at 20:19 | E0303 at 20:19 |
+| M3-13 | E0303 at 38:14 | E0303 at 38:14 |
+| M3-14 | E0303 at 20:14 | E0303 at 20:14 |
+| M3-15 | E0303 at 16:14 | E0303 at 16:14 |
+| M3-16 | E0303 at 18:17 | E0303 at 18:17 |
+| M3-17 | E0303 at 21:33 | E0303 at 21:33 |
+| M3-18 | E0303 at 21:14 | E0303 at 21:14 |
+| M3-19 | E0303 at 17:14 | E0303 at 17:14 |
+| M3-20 | E0303 at 16:19 | E0303 at 16:19 |
+| M3-21 | E0303 at 20:18 | E0303 at 20:18 |
+| M3-22 | E0303 at 16:17 | E0303 at 16:17 |
+| M3-23 | E0303 at 16:18 | E0303 at 16:18 |
+| M3-24 | E0303 at 16:15 | E0303 at 16:15 |
+| M3-25 | E0303 at 16:15 | E0303 at 16:15 |
+| M3-26 | E0303 at 16:14 | E0303 at 16:14 |
+| M3-27 | E0303 at 21:14 | E0303 at 21:14 |
+| M3-28 | E0303 at 11:14 | E0303 at 11:14 |
+| M3-29 | E0303 at 8:14 | E0303 at 8:14 |
+| M3-30 | E0303 at 8:14 | E0303 at 8:14 |
+| M3-31 | E0303 at 34:14 | E0303 at 34:14 |
+| M3-32 | E0303 at 21:19 | E0303 at 21:19 |
+| M3-33 | E0303 at 22:17 | E0303 at 22:17 |
+| M3-34 | E0303 at 22:15 | E0303 at 22:15 |
+| M3-35 | E0303 at 27:20 | E0303 at 27:20 |
+| M3-36 | E0303 at 23:20 | E0303 at 23:20 |
+| M3-37 | E0303 at 20:19 | E0303 at 20:19 |
+| M3-38 | E0303 at 19:18 | E0303 at 19:18 |
+| M3-39 | E0303 at 23:15 | E0303 at 23:15 |
+| M3-40 | E0303 at 21:31 | E0303 at 21:31 |
+| M3-41 | E0303 at 22:18 | E0303 at 22:18 |
+| M3-42 | E0303 at 11:15 | E0303 at 11:15 |
+| M3-43 | E0303 at 10:15 | E0303 at 10:15 |
+| M3-44 | E0303 at 36:15 | E0303 at 36:15 |
+| M3-45 | E0303 at 22:21 | E0303 at 22:21 |
+| M3-46 | E0303 at 40:16 | E0303 at 40:16 |
+| M3-47 | E0303 at 19:26 | E0303 at 19:26 |
+| M12-40 | E0301 at 9:16 | E0301 at 9:16 |
+| M12-41 | E0301 at 10:16 | E0301 at 10:16 |
+| M14-1 | E0201 at 10:4 | E0201 at 10:4 |
+| M15-11 | E0201 at 13:18 | E0201 at 13:18 |
+| M15-12 | E0201 at 7:18 | E0201 at 7:18 |
+| M15-13 | E0201 at 11:18 | E0201 at 11:18 |
+| M17-10 | E0303 at 7:14 | E0303 at 7:14 |
+| M17-11 | E0303 at 7:14 | E0303 at 7:14 |
+| M17-12 | E0303 at 7:14 | E0303 at 7:14 |
+| M17-13 | E0303 at 7:14 | E0303 at 7:14 |
+| M17-14 | E0303 at 7:14 | E0303 at 7:14 |
+| M17-15 | E0303 at 17:17 | E0303 at 17:17 |
+| M17-16 | E0303 at 6:4 | E0303 at 6:4 |
+| M21-1 | E0101 at 6:9 | E0101 at 6:9 |
+| M22-14 | E0302 at 34:7 | E0302 at 34:7 |
+| M22-15 | E0302 at 26:11 | E0302 at 26:11 |
+| M22-16 | E0302 at 26:11 | E0302 at 26:11 |
+| M23-1 | E0301 at 11:16 | E0301 at 11:16 |
+| M23-10 | E0301 at 20:15 | E0301 at 20:15 |
+| M23-11 | E0301 at 20:15 | E0301 at 20:15 |
+| M23-12 | E0301 at 20:15 | E0301 at 20:15 |
+| M23-13 | E0301 at 21:18 | E0301 at 21:18 |
+| M23-14 | E0301 at 21:18 | E0301 at 21:18 |
+| M23-15 | E0301 at 21:15 | E0301 at 21:15 |
+| M24-20 | E0302 at 22:10 | E0302 at 22:10 |
+| M24-21 | E0302 at 21:10 | E0302 at 21:10 |
+| M24-22 | E0302 at 20:7 | E0302 at 20:7 |
+| M24-23 | E0302 at 20:7 | E0302 at 20:7 |
+| M24-24 | E0302 at 20:7 | E0302 at 20:7 |
+| M24-25 | E0302 at 21:7 | E0302 at 21:7 |
+| M24-26 | E0302 at 24:7 | E0302 at 24:7 |
+| M24-27 | E0302 at 22:10 | E0302 at 22:10 |
+| M24-28 | E0302 at 18:7 | E0302 at 18:7 |
+| M24-29 | E0302 at 11:13 | E0302 at 11:13 |
+| M25-1 | E0302 at 9:16 | E0302 at 9:16 |
+| M25-10 | E0302 at 20:16 | E0302 at 20:16 |
+| M25-11 | E0302 at 20:7 | E0302 at 20:7 |
+| M25-12 | E0302 at 20:7 | E0302 at 20:7 |
+| M25-13 | E0302 at 23:12 | E0302 at 23:12 |
+| M25-14 | E0302 at 20:16 | E0302 at 20:16 |
+| M25-15 | E0302 at 20:16 | E0302 at 20:16 |
+| M25-16 | E0302 at 42:16 | E0302 at 42:16 |
+| M25-17 | E0302 at 42:7 | E0302 at 42:7 |
+| M25-18 | E0302 at 12:7 | E0302 at 12:7 |
+| M25-19 | E0302 at 12:16 | E0302 at 12:16 |
+| M25-20 | E0302 at 12:7 | E0302 at 12:7 |
+| M25-21 | E0302 at 16:7 | E0302 at 16:7 |
+| M25-22 | E0302 at 34:7 | E0302 at 34:7 |
+| M25-23 | E0302 at 16:12 | E0302 at 16:12 |
+| M25-24 | E0302 at 13:7 | E0302 at 13:7 |
+| M25-25 | E0302 at 14:15 | E0302 at 14:15 |
+| M25-26 | E0302 at 18:7 | E0302 at 18:7 |
+| M25-27 | E0302 at 17:7 | E0302 at 17:7 |
+| M26-1 | E0302 at 9:7 | E0302 at 9:7 |
+| M26-10 | E0302 at 20:7 | E0302 at 20:7 |
+| M26-11 | E0302 at 20:7 | E0302 at 20:7 |
+| M26-12 | E0302 at 20:7 | E0302 at 20:7 |
+| M26-13 | E0302 at 23:12 | E0302 at 23:12 |
+| M26-14 | E0302 at 24:12 | E0302 at 24:12 |
+| M26-15 | E0302 at 42:7 | E0302 at 42:7 |
+| M26-16 | E0302 at 15:7 | E0302 at 15:7 |
+| M26-17 | E0302 at 37:7 | E0302 at 37:7 |
+| M26-18 | E0302 at 9:7 | E0302 at 9:7 |
+| M27-1 | E0301 at 13:16 | E0301 at 13:16 |
+| M27-10 | E0301 at 24:12 | E0301 at 24:12 |
+| M27-11 | E0301 at 29:12 | E0301 at 29:12 |
+| M27-12 | E0301 at 27:12 | E0301 at 27:12 |
+| M27-13 | E0301 at 23:12 | E0301 at 23:12 |
+| M27-14 | E0301 at 23:12 | E0301 at 23:12 |
+| M27-15 | E0301 at 24:12 | E0301 at 24:12 |
+| M28-1 | E0301 at 12:16 | E0301 at 12:16 |
+| M28-10 | E0301 at 19:13 | E0301 at 19:13 |
+| M28-11 | E0301 at 14:12 | E0301 at 14:12 |
+| M28-12 | E0301 at 14:12 | E0301 at 14:12 |
+| M28-13 | E0301 at 19:13 | E0301 at 19:13 |
+| M28-14 | E0301 at 19:14 | E0301 at 19:14 |
+| M28-15 | E0301 at 19:13 | E0301 at 19:13 |
+| M28-16 | E0301 at 11:16 | E0301 at 11:16 |
+| M28-17 | E0301 at 20:15 | E0301 at 20:15 |
+| M28-18 | E0301 at 15:15 | E0301 at 15:15 |
+| M28-19 | E0301 at 19:13 | E0301 at 19:13 |
+| M28-20 | E0301 at 16:14 | E0301 at 16:14 |
+| M28-21 | E0301 at 11:17 | E0301 at 11:17 |
+| M28-22 | E0301 at 15:13 | E0301 at 15:13 |
+| M28-23 | E0302 at 25:7 | E0302 at 25:7 |
+| M28-24 | E0302 at 25:16 | E0302 at 25:16 |
+| M28-25 | E0302 at 22:7 | E0302 at 22:7 |
+| M28-26 | E0302 at 20:16 | E0302 at 20:16 |
+| M29-1 | E0302 at 9:7 | E0302 at 9:7 |
+| M29-10 | E0302 at 9:16 | E0302 at 9:16 |
+| M29-11 | E0302 at 9:16 | E0302 at 9:16 |
+| M29-12 | E0302 at 8:7 | E0302 at 8:7 |
+| M29-13 | E0302 at 9:7 | E0302 at 9:7 |
+| M29-14 | E0302 at 10:7 | E0302 at 10:7 |
+| M29-15 | E0302 at 8:7 | E0302 at 8:7 |
+| M29-16 | E0302 at 9:10 | E0302 at 9:10 |
+| M29-17 | E0302 at 9:10 | E0302 at 9:10 |
+| M29-18 | E0302 at 17:19 | E0302 at 17:19 |
+| M29-19 | E0302 at 8:10 | E0302 at 8:10 |
+| M29-20 | E0302 at 9:10 | E0302 at 9:10 |
+| M29-21 | E0302 at 10:10 | E0302 at 10:10 |
+| M29-22 | E0302 at 12:7 | E0302 at 12:7 |
+| M29-23 | E0302 at 9:16 | E0302 at 9:16 |
+| M29-24 | E0302 at 35:7 | E0302 at 35:7 |
+| M29-25 | E0302 at 36:13 | E0302 at 36:13 |
+| M29-26 | E0302 at 9:7 | E0302 at 9:7 |
+| M30-1 | E0201 at 7:10 | E0201 at 7:10 |
+| M30-10 | E0201 at 7:10 | E0201 at 7:10 |
+| M30-11 | E0201 at 7:10 | E0201 at 7:10 |
+| M30-12 | E0201 at 7:10 | E0201 at 7:10 |
+| M30-13 | E0201 at 7:10 | E0201 at 7:10 |
+| M30-14 | E0201 at 7:10 | E0201 at 7:10 |
+| M30-15 | E0201 at 7:10 | E0201 at 7:10 |
+| M30-16 | E0201 at 7:12 | E0201 at 7:12 |
+| M30-17 | E0201 at 7:12 | E0201 at 7:12 |
+| M30-18 | E0201 at 6:12 | E0201 at 6:12 |
+| M30-19 | E0201 at 6:12 | E0201 at 6:12 |
+| M30-20 | E0201 at 9:7 | E0201 at 9:7 |
+| M30-21 | E0201 at 9:7 | E0201 at 9:7 |
+| M31-10 | E0303 at 17:17 | E0303 at 17:17 |
+| M31-11 | E0303 at 17:22 | E0303 at 17:22 |
+| M31-23 | E0302 at 21:7 | E0302 at 21:7 |
+| M31-24 | E0302 at 21:7 | E0302 at 21:7 |
+| M31-25 | E0302 at 21:7 | E0302 at 21:7 |
+| M31-26 | E0302 at 21:7 | E0302 at 21:7 |
+| M31-27 | E0302 at 21:7 | E0302 at 21:7 |
+| M31-28 | E0302 at 17:7 | E0302 at 17:7 |
+| M31-29 | E0302 at 17:7 | E0302 at 17:7 |
+| M31-30 | E0302 at 17:7 | E0302 at 17:7 |
+| M31-31 | E0302 at 21:7 | E0302 at 21:7 |
+| M31-32 | E0302 at 39:7 | E0302 at 39:7 |
+| M31-33 | E0302 at 39:7 | E0302 at 39:7 |
+| M31-34 | E0302 at 17:7 | E0302 at 17:7 |
+| M31-35 | E0302 at 24:16 | E0302 at 24:16 |
+| M31-36 | E0302 at 42:7 | E0302 at 42:7 |
+| M31-37 | E0302 at 17:7 | E0302 at 17:7 |
+| M31-38 | E0302 at 25:13 | E0302 at 25:13 |
+| M31-39 | E0302 at 25:13 | E0302 at 25:13 |
+| M31-40 | E0302 at 24:7 | E0302 at 24:7 |
+| M31-41 | E0302 at 25:7 | E0302 at 25:7 |
+| M31-42 | E0302 at 21:7 | E0302 at 21:7 |
+| M32-1 | E0302 at 9:16 | E0302 at 9:16 |
+| M32-10 | E0201 at 6:12 | E0201 at 6:12 |
+| M32-11 | E0201 at 6:12 | E0201 at 6:12 |
+| M32-12 | E0201 at 9:16 | E0201 at 9:16 |
+| M32-13 | E0201 at 9:16 | E0201 at 9:16 |
+| M32-20 | E0302 at 13:29 | E0302 at 13:29 |
+| M32-21 | E0302 at 19:12 | E0302 at 19:12 |
+| M32-22 | E0302 at 21:15 | E0302 at 21:15 |
+| M32-23 | E0303 at 7:14 | E0303 at 7:14 |
+| M32-24 | E0303 at 8:14 | E0303 at 8:14 |
+| M32-25 | E0302 at 13:7 | E0302 at 13:7 |
+| M32-26 | E0302 at 16:12 | E0302 at 16:12 |
+| M32-27 | E0302 at 21:7 | E0302 at 21:7 |
+| M32-28 | E0303 at 9:17 | E0303 at 9:17 |
+| M32-40 | E0302 at 38:13 | E0302 at 38:13 |
+| M32-41 | E0302 at 39:13 | E0302 at 39:13 |
+| M32-42 | E0302 at 40:13 | E0302 at 40:13 |
+| M32-43 | E0302 at 41:13 | E0302 at 41:13 |
+| M32-44 | E0302 at 48:9 | E0302 at 48:9 |
+| T2-1 | E0202 at 9:26 | E0202 at 9:26 |
+| T2-22 | E0202 at 9:19 | E0202 at 9:19 |
+| T2-23 | E0202 at 11:19 | E0202 at 11:19 |
+| T2-24 | E0202 at 12:9 | E0202 at 12:9 |
+| T2-25 | E0202 at 9:14 | E0202 at 9:14 |
+| T2-26 | E0202 at 10:12 | E0202 at 10:12 |
+| T2-27 | E0202 at 13:23 | E0202 at 13:23 |
+| T2-28 | E0202 at 9:28 | E0202 at 9:28 |
+| T2-29 | E0202 at 8:18 | E0202 at 8:18 |
+| T2-30 | E0201 at 6:4 | E0201 at 6:4 |
+| T5-1 | E0201 at 10:18 | E0201 at 10:18 |
+| T5-12 | E0201 at 9:18 | E0201 at 9:18 |
+| T6-11 | E0201 at 7:16 | E0201 at 7:16 |
+| T6-12 | E0201 at 7:21 | E0201 at 7:21 |
+| T6-13 | E0201 at 9:21 | E0201 at 9:21 |
+| T6-14 | E0201 at 11:19 | E0201 at 11:19 |
+| T6-15 | E0201 at 7:16 | E0201 at 7:16 |
+| T7-1 | E0203 at 12:7 | E0203 at 12:7 |
+| T7-12 | E0203 at 13:7 | E0203 at 13:7 |
+| T7-13 | E0203 at 13:7 | E0203 at 13:7 |
+| T7-14 | E0203 at 13:7 | E0203 at 13:7 |
+| T7-15 | E0203 at 7:7 | E0203 at 7:7 |
+| T7-16 | E0203 at 7:7 | E0203 at 7:7 |
+| T7-17 | E0203 at 7:7 | E0203 at 7:7 |
+| T7-18 | E0203 at 7:7 | E0203 at 7:7 |
+| T7-19 | E0203 at 7:7 | E0203 at 7:7 |
+| T7-21 | E0201 at 13:7 | E0201 at 13:7 |
+| T7-22 | E0201 at 7:7 | E0201 at 7:7 |
+| T7-23 | E0203 at 7:22 | E0203 at 7:22 |
+| T7-24 | E0201 at 7:24 | E0201 at 7:24 |
+| T8-1 | E0207 at 6:20 | E0207 at 6:20 |
+| T8-10 | E0207 at 6:20 | E0207 at 6:20 |
+| T9-1 | E0205 at 8:7 | E0205 at 8:7 |
+| T9-10 | E0205 at 6:4 | E0205 at 6:4 |
+| T11-1 | E0402 at 7:4 | E0402 at 7:4 |
+| T11-1 | E0402 at 7:4 | E0402 at 7:4 |
+| T12-10 | E0201 at 7:16 | E0201 at 7:16 |
+| T12-11 | E0201 at 7:16 | E0201 at 7:16 |
+| T12-12 | E0201 at 7:16 | E0201 at 7:16 |
+| T12-13 | E0201 at 7:16 | E0201 at 7:16 |
+| T12-14 | E0201 at 6:4 | E0201 at 6:4 |
+| T12-15 | E0201 at 7:14 | E0201 at 7:14 |
+| T12-16 | E0201 at 7:7 | E0201 at 7:7 |
+| T12-17 | E0201 at 7:10 | E0201 at 7:10 |
+| T12-18 | E0201 at 7:33 | E0201 at 7:33 |
+| T12-19 | E0201 at 7:20 | E0201 at 7:20 |
+| T12-20 | E0201 at 7:26 | E0201 at 7:26 |
+| T12-21 | E0201 at 7:16 | E0201 at 7:16 |
+| T12-22 | E0201 at 7:22 | E0201 at 7:22 |
+| T12-23 | E0201 at 7:21 | E0201 at 7:21 |
+| T12-24 | E0201 at 7:18 | E0201 at 7:18 |
+| T12-25 | E0101 at 7:17 | E0101 at 7:17 |
+| T12-26 | E0201 at 7:17 | E0201 at 7:17 |
+| T12-27 | E0201 at 10:7 | E0201 at 10:7 |
+| T12-28 | E0201 at 12:16 | E0201 at 12:16 |
+| T12-29 | E0101 at 11:29 | E0101 at 11:29 |
+| T12-30 | E0102 at 11:29 | E0102 at 11:29 |
+| T12-31 | E0201 at 6:4 | E0201 at 6:4 |
+| T12-32 | E0201 at 6:4 | E0201 at 6:4 |
+| T12-33 | E0201 at 7:16 | E0201 at 7:16 |
+| T12-34 | E0201 at 6:12 | E0201 at 6:12 |
+| T13-1 | E0204 at 11:7 | E0204 at 11:7 |
+| T13-10 | E0204 at 12:10 | E0204 at 12:10 |
+| T16-1 | E0402 at 7:4 | E0402 at 7:4 |
+| T16-1 | E0402 at 7:4 | E0402 at 7:4 |
+| T16-10 | E0402 at 6:4 | E0402 at 6:4 |
+| T16-10 | E0402 at 7:4 | E0402 at 7:4 |
+| T16-11 | E0402 at 6:4 | E0402 at 6:4 |
+| T16-11 | E0402 at 7:4 | E0402 at 7:4 |
+| T16-12 | E0402 at 6:4 | E0402 at 6:4 |
+| T16-12 | E0402 at 7:4 | E0402 at 7:4 |
+| T16-13 | E0402 at 6:4 | E0402 at 6:4 |
+| T16-13 | E0402 at 7:4 | E0402 at 7:4 |
+| T16-14 | E0402 at 6:4 | E0402 at 6:4 |
+| T16-14 | E0402 at 7:4 | E0402 at 7:4 |
+| T16-15 | E0402 at 7:4 | E0402 at 7:4 |
+| T16-15 | E0402 at 7:4 | E0402 at 7:4 |
+| T16-17 | E0402 at 12:7 | E0402 at 12:7 |
+| T16-17 | E0402 at 12:7 | E0402 at 12:7 |
+| T16-18 | E0102 at 7:4 | E0102 at 7:4 |
+| T16-19 | E0102 at 6:4 | E0102 at 6:4 |
+| T16-20 | E0102 at 6:4 | E0102 at 6:4 |
+| T16-21 | E0102 at 8:7 | E0102 at 8:7 |
+| T16-22 | E0102 at 6:4 | E0102 at 6:4 |
+| T16-23 | E0102 at 6:4 | E0102 at 6:4 |
+| T16-24 | E0102 at 8:16 | E0102 at 8:16 |
+| T16-25 | E0402 at 6:4 | E0402 at 6:4 |
+| T16-26 | E0402 at 14:4 | E0402 at 14:4 |
+| T16-27 | E0402 at 15:7 | E0402 at 15:7 |
+| T16-28 | E0201 at 6:4 | E0201 at 6:4 |
+| T21-3 | E0202 at 9:25 | E0202 at 9:25 |
+| T21-11 | E0202 at 7:20 | E0202 at 7:20 |
+| T21-12 | E0202 at 7:20 | E0202 at 7:20 |
+| T21-13 | E0202 at 7:20 | E0202 at 7:20 |
+| T21-14 | E0202 at 7:20 | E0202 at 7:20 |
+| T21-15 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-16 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-17 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-18 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-19 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-20 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-21 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-22 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-23 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-24 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-25 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-26 | E0202 at 7:21 | E0202 at 7:21 |
+| T21-27 | E0202 at 7:23 | E0202 at 7:23 |
+| T21-28 | E0202 at 7:23 | E0202 at 7:23 |
+| T22-1 | E0208 at 4:1 | E0208 at 4:1 |
+| T24-1 | E0101 at 7:7 | E0101 at 7:7 |
+| T25-1 | E0101 at 6:12 | E0101 at 6:12 |
+| T26-2 | E0201 at 10:18 | E0201 at 10:18 |
+| T26-40 | E0201 at 8:18 | E0201 at 8:18 |
+| T27-1 | E0101 at 6:12 | E0101 at 6:12 |
+| VEC-4 | E0303 at 11:15 | E0303 at 11:15 |
+| X2-1 | E0002 at 7:11 | E0002 at 7:11 |
+
+## Run and fault tests
+
+| Test | Expected | Actual |
+|---|---|---|
+| C1-1 | fault F-PRE | fault F-PRE |
+| C1-2 | fault F-POST | fault F-POST |
+| C1-3 | run-pass | run-pass |
+| C1-10 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-10 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-11 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-11 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-12 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-12 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-13 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-13 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-14 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-14 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-15 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-15 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-16 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-16 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-17 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-17 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-18 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-18 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-19 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-19 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-20 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-20 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-21 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-21 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-22 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-22 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-23 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-23 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-24 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-24 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-25 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-25 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-26 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-26 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-27 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-27 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-28 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-28 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-29 | run-pass | run-pass |
+| C1-29 | run-pass | run-pass |
+| C1-30 | run-pass | run-pass |
+| C1-30 | run-pass | run-pass |
+| C1-31 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-31 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-32 | run-pass | run-pass |
+| C1-32 | run-pass | run-pass |
+| C1-33 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-33 | fault F-INVARIANT | fault F-INVARIANT |
+| C1-36 | run-pass | run-pass |
+| C1-37 | fault F-POST | fault F-POST |
+| C1-38 | fault F-POST | fault F-POST |
+| C1-39 | fault F-PRE | fault F-PRE |
+| C1-40 | run-pass | run-pass |
+| C1-60 | fault F-INVARIANT | fault F-INVARIANT |
+| G3-10 | run-pass | run-pass |
+| G7-10 | run-pass | run-pass |
+| G7-11 | fault F-BOUNDS | fault F-BOUNDS |
+| G7-12 | fault F-BOUNDS | fault F-BOUNDS |
+| G7-13 | fault F-BOUNDS | fault F-BOUNDS |
+| G7-14 | fault F-BOUNDS | fault F-BOUNDS |
+| G7-15 | fault F-BOUNDS | fault F-BOUNDS |
+| G8-10 | run-pass | run-pass |
+| G8-11 | fault F-OVERFLOW | fault F-OVERFLOW |
+| G8-12 | fault F-OVERFLOW | fault F-OVERFLOW |
+| G8-13 | fault F-OVERFLOW | fault F-OVERFLOW |
+| G9-10 | fault F-DIVZERO | fault F-DIVZERO |
+| G9-11 | run-pass | run-pass |
+| G10-10 | run-pass | run-pass |
+| G10-11 | fault F-OVERFLOW | fault F-OVERFLOW |
+| G11-10 | run-pass | run-pass |
+| G11-11 | run-pass | run-pass |
+| G12-2 | run-pass | run-pass |
+| G12-3 | run-pass | run-pass |
+| G12-4 | run-pass | run-pass |
+| G12-10 | run-pass | run-pass |
+| G13-1 | run-pass | run-pass |
+| G13-2 | fault F-BOUNDS | fault F-BOUNDS |
+| G13-3 | run-pass | run-pass |
+| G13-10 | run-pass | run-pass |
+| G13-11 | fault F-BOUNDS | fault F-BOUNDS |
+| G13-12 | fault F-BOUNDS | fault F-BOUNDS |
+| G14-1 | run-pass | run-pass |
+| G14-2 | fault F-BOUNDS | fault F-BOUNDS |
+| G14-3 | fault F-BOUNDS | fault F-BOUNDS |
+| G15-10 | run-pass | run-pass |
+| G15-11 | run-pass | run-pass |
+| G15-12 | run-pass | run-pass |
+| G16-1 | run-pass | run-pass |
+| G16-11 | run-pass | run-pass |
+| INV-1 | fault F-INVARIANT | fault F-INVARIANT |
+| INV-2 | run-pass | run-pass |
+| LEN-1 | run-pass | run-pass |
+| LEN-2 | run-pass | run-pass |
+| M7-1 | fault F-BOUNDS | fault F-BOUNDS |
+| M15-1 | run-pass | run-pass |
+| M15-2 | run-pass | run-pass |
+| M15-10 | run-pass | run-pass |
+| M18-19 | run-pass | run-pass |
+| M18-20 | run-pass | run-pass |
+| M18-21 | run-pass | run-pass |
+| M18-22 | run-pass | run-pass |
+| M18-23 | run-pass | run-pass |
+| M18-24 | run-pass | run-pass |
+| M18-25 | run-pass | run-pass |
+| M18-26 | run-pass | run-pass |
+| M18-27 | run-pass | run-pass |
+| M18-28 | run-pass | run-pass |
+| M18-29 | run-pass | run-pass |
+| M18-30 | run-pass | run-pass |
+| M18-31 | run-pass | run-pass |
+| M18-32 | run-pass | run-pass |
+| M18-33 | run-pass | run-pass |
+| M18-34 | run-pass | run-pass |
+| M18-41 | run-pass | run-pass |
+| M18-42 | run-pass | run-pass |
+| M18-43 | run-pass | run-pass |
+| M18-44 | run-pass | run-pass |
+| M18-45 | run-pass | run-pass |
+| M18-46 | run-pass | run-pass |
+| M18-47 | run-pass | run-pass |
+| M18-48 | run-pass | run-pass |
+| STR-17 | run-pass | run-pass |
+| STR-18 | run-pass | run-pass |
+| T2-2 | fault F-RANGE | fault F-RANGE |
+| T2-10 | run-pass | run-pass |
+| T2-11 | fault F-RANGE | fault F-RANGE |
+| T2-12 | fault F-RANGE | fault F-RANGE |
+| T2-13 | fault F-RANGE | fault F-RANGE |
+| T2-14 | fault F-RANGE | fault F-RANGE |
+| T2-15 | fault F-RANGE | fault F-RANGE |
+| T2-16 | fault F-RANGE | fault F-RANGE |
+| T2-17 | fault F-RANGE | fault F-RANGE |
+| T2-18 | fault F-RANGE | fault F-RANGE |
+| T2-19 | fault F-RANGE | fault F-RANGE |
+| T2-20 | fault F-RANGE | fault F-RANGE |
+| T2-21 | fault F-RANGE | fault F-RANGE |
+| T3-1 | run-pass | run-pass |
+| T3-10 | run-pass | run-pass |
+| T4-1 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-10 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-11 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-12 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-13 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-14 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-15 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-16 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-17 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-18 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-19 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-20 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-21 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-22 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-23 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-24 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-25 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-26 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-27 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-28 | run-pass | run-pass |
+| T4-29 | run-pass | run-pass |
+| T4-30 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-31 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-32 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-33 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-34 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-35 | fault F-DIVZERO | fault F-DIVZERO |
+| T4-36 | fault F-DIVZERO | fault F-DIVZERO |
+| T4-37 | run-pass | run-pass |
+| T4-100 | run-pass | run-pass |
+| T4-101 | run-pass | run-pass |
+| T4-102 | run-pass | run-pass |
+| T4-103 | run-pass | run-pass |
+| T4-104 | run-pass | run-pass |
+| T4-105 | run-pass | run-pass |
+| T4-106 | run-pass | run-pass |
+| T4-107 | run-pass | run-pass |
+| T4-108 | run-pass | run-pass |
+| T4-110 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-111 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-112 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-113 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-114 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-115 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-116 | fault F-DIVZERO | fault F-DIVZERO |
+| T4-117 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-118 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-119 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-120 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-121 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-122 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-123 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-124 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-125 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-126 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-127 | fault F-DIVZERO | fault F-DIVZERO |
+| T4-128 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-129 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-130 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-131 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-132 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-133 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-134 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-135 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-136 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-137 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-138 | fault F-DIVZERO | fault F-DIVZERO |
+| T4-139 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-140 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-141 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-142 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-143 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-144 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T4-145 | fault F-DIVZERO | fault F-DIVZERO |
+| T5-10 | run-pass | run-pass |
+| T5-11 | fault F-RANGE | fault F-RANGE |
+| T6-10 | run-pass | run-pass |
+| T7-10 | run-pass | run-pass |
+| T7-11 | run-pass | run-pass |
+| T10-1 | fault F-DIVZERO | fault F-DIVZERO |
+| T14-10 | run-pass | run-pass |
+| T15-10 | run-pass | run-pass |
+| T15-11 | run-pass | run-pass |
+| T21-10 | run-pass | run-pass |
+| VEC-1 | run-pass | run-pass |
+| VEC-2 | run-pass | run-pass |
+| VEC-3 | run-pass | run-pass |
+| VEC-11 | run-pass | run-pass |
+| VEC-12 | run-pass | run-pass |
+| VEC-13 | run-pass | run-pass |
+| VEC-14 | run-pass | run-pass |
+| VEC-15 | run-pass | run-pass |
+| VEC-16 | run-pass | run-pass |
+| VEC-40 | fault F-POOL | fault F-POOL |
+| W8-1 | run-pass | run-pass |
+| Y1-2 | fault F-ASSERT | fault F-ASSERT |
+| Y1-3 | run-pass | run-pass |
+| Y1-10 | run-pass | run-pass |
+
+## Project tests
+
+| Test | Expected | Actual |
+|---|---|---|
+| N8-1 | E0405 at 1:1 | E0405 at 1:1 |
+| N8-10 | E0405 at 1:1 | E0405 at 1:1 |
+| W1-1 | run-pass | run-pass |
+| W2-1 | E0901 at 4:1 | E0901 at 4:1 |
+| W2-2 | E0902 at 8:4 | E0902 at 8:4 |
+| W2-3 | E0903 at 6:4 | E0903 at 6:4 |
+| W2-10 | E0903 at 6:4 | E0903 at 6:4 |
+| W2-11 | E0903 at 6:4 | E0903 at 6:4 |
+| W2-12 | E0901 at 4:1 | E0901 at 4:1 |
+| W3-1 | E0904 at 6:4 | E0904 at 6:4 |
+| W5-1 | run-pass, main 0 | run-pass, main 0 |
+| W6-1 | run-pass, main 1 | run-pass, main 1 |
+| W7-10 | run-pass, main 0 | run-pass, main 0 |
+| W9-10 | run-pass, main F-ASSERT | run-pass, main F-ASSERT |

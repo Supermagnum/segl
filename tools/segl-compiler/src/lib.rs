@@ -25,7 +25,7 @@ pub use parse::{parse_bytes, ParseOk};
 pub use sir::{Function, InstKind, Program};
 pub use sircheck::{check_sir, INTERNAL};
 
-pub const VERSION: &str = "0.7.0";
+pub const VERSION: &str = "0.9.0";
 pub const MAX_SOURCE_BYTES: usize = 1_048_576;
 pub const MAX_NESTING: usize = 256;
 /// Deeper calls end the program with `F-POOL`.

@@ -55,4 +55,4 @@ A project can keep CMake for its C or C++ part while one library is rewritten as
 
 - `find_package`, generator expressions and custom commands.
 - A mixed CMake and Segl build.
-- Any claim that the Segl library builds.
+- Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.

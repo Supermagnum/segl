@@ -93,8 +93,18 @@ The specification names ownership from Rust, and range types, contracts and incl
 | Linux sandbox | Proposed | [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
 | Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
 | GPU-accelerated compiling | Specified | Section 14.4 |
-| Segl compiler | Partly built | Checks, SIR, an interpreter and `linux-x86_64` machine code exist. Programs are unsigned and not packed |
+| Segl compiler | Partly built | Checks, SIR, an interpreter and `linux-x86_64` machine code exist. Programs are unsigned and not packed. See [docs/compiler-results.md](docs/compiler-results.md) |
 | Licence | Open | [docs/decisions.md](docs/decisions.md) |
+
+## The compiler today
+
+`seglc` has four commands: `check`, `emit-sir`, `test` and `build`. Build it with `cargo build --release` in `tools/segl-compiler`. `seglc build` needs the linker `ld` and does not need Rust.
+
+Supported: Integers up to 64 bits, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods, traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+
+Not supported yet: Tasks, protected objects, channels, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generics, 128-bit integers, floating point, `Duration`, `Instant`, targets other than `linux-x86_64`, GPU support and packing programs. `seglc` refuses them with a `not supported yet` message.
+
+`C6` is not checked. Programs from `seglc build` are unsigned and not sandboxed. [docs/compiler-results.md](docs/compiler-results.md) has the test results and the full list of limits. [docs/releasing.md](docs/releasing.md) describes how a release would be built.
 
 ## Protection against tampering
 
@@ -132,7 +142,7 @@ A computer vision library such as OpenCV reads image files from untrusted source
 
 ## Porting guides
 
-Guides and small examples are listed in [docs/porting/README.md](docs/porting/README.md). The Segl files pass `seglc check`.
+Guides and small examples are listed in [docs/porting/README.md](docs/porting/README.md). The Segl files pass `seglc check` and `seglc test`.
 
 ## Test results
 

@@ -29,9 +29,9 @@ A person still has to decide open questions. Section 18 of the specification lis
 
 ## Limits
 
-- The specification is a draft. The grammar and formats have not been checked by a parser.
+- The specification is a draft. `seglc` and the container tool implement only part of it.
 - An AI tool must not invent a language feature to fill a gap.
-- An AI tool must not claim that Segl code compiles, parses, or runs.
+- An AI tool may claim that Segl code parses, compiles or runs only after running `seglc` on it.
 - Tests and builds run only when a person asks. The tool must say what it did not check.
 - An AI tool must not handle real private keys, PINs, or recovery keys, and must not sign anything for a person.
 - An AI tool must not weaken a security check or mark an algorithm as `active`.

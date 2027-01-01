@@ -100,4 +100,4 @@ C# ignores integer overflow by default. Segl overflow is a fault in every build 
 - Garbage collection.
 - `async` and `await`.
 - LINQ, reflection and C# `unsafe`.
-- Any claim that this port compiles. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
+- Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.

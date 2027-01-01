@@ -15,11 +15,11 @@ Test only code and containers that belong to the project, on a local machine or 
 | Part | Can it be tested today? |
 |---|---|
 | Container pack, sign, attach, verify and verify-source | Yes. Use `tools/segl-container` and the published test keys. |
-| Segl lexer, parser, type checker, SIR and machine code | Yes for the lexer, parser, type checker and SIR. Machine code does not exist yet. |
+| Segl lexer, parser, type checker, SIR and machine code | Yes, with `tools/segl-compiler`. Machine code exists for `linux-x86_64` only. |
 | Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks, channels and `Secret<T>` are not supported. |
 | Sealed containers, loaders and bridges | No. Those parts are not built. |
 
-Do not claim that a Segl test compiled or ran. Do not use real keys, PINs, recovery keys or the normal GnuPG folder.
+Claim that a Segl test compiled or ran only when you ran it. Do not use real keys, PINs, recovery keys or the normal GnuPG folder.
 
 ## 2. Memory leaks
 
@@ -34,7 +34,7 @@ Measuring is done by the test system from outside. Do not add a language functio
 
 ### Tests for Segl programs
 
-These tests are plans. Only those for features `seglc` supports could run today.
+The `M18` files in `tests/run` cover the first five rows in short form, and `VEC-12` covers `clear`. `clear` keeps its buffer until the `Vec` is dropped. The test runtime counts allocations and fails when any are left. The other rows are plans.
 
 | Test | Steps | Expected result |
 |---|---|---|
@@ -98,7 +98,7 @@ Test the last valid value and the first invalid value.
 | Bounds | `F-BOUNDS` | `M7-1`, `G14-2`, `G14-3` |
 | Broken `pre` or `post` | `F-PRE`, `F-POST` | `C1-1`, `C1-2` |
 | Failed `assert` | `F-ASSERT` | `Y1-2` |
-| Exhausted pool | `F-POOL` | No stored test yet |
+| Exhausted pool | `F-POOL` | `VEC-40` |
 
 ### Operations Segl source cannot express
 
@@ -136,7 +136,7 @@ This repository has no fuzzer. Do not write, generate, install or run one unless
 | Parser | Segl source | Never crash or hang. Report a syntax error. | Now, with `seglc` |
 | Type checker | Parsed source | Never crash or hang. Report the listed error code. | Now, with `seglc` |
 | SIR and machine code | Checked Segl | Segl source has no `unsafe` (`M6`). The same input gives the same SIR and the same machine code (`V6`). | Now, with `seglc` |
-| Channel messages | CBOR bytes | Refuse a bad message. Do not fault the process for a decode error (`P13`). | After a compiler and a service exist |
+| Channel messages | CBOR bytes | Refuse a bad message. Do not fault the process for a decode error (`P13`). | After services are supported |
 | Sealed container header | Sealed bytes | Refuse a bad header with `L-SEAL`. Never crash or hang. | After sealing is built |
 | CPU compared with GPU output | Same compiler input | CPU and GPU give identical files and errors (`GA2`). | After GPU compiling exists |
 
@@ -199,11 +199,11 @@ Do not add these tools to the project unless a person asks.
 
 ```text
 Read SPECIFICATION.md, AGENTS.md and docs/ai-testing.md.
-Plan leak tests for the container tool or, if a compiler exists, for Segl programs.
+Plan leak tests for the container tool or for Segl programs.
 Do not add a language function for measuring memory.
 Do not create or run a fuzzer, and do not start a long test, unless I ask in this session.
 Test only this project's code, on this machine.
-Say which tests can run today and which need a compiler.
+Say which tests can run today and which need features `seglc` lacks.
 ```
 
 ### Write tests for illegal operations
@@ -214,7 +214,7 @@ Write tests for illegal operations. Use the existing error and fault codes.
 Do not renumber tests. Do not change an expected result to make a test pass.
 Do not create or run a fuzzer, and do not start a long test, unless I ask in this session.
 Test only this project's code, on this machine.
-If no compiler exists, write the plan and say that the tests were not run.
+If `seglc` lacks the feature, write the plan and say that the tests were not run.
 ```
 
 ### Design a fuzz target without running it

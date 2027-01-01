@@ -91,4 +91,4 @@ Swizzling, `performSelector`, and other runtime changes have no equivalent. Name
 - Cocoa and UIKit.
 - ARC retain cycles as Objective-C writes them.
 - Categories, blocks (`T27`), swizzling and other runtime features.
-- Any claim that this port compiles. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
+- Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.

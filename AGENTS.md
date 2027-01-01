@@ -8,9 +8,11 @@ Segl is a draft programming language. It combines ownership, range types, contra
 
 ## Current state
 
-- The specification is a draft, version 0.7.0.
+- The specification is a draft, version 0.9.0.
 - Segl has its own compiler design. The compiler checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust.
 - `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `Vec` and `String` work. `C6` (`E0404`) is not checked.
+- `seglc` supports: Integers up to 64 bits, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods, traits, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+- `seglc` does not support: Tasks, protected objects, channels, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generics, 128-bit integers, floating point, `Duration`, `Instant`, targets other than `linux-x86_64`, GPU support and packing programs. `docs/compiler-results.md` has the full list.
 - Do not claim that a program built by `seglc` is signed, sandboxed or packed. `seglc test` uses the interpreter.
 - A container tool exists in `tools/segl-container`. It does not compile Segl source.
 - The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code.
@@ -29,14 +31,17 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `crypto/registry.toml` | Algorithm registry. No entry is `active`. |
 | `examples/` | Example containers. |
 | `examples/step_counter/` | Small library with a range type, enum, contract, `Result`, `match` and tests. |
-| `examples/porting/` | Porting examples. Checked by `seglc check`. Each Segl folder matches its container name (`T17`). |
+| `examples/porting/` | Porting examples. Checked and run by `seglc`. Each Segl folder matches its container name (`T17`). |
 | `docs/porting/` | Porting guides, including a computer-vision plan. |
+| `docs/compiler-results.md` | Compiler test results and unsupported features. |
+| `docs/releasing.md` | How a compiler release would be built and signed. |
 | `docs/test-signing-results.md` | Container tool test results. This does not approve any algorithm. |
 | `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |
 | `docs/ai-testing.md` | How to plan leak tests, illegal-operation tests and fuzzing. |
 | `tools/segl-container/` | Container pack, sign, attach, verify and verify-source tool. |
 | `tools/segl-compiler/` | Segl compiler. Stage 7 runs `Vec` and `String`. |
 | `tools/segl-rt/` | Runtime for built programs. `seglc` carries it inside its own binary. |
+| `tests/compile-pass/`, `tests/compile-fail/`, `tests/run/`, `tests/projects/` | Language tests for `seglc`. |
 | `tests/keys/` | Published test keys. Never trust them. |
 
 ## Working rules

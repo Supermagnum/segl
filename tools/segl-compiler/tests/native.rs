@@ -357,3 +357,29 @@ fn main_frees_its_result() {
         );
     }
 }
+
+#[test]
+fn packing_and_gpu_are_not_supported() {
+    let t = Tmp::new();
+    let d = project(&t, "program", "linux-x86_64", "fn main() is\nend");
+    let d = d.to_str().unwrap();
+    for (args, what) in [
+        (vec!["pack", d], "not supported yet: packing programs"),
+        (
+            vec!["build", d, "--accel", "gpu"],
+            "not supported yet: GPU support",
+        ),
+        (
+            vec!["build", d, "--target", "xous-rv32"],
+            "not supported yet: --target",
+        ),
+    ] {
+        let o = Command::new(env!("CARGO_BIN_EXE_seglc"))
+            .args(&args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert_eq!(o.status.code(), Some(1), "{err}");
+        assert!(err.contains(&format!("{d}:1:1: {what}")), "{err}");
+    }
+}

@@ -1,6 +1,6 @@
 # Segl Language Specification
 
-**Version:** 0.7.0 (draft)
+**Version:** 0.9.0 (draft)
 **Date:** 1 January 2027
 **Name:** "Segl" (Norwegian for "seal") is a working title.
 
@@ -8,7 +8,7 @@ Segl is a memory-safe programming language that combines Rust's ownership with A
 
 > **Repository:** Codeberg (<https://codeberg.org>) is the preferred home for this specification, the code examples and the documentation. See [section 15](#15-repository-and-contributions), including Codeberg's rule on AI-generated code.
 
-> **Draft status:** The grammar, examples and binary formats in this version have not been checked by a parser or an implementation. If the prose and the grammar disagree, report it as a defect.
+> **Draft status:** The parser in `tools/segl-compiler` reads the grammar and the complete examples. That compiler checks and builds only part of the language. `docs/compiler-results.md` lists what is missing. The container tool implements part of sections 9 to 11 with test keys. Loaders, sealing and tasks have no implementation. If the prose and the grammar disagree, report it as a defect.
 
 ## Contents
 
@@ -1273,15 +1273,15 @@ These are on by default. Turning off H3 or H4 is recorded in `hardening_off`. Th
 
 The Cranelift documentation read on 1 January 2027 is `cranelift-codegen` 0.139.1 on docs.rs, and the Cranelift site. That documentation names position-independent code (`is_pic`), stack probes (`enable_probestack`), ARM64 pointer authentication (`sign_return_address`) and ARM64 branch target identification (`use_bti`). It does not name CET, stack canaries, address randomisation or RELRO. `cranelift-object` writes object files. Linking is a separate step.
 
-The compiler in this draft does not yet produce a finished program. Until a build is confirmed, this draft does not claim that a Segl program has H1, H3, H4 or H7.
+`seglc` builds unsigned `linux-x86_64` programs. The notes below say what was observed in those programs. They are not a claim about release builds.
 
-- **H1.** Memory is never writable and executable at the same time. This is a property of the finished binary. It is not confirmed yet.
+- **H1.** Memory is never writable and executable at the same time. This is a property of the finished binary. In the inspected `seglc` output, no segment was both writable and executable.
 - **H2.** Range, bounds, overflow and contract checks stay on in release builds. Each check is a SIR instruction (`V5`).
-- **H3.** Linux builds use address randomisation, full RELRO and stack protection where the toolchain supports it. Cranelift documents stack probes and position-independent code. It does not document stack canaries, address randomisation or RELRO. Those linker and runtime parts are not confirmed yet.
+- **H3.** Linux builds use address randomisation, full RELRO and stack protection where the toolchain supports it. Cranelift documents stack probes and position-independent code. It does not document stack canaries, address randomisation or RELRO. `seglc` output is position-independent and uses stack probes. It has no stack canaries. The linker marks a RELRO segment, but the runtime does not make it read-only.
 - **H4.** Control-flow protection is used where the CPU and toolchain support it: CET on x86-64, and PAC and BTI on ARM64. Cranelift documents PAC and BTI for ARM64. The x86-64 settings document no CET option. The first target is `linux-x86_64`, so H4 is not supported there yet.
 - **H5.** A process starts with only its listed permissions and can't gain more.
 - **H6.** Crash reports and logs never include secrets.
-- **H7.** Release builds are reproducible. The same source and toolchain give identical files. This is not confirmed until two builds are compared.
+- **H7.** Release builds are reproducible. The same source and toolchain give identical files. Two runs of `seglc build` on one computer gave identical files. Release builds do not exist yet.
 
 ---
 
@@ -1577,14 +1577,26 @@ segl-spec/
 │       └── opencv/grey_image/
 ├── docs/
 │   ├── porting/
+│   ├── proposals/
 │   ├── ai-testing.md
+│   ├── ai-tools.md
+│   ├── compiler-results.md
+│   ├── completeness-report.md
+│   ├── decisions.md
+│   ├── releasing.md
+│   ├── segl-for-dummies.md
 │   ├── source-check-results.md
 │   └── test-signing-results.md
-├── tools/segl-container/
+├── rust-toolchain.toml
+├── tools/
+│   ├── segl-compiler/
+│   ├── segl-container/
+│   └── segl-rt/
 └── tests/
     ├── compile-pass/
     ├── compile-fail/
     ├── run/
+    ├── projects/
     ├── container/
     ├── sealed/
     ├── crypto/
@@ -1605,6 +1617,15 @@ segl-spec/
 - **Z4.** Contributors state when AI tools were used.
 - **Z5.** Security problems are reported privately to the maintainers' published OpenPGP key.
 - **Z6.** The specification uses semantic versioning. Before 1.0, any version may break compatibility.
+
+### 15.3 State of the repository in 0.9.0
+
+- `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 8 in part. `docs/compiler-results.md` records its tests and limits.
+- `tools/segl-rt` holds the runtime that `seglc` links into programs.
+- `rust-toolchain.toml` pins the Rust version that builds the tools.
+- `docs/decisions.md` records provisional choices. They are not specification text.
+- `docs/releasing.md` describes how a compiler release would be built and signed. A release waits for a second maintainer.
+- `LICENSE` and `CHANGELOG.md` do not exist yet.
 
 ---
 

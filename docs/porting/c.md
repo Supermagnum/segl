@@ -93,4 +93,4 @@ C `volatile` access to a hardware register has no Segl keyword. Version 1 reache
 - Macros, unions and header files as C writes them.
 - Function pointers, `goto` and `volatile` as C writes them.
 - Hardware access, until a bridge interface is accepted.
-- Any claim that this port compiles. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
+- Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.

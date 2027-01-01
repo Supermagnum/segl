@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the decisions used for specification 0.7.0, the decisions applied in this round, and the questions that still wait for the owner.
+This file records the decisions used up to specification 0.9.0 and the questions that still wait for the owner.
 
 Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
@@ -71,7 +71,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | C5 | Different range types may mix in arithmetic when the base types match. | 5.2 `T26` | Used in the draft |
 | C6 | Function pointers, closures, `goto`, `volatile`, `async`, SIMD and reflection are not in version 1. | 5.2 `T27` | Used in the draft |
 
-## Decisions applied in this round
+## Decisions applied in 0.9.0
 
 | ID | Decision | Sections | Status |
 |---|---|---|---|
@@ -87,6 +87,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B17 | `tools/segl-compiler` uses Cranelift 0.134.4, because newer versions need a newer `rustc` than 1.94.0. | 14.1 | Approved by the owner |
 | B18 | `unsafe` is allowed in bridge crates and in the runtime library `tools/segl-rt`. | 13.1 `R4` | Used in the draft |
 | B19 | `seglc build` links with the `ld` found in `PATH`. It was tested with GNU ld 2.42. | 14.1 | Used. `Q34` stays open |
+| B20 | The specification is 0.9.0 (draft). `seglc` and `segl-rt` use the same number. The container tool keeps 0.7.0, because it did not change. | 15.2 `Z6` | Used |
 
 ## Open questions
 
@@ -248,6 +249,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V87 | Native `Vec` and `String` buffers start at 4 items and double. `clear` keeps the buffer. Small freed blocks are reused, and blocks over 128 KiB go back to the system. | Provisional |
 | V88 | A SIR store into a field, an element or a referenced value drops the old value. A store into a whole slot needs a `drop` first. The SIR checker refuses a copy of a value that owns memory. | Provisional |
 | V89 | The interpreter and the test runtime treat memory left at the end of a function or test as an internal error. A fault frees nothing (`F2`). | Provisional |
+| V90 | `seglc pack`, `seglc build <path> --accel gpu` and `seglc build <path> --target T` answer `not supported yet` at line 1, column 1. Other extra arguments stay exit code 2. | Provisional |
 
 ## Crates used by the compiler
 

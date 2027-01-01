@@ -1,6 +1,6 @@
 # Completeness report
 
-Checked document: `SPECIFICATION.md`, specification version 0.7.0 (draft), with the `N8`, `T27` and own-compiler changes from this round. `README.md` introduces the language and its protection against tampering.
+Checked document: `SPECIFICATION.md`, specification version 0.9.0 (draft). `README.md` introduces the language and its protection against tampering.
 
 This report keeps every finding from the first check. Each finding has a status: closed, partly closed, waiting for a decision, or open. A finding is closed only when the text answers it completely.
 
@@ -8,7 +8,7 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, this round's `N8` and `T27` rules, and the own-compiler design. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `Vec` and `String` work. `C6` (`E0404`) is not checked. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code. `segl build` reading a library from a verified container is specified, not built. Packing programs and services waits until the compiler can build them. The old design that translated Segl to Rust is replaced.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, and the 0.9.0 `N8`, `T27` and own-compiler rules. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `Vec` and `String` work. `C6` (`E0404`) is not checked. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code. `segl build` reading a library from a verified container is specified, not built. `seglc` builds programs, but packing them is not built. The old design that translated Segl to Rust is replaced.
 
 ## Build steps
 
@@ -20,11 +20,11 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. Linux TPM records are named. Xous storage stays open. |
 | 5. Sealing | Only after a loader path exists. | No | Slot message and recovery text are defined. `presence_key` bytes, Argon2id parameters and real-token settings still wait. |
 | 6. Lexer and parser | Yes. | Yes for parse of current examples. | A lexer and parser exist. Examples and complete specification examples parse. |
-| 7. Names, types, ranges, SIR, ownership and contracts | Only after a parser. | No | Names, types, ranges, SIR, ownership and contracts are built. Contract tests `C1-1`, `C1-2`, `C3-1`, `C4-1` and `C5-1` pass. `C6` (`E0404`) is not checked (`Q35`). Run and fault tests pass in the interpreter. |
-| 8. Machine code for `linux-x86_64` | Only after step 7. | No | Cranelift is named. No machine-code generator exists. |
-| 9. Tasks, protected objects and channels | Only after step 8. | No | Channel rules are defined. Tests are not stored as files. |
+| 7. Names, types, ranges, SIR, ownership and contracts | Yes. | No | Names, types, ranges, SIR, ownership and contracts are built. Contract tests `C1-1`, `C1-2`, `C3-1`, `C4-1` and `C5-1` pass. `C6` (`E0404`) is not checked (`Q35`). Run and fault tests pass in the interpreter. |
+| 8. Machine code for `linux-x86_64` | Yes. | Yes for supported features | Interpreter and native results agree for every stored test. See `docs/compiler-results.md`. |
+| 9. Tasks, protected objects and channels | Yes. | No | Channel rules are defined. Tests are not stored as files. |
 | 10. Bridges | Only after loaders exist. | No | Bridge interfaces are a proposal only. |
-| 11. GPU acceleration | After a CPU compiler exists. | No | GPU threshold waits for the owner. |
+| 11. GPU acceleration | Yes. | No | GPU threshold waits for the owner. |
 
 ## Findings
 
@@ -78,12 +78,17 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 4.6 `G11` | `G11` says unary `*` reads the referenced value. The grammar allows `*r := value`. The specification does not say whether a write through `*` is allowed. | Owner decision. | open | |
 | major | 3.2, 4.6, 5.5 | `new` is a keyword. Section 5.5 uses `String.new`, `Vec.new` and `Secret.new`. The grammar postfix form is `.` followed by `NAME`, and `NAME` is not a keyword. | Owner decision. The parser accepts only `new` after `.` (`V31`). | open | |
 | major | 14.5 | Command options. | Define seal and slot commands. | closed | 14.5, 14.5.1 |
-| major | 16.2, 16.3 | Tests without exact results. | Add table rows. | partly closed | 16. Every test for a supported feature is stored under `tests/`. |
+| major | 16.2, 16.3 | Tests without exact results. | Add table rows. | partly closed | 16. Every test for a supported feature is stored under `tests/`, except those listed below. |
 | major | 5.5, 16.3 `Y1-1` | `Y1-1` conflicts with the rule for `Ok` without context. | Owner decision. | waiting for a decision | `Q36` |
 | major | 5.5, `M30` | `Vec.get` returns `Option<&T>` and `M30` forbids references in enums. | Owner decision. | waiting for a decision | `Q37` |
 | major | 5.5, 16.3 `STR-1` | `STR-1` needs `len` on `str`. | Owner decision. | waiting for a decision | `Q38` |
 | major | 6.1 `M4`, `M12` | Copying and lifetimes of `str` and slices are not defined. | Owner decision. | waiting for a decision | `Q39` |
 | major | 14.2 | Checks were placed after the operation. | Place them before. | closed | `B16` |
+| major | 14.1 | Choice of linker. | Owner decision. | waiting for a decision | `Q34`. `seglc` uses `ld` from `PATH`. |
+| minor | 14.5 `J2` | The output path of a build is not named. | Name the path. | open | `seglc` uses `V78`. |
+| minor | 5.5 | No limit on the size of a `Vec` or `String` outside the `embedded` profile. | Name a limit or leave it to the system. | open | `seglc` uses `V86`. |
+| minor | 13.3 `H3` | `seglc` output has no stack canaries and no enforced RELRO. | Add them before a release. | open | |
+| major | 15 | A compiler release process. | Two builds and a signed list of hashes. | partly closed | `docs/releasing.md`. Waits for a second maintainer. |
 | minor | 3.1 | It is not said whether `\x80` to `\xff` is a byte or a character. | Leave for later. | open | |
 | major | 16.2 test T2-1 | Wrong column. | Already corrected. | closed | 16.2 |
 | major | 16.4 | Base container and fuzz limits. | Apply the 16 MiB limit. Base container waits. | partly closed | 16.4. Q30 |
@@ -125,7 +130,9 @@ Used in 0.6.0: index types, `len`, `Vec` and `String` methods, no map type, `T17
 
 Used in 0.7.0: `verify-source`, `D9`, and the language rules `G15`, `G16`, `M15`, `M22`, `T26` and `T27`.
 
-Used in this round: exact specification and body files in `N8`, extra top-level `.segl` files as `L-SOURCE` and `E0405`, the extra `T27` names, acceptance of `V19` to `V22`, the own-compiler design (`B12`, `B13`), and ownership checks on SIR (`M23` to `M32`).
+Used in 0.9.0: exact specification and body files in `N8`, extra top-level `.segl` files as `L-SOURCE` and `E0405`, the extra `T27` names, acceptance of `V19` to `V22`, the own-compiler design (`B12`, `B13`), and ownership checks on SIR (`M23` to `M32`), Cranelift 0.134.4 (`B17`) and `unsafe` in the runtime (`B18`).
+
+Waiting from 0.9.0: the linker (`Q34`) and the language questions `Q35` to `Q39`.
 
 ## Gaps found by the porting guides
 
@@ -151,7 +158,7 @@ Used in this round: exact specification and body files in `N8`, extra top-level 
 
 - `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed or packed. `Vec` and `String` work. `C6` (`E0404`) is not checked. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code.
 - Container tool tests were run after the `toolchain.backend` change. `cargo test --features test-signing --offline` passed: library unit test 1, `container` 34, `gpg` 1, `release` 4, `signing` 11, `source` 15. `cargo test --offline` passed: `release` 4. The older file `docs/test-signing-results.md` was not changed.
-- Fuzz tests, sealing, rollback and program start were not run. No fuzzer was written.
+- Fuzz tests, sealing, rollback and program start through a loader were not run. No fuzzer was written.
 - The compiler tests check that each stored test frees its `Vec` and `String` memory. Long leak tests were not run. Illegal operations are covered only by the stored compile-fail and fault tests.
 - CESS review documents were not opened. Review claims from CESS were not copied.
 - RFC 9580 packet versions were read from the published RFC text in an earlier pass.

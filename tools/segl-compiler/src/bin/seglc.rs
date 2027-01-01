@@ -18,6 +18,21 @@ fn main() -> ExitCode {
         Ok(a) => a,
         Err(_) => return usage("argument is not UTF-8"),
     };
+    // Commands and options from section 14.5 that seglc does not have yet.
+    let later = match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["pack", p] => Some((p, "packing programs")),
+        ["build", p, "--accel", "gpu"] => Some((p, "GPU support")),
+        ["build", p, "--target", _] => Some((p, "--target")),
+        _ => None,
+    };
+    if let Some((p, what)) = later {
+        if !Path::new(p).exists() {
+            eprintln!("{p}: no such file or folder");
+            return ExitCode::from(2);
+        }
+        eprintln!("{p}:1:1: not supported yet: {what}");
+        return ExitCode::from(1);
+    }
     let [cmd, path] = args.as_slice() else {
         return usage("expected a command and a path");
     };

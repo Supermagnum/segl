@@ -105,4 +105,4 @@ The C++ add, the C bridge and the Objective-C wrapper became one function. Overf
 - Cocoa and UIKit.
 - A mixed C++, Objective-C and Segl build.
 - C++ or Objective-C exceptions as a control path.
-- Any claim that this port compiles. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
+- Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.

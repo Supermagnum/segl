@@ -132,4 +132,4 @@ The example uses a small `Side` so the product fits in `i32` and in `usize` on e
 - A full OpenCV port.
 - Camera capture, GPU kernels and SIMD (`T27`).
 - A decoder service, until services and an accepted sandbox exist.
-- Any claim that the example compiles. `seglc` checks Segl, runs tests in an interpreter and builds `linux-x86_64` programs.
+- Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.
