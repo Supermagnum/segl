@@ -1,0 +1,18 @@
+-- test: G12-4
+-- expect: run-pass
+container body Test
+
+   fn f() -> Option<i32> is
+      let n := Some(1)?
+      return Some(n)
+   end
+
+   test "question mark on Some" is
+      match f() is
+         when Some(n) =>
+            assert(n == 1)
+         when None =>
+            assert(false)
+      end
+   end
+end

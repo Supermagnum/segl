@@ -1,0 +1,14 @@
+-- test: G12-2
+-- expect: run-pass
+container body Test
+
+   fn f() -> Result<i32, i32> is
+      let n := Ok(1)?
+      return Ok(n)
+   end
+
+   test "question mark on Ok" is
+      let r := f()
+      assert(r.is_ok())
+   end
+end

@@ -1,0 +1,9 @@
+-- test: Y1-2
+-- expect: fault
+-- fault: F-ASSERT
+container body Test
+
+   test "assert false" is
+      assert(false)
+   end
+end

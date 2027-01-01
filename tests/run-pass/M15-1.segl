@@ -1,0 +1,15 @@
+-- test: M15-1
+-- expect: run-pass
+container body Test
+
+   type P is record
+      a: i32
+      b: i32
+   end
+
+   test "equal records" is
+      let x := P { a: 1, b: 2 }
+      let y := P { a: 1, b: 2 }
+      assert(x == y)
+   end
+end

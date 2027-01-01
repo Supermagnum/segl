@@ -1,0 +1,15 @@
+-- test: T2-2
+-- expect: fault
+-- fault: F-RANGE
+container body Test
+
+   type Percent is range 0 .. 100
+
+   fn add(a: Percent, b: Percent) -> Percent is
+      return a + b
+   end
+
+   test "sum leaves the range" is
+      let p := add(60, 60)
+   end
+end

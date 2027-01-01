@@ -1,0 +1,10 @@
+-- test: G13-2
+-- expect: fault
+-- fault: F-BOUNDS
+container body Test
+
+   test "slice past the last element" is
+      let a := [1, 2, 3, 4]
+      let s := a[0 .. 4]
+   end
+end

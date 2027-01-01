@@ -1,0 +1,8 @@
+-- test: LEN-1
+-- expect: run-pass
+container body Test
+
+   test "array length" is
+      assert([1, 2, 3].len() == 3)
+   end
+end

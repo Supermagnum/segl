@@ -1,0 +1,10 @@
+-- test: T10-1
+-- expect: fault
+-- fault: F-DIVZERO
+container body Test
+
+   test "division by a variable that is 0" is
+      let z := 0
+      let n := 1 / z
+   end
+end

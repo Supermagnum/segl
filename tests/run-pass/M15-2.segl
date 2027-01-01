@@ -1,0 +1,8 @@
+-- test: M15-2
+-- expect: run-pass
+container body Test
+
+   test "string literals compare by bytes" is
+      assert("ab" == "ab")
+   end
+end

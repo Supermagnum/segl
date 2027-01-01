@@ -3,7 +3,7 @@ name = "segl-compiler"
 version = "0.7.0"
 edition = "2021"
 publish = false
-description = "Segl compiler. Stage 2 checks names, types and ranges."
+description = "Segl compiler. Stage 3 lowers to SIR and runs an interpreter."
 license = "UNLICENSED"
 
 [lib]

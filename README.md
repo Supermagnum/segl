@@ -2,11 +2,11 @@
 
 Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It combines ownership, range types, contracts, and signed containers. Segl has its own compiler. That compiler checks Segl, lowers it to SIR, and produces machine code. It is written in Rust for now. A user of a finished compiler does not need Rust.
 
-Status: the specification is a draft. A lexer, parser and names/types/ranges checker exist in `tools/segl-compiler`. They do not yet check ownership or contracts, and they do not produce machine code. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft. A lexer, parser, names/types/ranges checker, SIR lowering and interpreter exist in `tools/segl-compiler`. They do not yet check ownership or contracts, and they do not produce machine code. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
-This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. Names, types and ranges have been checked. It has not been compiled.
+This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. Names, types and ranges have been checked. Contracts are not checked yet, so the tests have not been run. It has not been compiled to machine code.
 
 ```segl
 type Level is range 0 .. 5
@@ -53,7 +53,7 @@ A value outside `0 .. 5` must not be stored in `Level`. The `pre` contract is ch
 | Linux sandbox | Proposed | [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
 | Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
 | GPU-accelerated compiling | Specified | Section 14.4 |
-| Segl compiler | Open | Lexer, parser and names/types/ranges checker exist. SIR, ownership, contracts and machine code are not built |
+| Segl compiler | Open | Lexer, parser, names/types/ranges checker, SIR and interpreter exist. Ownership, contracts and machine code are not built |
 | Licence | Open | [docs/decisions.md](docs/decisions.md) |
 
 ## Protection against tampering

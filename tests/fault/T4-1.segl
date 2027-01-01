@@ -1,0 +1,9 @@
+-- test: T4-1
+-- expect: fault
+-- fault: F-OVERFLOW
+container body Test
+
+   test "i32 maximum plus 1" is
+      let n := 2147483647 + 1
+   end
+end

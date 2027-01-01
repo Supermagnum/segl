@@ -1,0 +1,13 @@
+-- test: G16-1
+-- expect: run-pass
+container body Test
+
+   test "for over an array gives references" is
+      let xs := [1, 2]
+      let mut sum := 0
+      for x in xs loop
+         sum := sum + *x
+      end
+      assert(sum == 3)
+   end
+end

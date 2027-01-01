@@ -1,0 +1,11 @@
+-- test: T3-1
+-- expect: run-pass
+container body Test
+
+   type Percent is range 0 .. 100
+
+   test "average stays in range" is
+      let p: Percent := (60 + 60) / 2
+      assert(p == 60)
+   end
+end

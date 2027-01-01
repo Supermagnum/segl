@@ -1,0 +1,15 @@
+-- test: Y1-3
+-- expect: run-pass
+container body Test
+
+   type Percent is range 0 .. 100
+
+   test "try_from refuses 101" is
+      match Percent.try_from(101) is
+         when Ok(_) =>
+            assert(false)
+         when Err(_) =>
+            assert(true)
+      end
+   end
+end

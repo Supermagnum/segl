@@ -1,0 +1,12 @@
+-- test: G14-1
+-- expect: run-pass
+container body Test
+
+   type Ix is range 0 .. 3
+
+   test "range index reads the element" is
+      let a := [10, 20, 30, 40]
+      let i: Ix := 2
+      assert(a[i] == 30)
+   end
+end

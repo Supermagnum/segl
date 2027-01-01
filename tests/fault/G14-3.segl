@@ -1,0 +1,11 @@
+-- test: G14-3
+-- expect: fault
+-- fault: F-BOUNDS
+container body Test
+
+   test "usize index equal to length" is
+      let a := [1, 2, 3, 4]
+      let i: usize := 4
+      let x := a[i]
+   end
+end

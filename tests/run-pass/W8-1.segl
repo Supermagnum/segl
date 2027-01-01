@@ -1,0 +1,12 @@
+-- test: W8-1
+-- expect: run-pass
+container body Test
+
+   test "first block" is
+      assert(true)
+   end
+
+   test "second block" is
+      assert(1 == 1)
+   end
+end

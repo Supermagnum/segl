@@ -1,0 +1,10 @@
+-- test: G13-1
+-- expect: run-pass
+container body Test
+
+   test "slice with j less than i is empty" is
+      let a := [1, 2, 3, 4]
+      let s := a[2 .. 1]
+      assert(s.len() == 0)
+   end
+end

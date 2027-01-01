@@ -1,0 +1,12 @@
+-- test: G13-3
+-- expect: run-pass
+container body Test
+
+   test "slice includes both ends" is
+      let a := [10, 20, 30]
+      let s := a[1 .. 2]
+      assert(s.len() == 2)
+      assert(s[0] == 20)
+      assert(s[1] == 30)
+   end
+end

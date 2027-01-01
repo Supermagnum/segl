@@ -22,7 +22,7 @@ pub enum IntK {
 }
 
 impl IntK {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::I8 => "i8",
             Self::I16 => "i16",
@@ -38,7 +38,7 @@ impl IntK {
         }
     }
 
-    fn signed(self) -> bool {
+    pub(crate) fn signed(self) -> bool {
         matches!(self, Self::I8 | Self::I16 | Self::I32 | Self::I64 | Self::I128)
     }
 
@@ -52,7 +52,7 @@ impl IntK {
         }
     }
 
-    fn min_val(self) -> i128 {
+    pub(crate) fn min_val(self) -> i128 {
         if self.signed() {
             -(1i128 << (self.bits() - 1))
         } else {
@@ -60,7 +60,7 @@ impl IntK {
         }
     }
 
-    fn max_val(self) -> i128 {
+    pub(crate) fn max_val(self) -> i128 {
         if self == Self::U128 {
             i128::MAX
         } else if self.signed() {
@@ -2313,7 +2313,12 @@ impl Checker {
     }
 
     fn try_ty(&mut self, inner: &Expr, e: &Expr) -> Ty {
-        let t = self.check_expr(inner, None);
+        // The inner value of `?` is a Result or Option of the function return kind (G12).
+        let expected = match &self.ret {
+            Ty::Result(_, _) | Ty::Option(_) => Some(self.ret.clone()),
+            _ => None,
+        };
+        let t = self.check_expr(inner, expected.as_ref());
         match (t, self.ret.clone()) {
             (Ty::Result(ok, err), Ty::Result(_, rerr)) if err == rerr => *ok,
             (Ty::Option(inner), Ty::Option(_)) => *inner,
