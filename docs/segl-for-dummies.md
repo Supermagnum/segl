@@ -8,7 +8,7 @@ A programming language is a way for people to write instructions that a computer
 
 "Segl" is the Norwegian word for "seal", as in the wax seal on a letter. The name is a working title.
 
-Segl is still a draft. This page describes how it is designed. Many parts have not been built yet. The [README](../README.md) says what works today.
+Segl is still a draft, version 0.10.0. This page describes how it is designed. Many parts have not been built yet. The [README](../README.md) says what works today.
 
 ## The main idea
 
@@ -32,6 +32,8 @@ Segl combines ideas from both and adds signed packages.
 ### Limits on numbers
 
 A programmer can say which numbers are allowed. For example, the level of a water tank might be a percentage from 0 to 100. Segl will not store 150 in that place. If the mistake is visible in advance, the compiler refuses the program. If it only shows up later, the running program stops.
+
+Segl also has numbers with fractions and lengths of time, such as five milliseconds. A length of time that would become negative or too large is a fault.
 
 ### Promises that are checked
 
@@ -59,6 +61,8 @@ In plain words:
 - `pre` says that the two levels must be different before `accept` starts.
 - `post` says that `accept` must succeed when it finishes.
 
+A later version of the same software should keep its promises. The compiler can compare a new version with an earlier one. Unless the main version number goes up, the new version may not ask for more beforehand or promise less afterwards.
+
 ### One owner for each piece of data
 
 Programs keep their data in the computer's memory. Trouble starts when two parts of a program change the same data at once, or when one part uses data that another part has thrown away.
@@ -78,6 +82,10 @@ If a check fails while the program runs, Segl calls this a **fault**. Dividing b
 A separate supervisor can then restart the program, leave it stopped, or reboot. By default it restarts up to three times within 60 seconds and then stops. The fault report says where the problem happened and leaves out the data itself.
 
 These checks stay switched on in the finished software.
+
+### Writing something once for many kinds of data
+
+A programmer can write one piece of code that works with different kinds of data, for example a pair that holds numbers or text. These are called **generics**. The compiler makes a separate copy for each kind that is used.
 
 ### Doing several things at once
 
@@ -106,6 +114,14 @@ A container must list what it needs, such as access to the network, to storage o
 ## Where Segl is meant to run
 
 The same language is intended for small devices, servers and desktop computers. Small devices follow stricter rules, because they have little memory. The first target for the compiler is Linux on ordinary 64-bit PCs.
+
+## What works today
+
+- The compiler checks the limits on numbers, contracts, ownership, expected problems and simple generics. It builds programs for Linux on 64-bit PCs.
+- A built program can be put into a test container and signed with a test key. The tools can check that container. [A first program in a test container](first-program.md) shows the steps.
+- Programs built by the compiler are not signed or confined by the compiler itself. Nothing starts a program from a container yet.
+
+Tasks, secrets, permissions, bridges, the loader and the supervisor have not been built.
 
 ## What Segl cannot do
 

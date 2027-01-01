@@ -8,7 +8,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 
 ## Current state
 
-- The specification is a draft, version 0.9.0.
+- The specification is a draft, version 0.10.0.
 - Segl has its own compiler design. The compiler checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust.
 - `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed. `segl-test pack` can put them into a test container. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`.
 - `seglc` supports: Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records and enums with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
@@ -35,12 +35,13 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `examples/porting/` | Porting examples. Checked and run by `seglc`. Each Segl folder matches its container name (`T17`). |
 | `docs/porting/` | Porting guides, including a computer-vision plan. |
 | `docs/compiler-results.md` | Compiler test results and unsupported features. |
+| `docs/ownership-review.md` | Where `seglc` enforces `M1` to `M32`, for a human reviewer. |
 | `docs/releasing.md` | How a compiler release would be built and signed. |
 | `docs/test-signing-results.md` | Container tool test results. This does not approve any algorithm. |
 | `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |
 | `docs/ai-testing.md` | How to plan leak tests, illegal-operation tests and fuzzing. |
 | `tools/segl-container/` | Container pack, sign, attach, verify and verify-source tool. |
-| `tools/segl-compiler/` | Segl compiler. Stage 7 runs `Vec` and `String`. |
+| `tools/segl-compiler/` | Segl compiler, version 0.10.0. |
 | `tools/segl-rt/` | Runtime for built programs. `seglc` carries it inside its own binary. |
 | `tests/compile-pass/`, `tests/compile-fail/`, `tests/run/`, `tests/projects/` | Language tests for `seglc`. |
 | `tests/keys/` | Published test keys. Never trust them. |

@@ -1,0 +1,282 @@
+# Ownership review
+
+This document is for a person who reviews how `seglc` 0.10.0 enforces `M1` to `M32` of the specification. An AI tool wrote it from reading the code. It is not an independent review, and nobody has proved the checker correct.
+
+## Where to look
+
+Source files are in `tools/segl-compiler/src`. Test files named after a rule are in `tests/compile-pass`, `tests/compile-fail` and `tests/run`. `tools/segl-compiler/tests/suite.rs` runs all of them, and `tools/segl-compiler/tests/own.rs` runs the ownership ones.
+
+`compile` in `lib.rs` runs three steps. `check.rs` and `lower.rs` check types and produce SIR. `sircheck.rs` checks that the SIR is well formed. `own.rs` checks ownership on the SIR.
+
+## What is hard to check
+
+- **Trust in lowering.** `own.rs` sees only SIR. If `lower.rs` leaves out a move, a borrow or an `end`, the checker cannot know. `lower.rs` is several times larger than `own.rs`.
+- **Reborrows in loops.** One instruction has one loan for all turns of a loop. `C::settle` approximates which reborrow is inside which. This is the most intricate part.
+- **Temporaries.** Partial moves out of temporaries, and hidden borrows for comparisons and patterns, rely on conventions in `lower.rs`.
+- **Exemptions for invariants.** `C::inst` skips instructions that touch a temporary named `invariant` and the borrows passed to invariant functions.
+- **Catch-all matches.** `InstKind::ops`, `dst` and `inspected` and the last arm of `C::inst` accept new instructions without complaint.
+- **Built-ins.** `Builtin::returns_ref` is a hand-written list.
+- **Backends.** A correct checker does not show that `codegen.rs` and `tools/segl-rt` keep the same guarantees. The tests compare results and count leaks.
+- **Test origin.** Most tests were written together with the checker, with an AI tool. There has been no fuzzing of the checker.
+
+## Rules
+
+### M1
+
+Every value has one owner. Assigning or passing a value moves it, unless its type implements `Copy`.
+
+- Enforced by: `L::take` in `lower.rs` chooses a move or a copy. `C::read_op` and `C::access_as` in `own.rs` record moves and refuse later use. `C::owned` in `sircheck.rs` refuses a plain load of a value that owns memory.
+- Tests: `M1-1`, `M1-10` to `M1-55`.
+- Known weakness: The checker trusts that lowering emits `move`. `sircheck.rs` catches a wrong load only for values that own heap memory, so a wrong copy of a record without heap memory would pass. `L::binary` turns moves into loads on purpose for comparisons.
+
+### M2
+
+At any point a value has either one `&mut` reference or any number of `&` references.
+
+- Enforced by: `C::inst` (the `Borrow`, `Call` and `Make` arms) and `C::access_as` in `own.rs`. `Loc::overlaps` decides whether two places overlap.
+- Tests: `M2-1`, `M2-10` to `M2-39`.
+- Known weakness: Different parameters are assumed not to overlap, which relies on every caller being checked. A returned reference keeps the loan of its argument whole, so it is often stricter than needed.
+
+### M3
+
+A reference MUST NOT outlive the value it points to.
+
+- Enforced by: `C::inst` (the `Drop` and `End` arm) in `own.rs`. `L::release`, `L::release_temps`, `L::release_scopes` and `L::close` in `lower.rs` emit those instructions.
+- Tests: `M3-1`, `M3-10` to `M3-47`.
+- Known weakness: The check works only where lowering emits `drop` or `end`. No separate pass proves that every slot is ended on every path. The reported position is the latest store position and can be imprecise.
+
+### M4
+
+Lifetimes are inferred. A function that returns a reference derives it from `self`, or from its only reference parameter. Other cases are compile errors in version 1. `str` parameters and reference parameters are counted together. If there is no `self` and more than one of them, returning a borrowed `str` or reference is an error.
+
+- Enforced by: `Cx::signature` in `check.rs` picks `ret_from`. `C::inst` (the `Return` and `Call` arms) in `own.rs` enforces it.
+- Tests: `M4-10`, `M4-90` to `M4-99`.
+- Known weakness: `sircheck.rs` only checks that `ret_from` is a valid parameter index. It does not recompute the choice.
+
+### M5
+
+Values are dropped in reverse order of declaration at the end of their block.
+
+- Enforced by: `L::close` and `L::release_scopes` in `lower.rs`. `drop_at` in `codegen.rs` frees the memory.
+- Tests: `M5-10` to `M5-16`. Also `run_files_agree` and `the_test_runtime_finds_leaks` in `tests/native.rs` for leaks.
+- Known weakness: No test observes the order of drops. The `M5` tests only show that programs are accepted. Order cannot be observed from Segl today because there are no user destructors. A fault ends the process without dropping.
+
+### M6
+
+Segl source has no `unsafe`.
+
+- Enforced by: No dedicated function. The grammar has no `unsafe`, so `parse_decl` in `parse.rs` gives `E0001`, and as an expression `L::expr` in `lower.rs` gives `E0101`.
+- Tests: None.
+- Known weakness: `unsafe` is an ordinary identifier. Nothing would stop a later grammar change from adding an escape.
+
+### M7
+
+Array and slice access is always checked.
+
+- Enforced by: `L::inspect`, `L::for_stmt`, `L::each` and `L::expr` in `lower.rs` emit `check_bounds`. `C::place` in `sircheck.rs` requires a check for each index. `exec` in `interp.rs` and `inst` in `codegen.rs` run it.
+- Tests: `M7-1`. Also other tests that expect `F-BOUNDS` in `tests/run`.
+- Known weakness: Only one test is named after this rule. `sircheck.rs` collects checks over the whole function, so it is weaker than a proof on every path. `Vec.get` is checked inside each backend.
+
+### M8
+
+`Secret<T>` is wiped when dropped, doesn't implement `Copy` or any printing trait, and compares in constant time.
+
+- Enforced by: None. `Cx::named` in `check.rs` and `L::static_call` in `lower.rs` refuse `Secret` as not supported yet.
+- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused. `M8-1` and `M8-2` are not stored.
+- Known weakness: Not implemented. `E0304` is never produced.
+
+### M9
+
+Recursion, direct or indirect, is a compile error.
+
+- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile and `gate` refuses tasks.
+- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused. `M9-1` is not stored.
+- Known weakness: Not implemented. In other profiles recursion is allowed and ends in a fault when too deep (`deep_recursion_is_a_fault`).
+
+### M10
+
+Every task declares its stack size. The compiler rejects a task whose worst-case stack use is larger, or can't be determined.
+
+- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile and `gate` refuses tasks.
+- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused.
+- Known weakness: Not implemented.
+
+### M11
+
+Heap memory comes from a pool whose size is fixed in the build configuration.
+
+- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile and `gate` refuses tasks.
+- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused.
+- Known weakness: Not implemented. Built programs take heap memory from the operating system.
+
+### M12
+
+These types are `Copy`: integers, `f32`, `f64`, `bool`, `Duration`, `Instant`, fixed-point types, `str`, `()`, and `&T`, which includes `&[T]`.
+
+- Enforced by: `Program::is_copy` in `sir.rs`.
+- Tests: `M12-1`, `M12-40` to `M12-41`, `M12-90` to `M12-91`.
+- Known weakness: `Instant` and fixed-point types are not supported. Tuples, arrays, `Option` and `Result` are never `Copy`.
+
+### M13
+
+A range type is `Copy` when its base type is `Copy`. A `new` type is `Copy` when its base type is `Copy`.
+
+- Enforced by: `Cx::resolve_def` in `check.rs` sets `copy` for range and `new` types.
+- Tests: None.
+- Known weakness: No test is named after `M13`. Only integer bases are supported, so the flag is always true.
+
+### M14
+
+A record or enum is `Copy` only when the source contains `impl Copy for Name` with no functions, and every field is `Copy`. A missing `Copy` field in that impl is `E0201`.
+
+- Enforced by: `Cx::run` in `check.rs`, in the handling of `impl Copy` and the loop over `copies`.
+- Tests: `M14-1`.
+- Known weakness: Only one test. Copies of generic types are never `Copy` (`V126`).
+
+### M15
+
+A record or enum may be compared with `==` or `!=` when every field can be compared with `==`. Integers, floats, `bool`, range types, `new` types, `Duration`, `Instant`, `str` and `String` may be compared with the operators in the grammar. `str` and `String` comparison compares bytes.
+
+- Enforced by: `L::can_eq` and `L::binary` in `lower.rs`. `Val::eq` in `interp.rs`, and `eq_into` and `compare_bytes` in `codegen.rs`, compare the values.
+- Tests: `M15-1` to `M15-2`, `M15-10` to `M15-13`.
+- Known weakness: The left operand of a comparison is held by a hidden borrow that lowering adds. A mistake there would not be seen by `own.rs`.
+
+### M16
+
+`Secret<T>` is never `Copy`. Rule `M8` still applies.
+
+- Enforced by: None. `Cx::named` in `check.rs` and `L::static_call` in `lower.rs` refuse `Secret` as not supported yet.
+- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused. `M16-1` is not stored.
+- Known weakness: Not implemented. `E0304` is never produced.
+
+### M17
+
+A lifetime case other than the two cases in `M4` is `E0303`.
+
+- Enforced by: `L::function_body` in `lower.rs` and `C::inst` in `own.rs`.
+- Tests: `M17-10` to `M17-16`. Also the `M4` and `M31` tests.
+- Known weakness: A function that returns a reference type without a source is refused even if it never returns. The same function returning `str` is accepted when it returns only literals.
+
+### M18
+
+A moved value is not dropped again. Drop runs only for a value that still owns its data (`M5`).
+
+- Enforced by: `put` in `codegen.rs` zeroes moved memory and `drop_at` ignores zeros. `op` and `exec` in `interp.rs` mark moved values as gone.
+- Tests: `M18-19` to `M18-34`, `M18-41` to `M18-48`. Also `run_files_agree` in `tests/native.rs`.
+- Known weakness: The interpreter does not count allocations, so it cannot find leaks. Only the native test runtime does.
+
+### M19
+
+A task `stack` value is a size in bytes.
+
+- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile and `gate` refuses tasks.
+- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused.
+- Known weakness: Not implemented.
+
+### M20
+
+`Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` can use it.
+
+- Enforced by: None. `Cx::named` in `check.rs` and `L::static_call` in `lower.rs` refuse `Secret` as not supported yet.
+- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused. `M20-1` is not stored.
+- Known weakness: Not implemented. `E0304` is never produced.
+
+### M21
+
+Version 1 has no printing trait.
+
+- Enforced by: No dedicated function. `Cx::run` in `check.rs` refuses any unknown trait with `E0101`.
+- Tests: `M21-1`.
+- Known weakness: The rule holds only because no such trait exists.
+
+### M22
+
+A method that takes `&self` may be called through a `&mut` reference. During that call the value counts as borrowed by a shared reference (`M2`).
+
+- Enforced by: `L::method` and `L::receiver` in `lower.rs` borrow the receiver. `C::borrow` in `own.rs` records the reborrow.
+- Tests: `M22-1`, `M22-10` to `M22-16`.
+- Known weakness: Depends on the reborrow handling described under `M32`.
+
+### M23
+
+Ownership is checked on SIR, along every possible path through a function.
+
+- Enforced by: `compile` in `lib.rs` calls `check_own`. `check_fn` in `own.rs` walks every reachable block. `Cx::check_alone` in `generic.rs` checks generic bodies.
+- Tests: `M23-1`, `M23-10` to `M23-22`.
+- Known weakness: Unreachable blocks are type-checked but not ownership-checked. They are not run. Only the first error in a function is reported. Generic bodies checked alone skip `sircheck.rs`, although every real copy goes through it.
+
+### M24
+
+A reference is in use from the instruction that creates it to its last possible use on SIR. It is not always in use until the end of its block. A reference that is never used is in use only where it is created.
+
+- Enforced by: The liveness loop in `check_fn`, with `uses`, `defines` and `C::active` in `own.rs`.
+- Tests: `M24-1`, `M24-10` to `M24-29`, `M24-90` to `M24-92`.
+- Known weakness: Liveness depends on `InstKind::ops`, `dst` and `inspected` in `sir.rs`, which end in a catch-all arm. A new instruction that is forgotten there would silently shorten lifetimes.
+
+### M25
+
+While a `&mut` reference is in use, its value MUST NOT be read, changed, moved or borrowed again in any other way. Such a use is `E0302`.
+
+- Enforced by: `C::access_as` in `own.rs`.
+- Tests: `M25-1`, `M25-10` to `M25-33`.
+- Known weakness: Invariant checks that the compiler inserts are exempt. That is sound only while those checks cannot change anything.
+
+### M26
+
+While an `&` reference is in use, its value MUST NOT be changed, moved or dropped. Such a use is `E0302`.
+
+- Enforced by: `C::access_as` and the `Drop` arm of `C::inst` in `own.rs`.
+- Tests: `M26-1`, `M26-10` to `M26-20`.
+- Known weakness: Same dependence on lowering and on `InstKind` as `M3` and `M24`.
+
+### M27
+
+A value that is moved on any path counts as moved where the paths meet. Using it there is `E0301`.
+
+- Enforced by: `State::merge` and `C::access_as` in `own.rs`.
+- Tests: `M27-1`, `M27-10` to `M27-15`.
+- Known weakness: Moves are tracked per whole slot. Partial moves out of temporaries are not tracked (see `M28`).
+
+### M28
+
+Moving a single field out of a record is not allowed in version 1. Such a move is `E0301`. Borrowing two different fields of the same record at the same time is allowed.
+
+- Enforced by: `C::read_op`, `split` and `Loc::overlaps` in `own.rs`.
+- Tests: `M28-1` to `M28-2`, `M28-10` to `M28-34`.
+- Known weakness: A partial move is allowed out of a temporary slot, which is how `match` and `let` patterns take values apart. Correctness rests on lowering never moving the same part twice. `own.rs` does not check that.
+
+### M29
+
+Borrowing any element of an array, a slice or a `Vec` counts as borrowing all of it.
+
+- Enforced by: `split` in `own.rs` stops the path at the first index.
+- Tests: `M29-1`, `M29-10` to `M29-38`.
+- Known weakness: Deliberately coarse. Two different elements cannot be borrowed mutably at once.
+
+### M30
+
+A declared record or enum, a tuple, an array and a `Vec` MUST NOT contain a reference in version 1. This includes `str` (`M33`). Use `String` there. `Option` and `Result` may hold a reference. Such a forbidden type is `E0201`.
+
+- Enforced by: `no_ref_in`, `vec_elem_ok`, `Cx::member` and `Cx::resolve_inner` in `check.rs`, and `L::expr`, `L::for_stmt` and `L::method` in `lower.rs`. `ty_ok` in `sircheck.rs` repeats the check for tuples, arrays, slices and `Vec`. `Cx::bind` in `generic.rs` refuses such type arguments.
+- Tests: `M30-1`, `M30-10` to `M30-22`, `M30-90` to `M30-105`.
+- Known weakness: `ty_ok` does not look inside record and enum definitions, so for those only `Cx::member` enforces the rule.
+
+### M31
+
+A returned reference follows `M4`. Any other returned reference is `E0303`.
+
+- Enforced by: `C::inst` (the `Return` arm) in `own.rs`.
+- Tests: `M31-1`, `M31-10` to `M31-47`.
+- Known weakness: A returned value that carries no loan is accepted. That is intended for string literals. If lowering or a new built-in lost a loan, the same path would accept it.
+
+### M32
+
+If the compiler cannot prove that a use is safe under `M1` to `M31`, it refuses the program. It MUST NOT accept a program whose safety it cannot prove.
+
+- Enforced by: `check_fn` gives up after 1000 rounds. `C::settle` and `C::access_as` refuse tangled reborrows. `Cx::resolve_inner` refuses references to values that hold references.
+- Tests: `M32-1`, `M32-10` to `M32-13`, `M32-20` to `M32-30`, `M32-40` to `M32-45`.
+- Known weakness: This rule cannot be proved by tests. The fallback arm of `C::inst` only reads operands and carries no loans. The limit of 1000 rounds has no test. Several `M32` tests check refusals in the type checker.
+
+## Related rules
+
+`M33` (`str` as a shared reference) is enforced through `Ty::tracks` in `sir.rs`. `M34` (`self` by value) is enforced in `Cx::signature` and `L::method`, with tests `M34-1` to `M34-15`.

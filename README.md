@@ -4,7 +4,7 @@ Segl is a draft programming language for programs that must keep working when in
 
 New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
 
-Status: the specification is a draft. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed. `segl-test pack` can put them into a test container. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft, version 0.10.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed. `segl-test pack` can put them into a test container. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
@@ -53,7 +53,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 - **Variables and functions.** `let`, `let mut`, `fn`, `->`, `&self` and `&mut self`.
 - **`Option` and `Result`.** `Some`, `None`, `Ok` and `Err`, and the `?` operator that passes on a failure (`T1`, `G12`).
 - **Enums with data and exhaustive `match`** (`T7`).
-- **Traits and generics.** `trait`, `impl Trait for Type`, and bounds such as `<T: Bound>`.
+- **Traits and generics.** `trait`, `impl Trait for Type`, and bounds such as `<T: Bound>` (`T34` to `T37`).
 - **Built-in types.** `i8` to `i128`, `u8` to `u128`, `usize`, `f32`, `f64`, `bool`, `str`, `String`, `Vec<T>`, `Instant`, arrays `[T; N]`, slices `&[T]` and tuples.
 - **Conversions and arithmetic.** No implicit numeric conversions, `from` and `try_from`, and `wrapping_add` and `checked_add` (`T4`, `T6`).
 - **Channels.** `Sender<T>` and `Receiver<T>` (`P4`).
@@ -158,6 +158,7 @@ Read [SPECIFICATION.md](SPECIFICATION.md) section 15. A language or format chang
 - [SPECIFICATION.md](SPECIFICATION.md) for the language, containers and tools
 - [docs/completeness-report.md](docs/completeness-report.md) for gaps and their status
 - [docs/decisions.md](docs/decisions.md) for decisions and open questions
+- [docs/ownership-review.md](docs/ownership-review.md) for how `seglc` checks ownership
 - [examples/step_counter/](examples/step_counter/) for a small library example
 - [docs/first-program.md](docs/first-program.md) for a program from source to verified test container
 - [docs/porting/README.md](docs/porting/README.md) for porting guides

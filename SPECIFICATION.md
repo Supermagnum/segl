@@ -1,6 +1,6 @@
 # Segl Language Specification
 
-**Version:** 0.9.0 (draft)
+**Version:** 0.10.0 (draft)
 **Date:** 1 January 2027
 **Name:** "Segl" (Norwegian for "seal") is a working title.
 
@@ -1577,7 +1577,7 @@ version = "1.0.0"
 target = "linux-x86_64"
 source_hash = "<64 hex digits>"
 program_sha256 = "<64 hex digits>"
-seglc = "0.9.0"
+seglc = "0.10.0"
 cranelift = "0.139.1"
 ```
 
@@ -1661,7 +1661,7 @@ segl-spec/
 - **Z5.** Security problems are reported privately to the maintainers' published OpenPGP key.
 - **Z6.** The specification uses semantic versioning. Before 1.0, any version may break compatibility.
 
-### 15.3 State of the repository in 0.9.0
+### 15.3 State of the repository in 0.10.0
 
 - `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 8 in part. `docs/compiler-results.md` records its tests and limits.
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
@@ -1669,6 +1669,7 @@ segl-spec/
 - `tools/build_record.rs` holds the build record format and source tree hash that both tools use.
 - `rust-toolchain.toml` pins the Rust version that builds the tools.
 - `docs/decisions.md` records provisional choices. They are not specification text.
+- `docs/ownership-review.md` maps `M1` to `M32` to the compiler code for a human reviewer.
 - `docs/releasing.md` describes how a compiler release would be built and signed. A release waits for a second maintainer.
 - `LICENSE` and `CHANGELOG.md` do not exist yet.
 

@@ -1,12 +1,12 @@
 # Compiler test results
 
-Results for `seglc` and specification 0.9.0 (draft), recorded on 1 January 2027. An AI tool ran these tests.
+Results for `seglc` and specification 0.10.0 (draft), recorded on 1 January 2027. An AI tool ran these tests.
 
 ## Versions
 
 | Part | Version |
 |---|---|
-| `seglc` | 0.9.0 |
+| `seglc` | 0.10.0 |
 | `rustc` and `cargo` | 1.101.0, pinned in `rust-toolchain.toml` |
 | Machine-code generator | Cranelift 0.139.1 |
 | Linker for Segl programs | GNU ld 2.42, found as `ld` in `PATH` |
@@ -121,7 +121,8 @@ These give `not supported yet` with a position and exit code 1.
 - `seglc test` uses the interpreter.
 - `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code (`V101`). The tests reach only the frame and instruction limits.
 - Built programs are position-independent and have no segment that is both writable and executable. They have no stack canaries and no CET. The runtime does not make the relocated table read-only.
-- The ownership checker has only been tested with the stored tests. It has had no independent review.
+- The ownership checker has only been tested with the stored tests. It has had no independent review. `docs/ownership-review.md` lists where each rule is enforced and the known weaknesses.
+- `seglc` refuses more than 1000 copies of generics, copies nested more than 32 deep and a copied type with more than 10000 parts (`V128`).
 
 ## Not run
 

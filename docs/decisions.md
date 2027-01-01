@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the decisions used up to specification 0.9.0 and the questions that still wait for the owner.
+This file records the decisions used up to specification 0.10.0 and the questions that still wait for the owner.
 
 Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
@@ -89,7 +89,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B19 | `seglc build` links with the `ld` found in `PATH`. It was tested with GNU ld 2.42. | 14.1 | Used. `Q34` stays open |
 | B20 | The specification is 0.9.0 (draft). `seglc` and `segl-rt` use the same number. The container tool keeps 0.7.0, because it did not change. | 15.2 `Z6` | Replaced for the container tool by `B31`. |
 
-## Decisions applied after 0.9.0
+## Decisions applied in 0.10.0
 
 | ID | Decision | Sections | Status |
 |---|---|---|---|
@@ -111,6 +111,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B36 | `i128` and `u128` are supported. | `T32` | Used |
 | B37 | `Duration` is supported. Overflow is a fault. | `T33` | Used |
 | B38 | Generic functions and types with trait bounds. Each use becomes its own copy, with limits. | `T34` to `T37` | Used |
+| B39 | The specification is 0.10.0 (draft). `seglc` and `segl-rt` use the same number. | 15.2 `Z6` | Used |
 
 ## Open questions
 
@@ -133,10 +134,13 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
 | Q34 | Own linker or included linker | Use a linker already on the computer, ship a linker, or let `seglc` write the program itself | Keep `ld` from `PATH` for now. The goal is that `seglc` later writes the finished program itself (`B21`) | 14.1 | Waiting for the owner |
+| Q40 | Which provisional choices `V91` to `V128` to keep | Accept, change or reject each | Review them, especially `V109`, `V112`, `V114`, `V120` and `V122` | 5.2, 6.1, 14.6 | Waiting for the owner |
+| Q41 | Generic traits, impls and methods | Define them, or remove them from the grammar | Define them when a use needs them | 4, 5.2 `T34` to `T37` | Waiting for the owner |
+| Q42 | Error codes for compiler limits and refused packing | Add codes to 14.3, or keep plain messages | Add codes before a release | 14.3, 14.6 | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
-Questions answered after 0.9.0: Q35 to Q39 (`B22` to `B26`).
+Questions answered in 0.10.0: Q35 to Q39 (`B22` to `B26`).
 
 ## Conflicts and notes
 
