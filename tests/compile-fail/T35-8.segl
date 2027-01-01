@@ -1,0 +1,9 @@
+-- test: T35-8
+-- expect: compile-fail
+-- error: E0101 at 7:10
+container body Test
+
+   type W<T> is record
+      v: U
+   end
+end

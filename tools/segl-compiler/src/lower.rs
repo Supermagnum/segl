@@ -56,6 +56,7 @@ struct L<'a> {
     found: BTreeMap<Pos, Ty>,
     extend: bool,
     inv_fields: Vec<(String, Place, Ty)>,
+    probed: Vec<(*const Expr, Option<Ty>)>,
 }
 
 pub fn function(cx: &mut Cx, i: usize) -> R<Function> {
@@ -89,6 +90,36 @@ pub fn test(cx: &mut Cx, t: &TestDecl) -> R<Function> {
             Some(r) => return r,
             None => continue,
         }
+    }
+}
+
+/// A function with only its signature, used while a generic body is checked alone.
+pub fn stub(sig: &Sig) -> Function {
+    let pos = sig.decl.sig.pos;
+    Function {
+        name: sig.name.clone(),
+        kind: FnKind::User,
+        params: sig.params.len(),
+        ret: sig.ret.clone(),
+        ret_from: sig.ret_from,
+        slots: sig
+            .params
+            .iter()
+            .map(|(n, t)| Slot {
+                name: n.clone(),
+                ty: t.clone(),
+                mutable: false,
+                temp: false,
+                pos,
+            })
+            .collect(),
+        blocks: vec![Block {
+            insts: vec![Inst {
+                kind: InstKind::Fault(Fault::Assert),
+                pos,
+            }],
+        }],
+        pos,
     }
 }
 
@@ -151,6 +182,7 @@ impl<'a> L<'a> {
             found: BTreeMap::new(),
             extend: false,
             inv_fields: vec![],
+            probed: vec![],
         }
     }
 
@@ -1344,7 +1376,11 @@ impl<'a> L<'a> {
                 let name = parts.last().unwrap();
                 let vs = self.cx.prog.variants(t).unwrap_or_default();
                 let qualified = parts.len() > 1;
-                if qualified && (parts.len() != 2 || self.tn(t) != parts[0]) {
+                let owner = match t {
+                    Ty::Def(d) if self.cx.gen.of.contains_key(d) => self.cx.gen.of[d].0.clone(),
+                    _ => self.tn(t),
+                };
+                if qualified && (parts.len() != 2 || owner != parts[0]) {
                     return err("E0101", format!("unknown variant {}", parts.join(".")), pos);
                 }
                 if let Some(vi) = vs.iter().position(|v| v.0 == *name) {
@@ -1364,6 +1400,7 @@ impl<'a> L<'a> {
                 }
                 if args.is_some()
                     || self.cx.variants.contains_key(name)
+                    || self.cx.gen.variants.contains_key(name)
                     || matches!(name.as_str(), "Some" | "None" | "Ok" | "Err")
                 {
                     return err(
@@ -1676,6 +1713,8 @@ impl<'a> L<'a> {
             ExprKind::Name(p) if self.var(&p[0]).is_none() && !self.cx.is_const(&p[0]) => {
                 let n = &p[0];
                 if self.cx.types.contains_key(n)
+                    || self.cx.gen.types.contains_key(n)
+                    || self.cx.gen.env.contains_key(n)
                     || check_name(n, e.pos).is_err() && !matches!(n.as_str(), "None")
                 {
                     return Some(n.clone());
@@ -2138,6 +2177,7 @@ impl<'a> L<'a> {
 
     fn can_eq(&self, t: &Ty) -> bool {
         match t {
+            Ty::Def(d) if self.cx.is_opaque(*d) => false,
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Str | Ty::String => true,
             Ty::Def(d) => match &self.cx.prog.defs[*d].kind {
                 DefKind::Range { .. } | DefKind::New { .. } => true,
@@ -2208,6 +2248,9 @@ impl<'a> L<'a> {
                         _ => err("E0201", "None needs an expected Option type", pos),
                     };
                 }
+                if let Some((g, v)) = self.generic_variant(n, want, pos)? {
+                    return self.generic_make(&g, Some(v), &[], want, pos);
+                }
                 if let Some((d, v)) = self.find_variant(n, want, pos)? {
                     return self.variant(d, v, &[], pos);
                 }
@@ -2217,19 +2260,48 @@ impl<'a> L<'a> {
                 ) {
                     return unsupported("channels", pos);
                 }
-                if self.cx.fns.contains_key(n) {
+                if self.cx.fns.contains_key(n) || self.cx.gen.fns.contains_key(n) {
                     return err("E0201", "a function is not a value", pos);
                 }
                 err("E0101", format!("unknown name {n}"), pos)
             }
             ExprKind::Field { base, name } => {
                 let tn = self.static_name(base).unwrap_or_default();
+                if let Some(v) = self.generic_qualified(&tn, name) {
+                    return self.generic_make(&tn, Some(v), &[], want, pos);
+                }
                 let Some((d, v)) = self.qualified(&tn, name) else {
                     return err("E0101", format!("unknown name {tn}.{name}"), pos);
                 };
                 self.variant(d, v, &[], pos)
             }
             ExprKind::Record { name, fields } => {
+                if let Some(g) = self.cx.gen.types.get(name) {
+                    let TypeDef::Record { fields: fs, .. } = g.def.clone() else {
+                        return err("E0201", format!("{name} is not a record"), pos);
+                    };
+                    let mut items: Vec<(&Type, &Expr)> = Vec::new();
+                    let mut order: Vec<usize> = Vec::new();
+                    for (n, x, _) in fields {
+                        let Some(i) = fs.iter().position(|f| f.name == *n) else {
+                            return err("E0101", format!("{name} has no field {n}"), x.pos);
+                        };
+                        if order.contains(&i) {
+                            return err("E0102", format!("field {n} is given twice"), x.pos);
+                        }
+                        order.push(i);
+                        items.push((&fs[i].ty, x));
+                    }
+                    if let Some(i) = (0..fs.len()).find(|i| !order.contains(i)) {
+                        return err("E0201", format!("field {} is missing", fs[i].name), pos);
+                    }
+                    let (d, ops) = self.generic_fields(name, &items, want, pos)?;
+                    let mut out = vec![unit().0; ops.len()];
+                    for (i, o) in order.into_iter().zip(ops) {
+                        out[i] = o;
+                    }
+                    return Ok(self.make(Ty::Def(d), None, out, pos));
+                }
                 let Some(&d) = self.cx.types.get(name) else {
                     return err("E0101", format!("unknown type {name}"), pos);
                 };
@@ -2714,7 +2786,7 @@ impl<'a> L<'a> {
     // ----- calls -----
 
     fn user_call(&mut self, i: usize, recv: Option<Op>, args: &[Arg], pos: Pos) -> R<V> {
-        let sig = self.cx.sigs[i].clone();
+        let sig = self.cx.sig_at(i).clone();
         if matches!(self.ctx, Ctx::Pre | Ctx::Post) && sig.params.iter().any(|p| p.1.has_mut_ref())
         {
             return err(
@@ -2749,6 +2821,201 @@ impl<'a> L<'a> {
         Ok(out)
     }
 
+    // ----- generics -----
+
+    /// The type of an expression, without keeping any code for it.
+    fn probe(&mut self, e: &Expr) -> R<Ty> {
+        let key = e as *const Expr;
+        if let Some((_, Some(t))) = self.probed.iter().find(|p| p.0 == key) {
+            return Ok(t.clone());
+        }
+        let (f, cur, dead, temps) = (self.f.clone(), self.cur, self.dead, self.temps.clone());
+        let r = self.known(e).map(|v| v.1);
+        (self.f, self.cur, self.dead, self.temps) = (f, cur, dead, temps);
+        if let Ok(t) = &r {
+            self.probed.push((key, Some(t.clone())));
+        }
+        r
+    }
+
+    fn weak(&self, e: &Expr) -> bool {
+        let variant = |n: &str| self.cx.gen.variants.contains_key(n);
+        match &e.kind {
+            _ if loose(e) => true,
+            ExprKind::Name(p) => p[0] == "None" || self.var(&p[0]).is_none() && variant(&p[0]),
+            ExprKind::Call { callee, args } => match &callee.kind {
+                ExprKind::Name(p) => match p[0].as_str() {
+                    "Ok" | "Err" => true,
+                    "Some" => args.iter().all(|a| self.weak(&a.value)),
+                    n => variant(n) || self.cx.gen.fns.contains_key(n),
+                },
+                ExprKind::Field { base, name } => {
+                    name == "new"
+                        || self
+                            .static_name(base)
+                            .is_some_and(|t| self.cx.gen.types.contains_key(&t))
+                }
+                _ => false,
+            },
+            ExprKind::Record { name, .. } => self.cx.gen.types.contains_key(name),
+            ExprKind::Tuple(es) | ExprKind::Array(es) => es.iter().all(|x| self.weak(x)),
+            _ => false,
+        }
+    }
+
+    /// Infers type arguments (`T34`).
+    fn infer_args(
+        &mut self,
+        n: &str,
+        gs: &[Generic],
+        items: &[(&Type, &Expr)],
+        mut env: Env,
+        pos: Pos,
+    ) -> R<Vec<Ty>> {
+        let mut failed = None;
+        for round in 0..3 {
+            for (t, x) in items {
+                let r = if !self.weak(x) {
+                    0
+                } else if loose(x) {
+                    2
+                } else {
+                    1
+                };
+                if r != round || !self.cx.open_params(t, &env, gs) {
+                    continue;
+                }
+                match self.probe(x) {
+                    Ok(a) => self.cx.unify(t, &a, gs, &mut env),
+                    Err(e) => {
+                        failed.get_or_insert(e);
+                    }
+                }
+            }
+        }
+        self.cx
+            .solved(n, gs, &env, pos)
+            .map_err(|e| failed.unwrap_or(e))
+    }
+
+    fn generic_call(&mut self, n: &str, args: &[Arg], want: Option<&Ty>, pos: Pos) -> R<V> {
+        let sig = self.cx.gen.fns[n].0.sig.clone();
+        if sig.params.len() != args.len() {
+            return err(
+                "E0201",
+                format!("{n} takes {} arguments", sig.params.len()),
+                pos,
+            );
+        }
+        let mut items = Vec::new();
+        for (p, a) in sig.params.iter().zip(args) {
+            match p {
+                Param::Named { ty, .. } => items.push((ty, &a.value)),
+                _ => return err("E0201", "self is only allowed in an impl", sig.pos),
+            }
+        }
+        let mut env = Env::new();
+        if let (Some(r), Some(w)) = (&sig.ret, want) {
+            self.cx.unify(r, w, &sig.generics, &mut env);
+        }
+        let ts = self.infer_args(n, &sig.generics, &items, env, pos)?;
+        let i = self.cx.fn_copy(n, ts, pos)?;
+        self.user_call(i, None, args, pos)
+    }
+
+    fn generic_qualified(&self, tn: &str, n: &str) -> Option<usize> {
+        self.cx
+            .gen
+            .variants
+            .get(n)?
+            .iter()
+            .find(|v| v.0 == tn)
+            .map(|v| v.1)
+    }
+
+    fn generic_variant(&self, n: &str, want: Option<&Ty>, pos: Pos) -> R<Option<(String, usize)>> {
+        let Some(c) = self.cx.gen.variants.get(n) else {
+            return Ok(None);
+        };
+        let plain = self.cx.variants.get(n);
+        if let Some(Ty::Def(d)) = want {
+            if let Some((g, _)) = self.cx.gen.of.get(d) {
+                if let Some(x) = c.iter().find(|x| x.0 == *g) {
+                    return Ok(Some(x.clone()));
+                }
+            }
+            if plain.is_some_and(|p| p.iter().any(|x| x.0 == *d)) {
+                return Ok(None);
+            }
+        }
+        if c.len() > 1 || plain.is_some() {
+            return err(
+                "E0201",
+                format!("{n} is a variant of several enums; write the enum name"),
+                pos,
+            );
+        }
+        Ok(Some(c[0].clone()))
+    }
+
+    fn generic_fields(
+        &mut self,
+        n: &str,
+        items: &[(&Type, &Expr)],
+        want: Option<&Ty>,
+        pos: Pos,
+    ) -> R<(usize, Vec<Op>)> {
+        let gs = self.cx.gen.types[n].generics.clone();
+        let d = match want {
+            Some(Ty::Def(d)) if self.cx.gen.of.get(d).is_some_and(|o| o.0 == n) => *d,
+            _ => {
+                let ts = self.infer_args(n, &gs, items, Env::new(), pos)?;
+                self.cx.type_copy(n, ts, pos)?
+            }
+        };
+        let env: Env = gs
+            .into_iter()
+            .map(|g| g.name)
+            .zip(self.cx.gen.of[&d].1.clone())
+            .collect();
+        let mut ops = Vec::new();
+        for (t, x) in items {
+            let t = self.cx.resolve_in(t, &env)?;
+            let v = self.expr_as(x, &t)?;
+            ops.push(self.fix(v, x.pos));
+        }
+        Ok((d, ops))
+    }
+
+    fn generic_make(
+        &mut self,
+        n: &str,
+        v: Option<usize>,
+        args: &[Arg],
+        want: Option<&Ty>,
+        pos: Pos,
+    ) -> R<V> {
+        let TypeDef::Enum(vs) = self.cx.gen.types[n].def.clone() else {
+            return err("E0101", format!("unknown name {n}"), pos);
+        };
+        let var = &vs[v.unwrap_or(0)];
+        if var.fields.len() != args.len() {
+            return err(
+                "E0201",
+                format!("{} has {} fields", var.name, var.fields.len()),
+                pos,
+            );
+        }
+        let items: Vec<(&Type, &Expr)> = var
+            .fields
+            .iter()
+            .zip(args)
+            .map(|(f, a)| (&f.1, &a.value))
+            .collect();
+        let (d, ops) = self.generic_fields(n, &items, want, pos)?;
+        Ok(self.make(Ty::Def(d), v, ops, pos))
+    }
+
     fn builtin(&mut self, b: Builtin, args: Vec<Op>, t: Ty, pos: Pos) -> V {
         let (dst, out) = self.out(t, pos);
         self.emit(
@@ -2778,6 +3045,9 @@ impl<'a> L<'a> {
                 }
                 if let Some(&i) = self.cx.fns.get(n) {
                     return self.user_call(i, None, args, pos);
+                }
+                if self.cx.gen.fns.contains_key(n) {
+                    return self.generic_call(n, args, want, pos);
                 }
                 match n {
                     "Some" => {
@@ -2856,6 +3126,10 @@ impl<'a> L<'a> {
                         let b = self.fix(b, pos);
                         Ok(self.arith(o, mode, k, a, b, Ty::Int(k), pos))
                     }
+                    _ if self.generic_variant(n, want, pos)?.is_some() => {
+                        let (g, v) = self.generic_variant(n, want, pos)?.unwrap();
+                        self.generic_make(&g, Some(v), args, want, pos)
+                    }
                     _ => match self.find_variant(n, want, pos)? {
                         Some((d, v)) => self.variant(d, v, args, pos),
                         None => err("E0101", format!("unknown name {n}"), pos),
@@ -2905,6 +3179,15 @@ impl<'a> L<'a> {
                 return Ok(self.builtin(Builtin::VecNew, vec![], t, pos));
             }
             _ => {}
+        }
+        if self.cx.gen.types.contains_key(tn) {
+            return match self.generic_qualified(tn, name) {
+                Some(v) => self.generic_make(tn, Some(v), args, want, pos),
+                None => err("E0101", format!("unknown name {tn}.{name}"), pos),
+            };
+        }
+        if self.cx.gen.env.contains_key(tn) {
+            return err("E0101", format!("type parameter {tn} has no {name}"), pos);
         }
         if let Some(&d) = self.cx.types.get(tn) {
             if let Some(&i) = self.cx.methods.get(&(d, name.to_string())) {
@@ -3113,7 +3396,7 @@ impl<'a> L<'a> {
                         pos,
                     );
                 };
-                let sig = &self.cx.sigs[i];
+                let sig = self.cx.sig_at(i);
                 if !sig.has_self {
                     return err("E0201", format!("{name} takes no self"), pos);
                 }

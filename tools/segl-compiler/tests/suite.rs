@@ -207,7 +207,7 @@ fn unsupported_features_say_so_with_a_position() {
             "record layout",
             2,
         ),
-        (body("fn f<T>(x: T) is\nend"), "generics", 2),
+        (body("trait F<T>\nend"), "generics", 2),
         (body("fn f(x: i128) is\nlet _ := f64.try_from(x)\nend"), "128-bit", 3),
         (body("const K: f64 := 1.0 + 2.0"), "floating-point arithmetic", 2),
         (body("fn f(x: Instant) is\nend"), "Instant", 2),
@@ -499,4 +499,28 @@ fn check_says_when_c6_was_not_checked() {
     assert_eq!(run(&[flag, &other, &d]).status.code(), Some(1));
     assert_eq!(run(&[flag, &d.join("none")]).status.code(), Some(2));
     assert_eq!(run(&[flag, &d.join("none"), &d]).status.code(), Some(2));
+}
+
+#[test]
+fn generics_make_one_copy_per_use_and_have_limits() {
+    let t = Tmp::new();
+    let p = t.file(
+        "g.segl",
+        &body("fn id<T>(x: T) -> T is\nreturn x\nend\nfn f() is\nlet a := id(1)\nlet b := id(2)\nlet c := id(true)\nend"),
+    );
+    let prog = segl_compiler::lower_path(&p).unwrap();
+    let names: Vec<&str> = prog.functions.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["f", "id<i32>", "id<bool>"]);
+
+    let deep = body("type W<T> is record\nv: T\nend\nfn g<T>(x: T) is\ng(W { v: x })\nend\nfn f() is\ng(1)\nend");
+    let e = check(&deep).unwrap_err();
+    assert!(e[0].message.contains("nested more than 32"), "{e:?}");
+
+    let mut many = String::from("fn id<T>(x: Option<T>) is\nend\nfn f() is\n");
+    for i in 0..1100 {
+        many += &format!("let a{i}: Option<[u8; {i}]> := None\nid(a{i})\n");
+    }
+    many += "end";
+    let e = check(&body(&many)).unwrap_err();
+    assert!(e[0].message.contains("more than 1000 copies"), "{e:?}");
 }

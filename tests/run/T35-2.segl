@@ -1,0 +1,19 @@
+-- test: T35-2
+-- expect: run-pass
+container body Test
+
+   type C is record
+      n: i32
+      invariant n > 0
+   end
+   type W<T> is record
+      v: T
+   end
+   fn wrap<T>(v: T) -> W<T> is
+      return W { v: v }
+   end
+   test "t" is
+      let w := wrap(C { n: 1 })
+      assert(w.v.n == 1)
+   end
+end

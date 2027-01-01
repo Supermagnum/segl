@@ -1,0 +1,9 @@
+-- test: T37-1
+-- expect: compile-fail
+-- error: E0201 at 7:13
+container body Test
+
+   type L<T> is record
+      next: L<T>
+   end
+end

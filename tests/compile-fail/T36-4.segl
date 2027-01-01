@@ -1,0 +1,9 @@
+-- test: T36-4
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn g<T>(x: T) -> T is
+      return x + x
+   end
+end

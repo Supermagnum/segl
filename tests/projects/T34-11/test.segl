@@ -1,0 +1,9 @@
+container body Test
+
+
+
+
+
+   fn f<T>(n: T) is
+   end
+end

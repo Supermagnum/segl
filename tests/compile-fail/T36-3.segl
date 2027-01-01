@@ -1,0 +1,9 @@
+-- test: T36-3
+-- expect: compile-fail
+-- error: E0301 at 7:18
+container body Test
+
+   fn g<T>(x: T) -> (T, T) is
+      return (x, x)
+   end
+end

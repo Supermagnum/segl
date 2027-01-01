@@ -9,6 +9,10 @@ use crate::lower;
 use crate::project::{load, Source};
 use crate::sir::*;
 
+#[path = "generic.rs"]
+mod generic;
+pub use generic::{Env, Extra, Gen};
+
 pub struct E {
     pub code: &'static str,
     pub msg: String,
@@ -79,6 +83,7 @@ pub fn check_source(src: Source) -> Result<Checked, Vec<Error>> {
         invs: vec![],
         inv_fns: vec![],
         inv_base: 0,
+        gen: Gen::default(),
     };
     let mut errs: Vec<Error> = Vec::new();
     let mut at = main_path.clone();
@@ -125,6 +130,7 @@ pub struct Cx {
     pub invs: Vec<(usize, Vec<Expr>)>,
     pub inv_fns: Vec<(Ty, usize)>,
     inv_base: usize,
+    pub gen: Gen,
 }
 
 const BUILTINS: &[&str] = &[
@@ -213,8 +219,21 @@ fn gate(d: &Decl) -> R<()> {
         }
     };
     match d {
-        Decl::Type(t) => g(&t.generics, t.pos),
-        Decl::Fn(f) => g(&f.sig.generics, f.sig.pos),
+        Decl::Type(t) if !t.generics.is_empty() => match &t.def {
+            TypeDef::Enum(_) => Ok(()),
+            TypeDef::Record {
+                layout: None,
+                invariants,
+                ..
+            } if invariants.is_empty() => Ok(()),
+            TypeDef::Record { layout: None, .. } => {
+                unsupported("invariants on generic records", t.pos)
+            }
+            _ => unsupported("generics on this kind of type", t.pos),
+        },
+        Decl::Fn(f) if !f.sig.generics.is_empty() && f.sig.name == "main" => {
+            err("E0903", "main cannot be generic", f.sig.pos)
+        }
         Decl::Trait(t) => g(&t.generics, t.pos),
         Decl::Impl(i) => g(&i.generics, i.pos),
         Decl::Protected(p) => unsupported("protected objects", p.pos),
@@ -482,7 +501,9 @@ impl Cx {
                     return err("E0402", "private type is not completed in the body", pos)
                 }
                 (Decl::Type(t), Some(Decl::Type(b))) => {
-                    if t.def != TypeDef::Private && shape(&t.def) != shape(&b.def) {
+                    if shape(&t.generics) != shape(&b.generics)
+                        || t.def != TypeDef::Private && shape(&t.def) != shape(&b.def)
+                    {
                         differ!(
                             pos,
                             b.pos,
@@ -550,6 +571,21 @@ impl Cx {
         for (d, path) in &all {
             *at = (*path).clone();
             match d {
+                Decl::Type(t) if !t.generics.is_empty() => {
+                    if let TypeDef::Enum(vs) = &t.def {
+                        for (i, v) in vs.iter().enumerate() {
+                            self.gen
+                                .variants
+                                .entry(v.name.clone())
+                                .or_default()
+                                .push((t.name.clone(), i));
+                        }
+                    }
+                    self.gen.types.insert(t.name.clone(), t.clone());
+                }
+                Decl::Trait(t) => {
+                    self.gen.traits.insert(t.name.clone(), t.clone());
+                }
                 Decl::Type(t) => {
                     let id = self.prog.defs.len();
                     self.types.insert(t.name.clone(), id);
@@ -577,6 +613,22 @@ impl Cx {
                 src.spec_path.clone()
             }
         };
+        for (d, path) in &all {
+            *at = (*path).clone();
+            match d {
+                Decl::Type(t) => self.check_generics(&t.generics, t.pos)?,
+                Decl::Fn(f) if !f.sig.generics.is_empty() => {
+                    self.check_generics(&f.sig.generics, f.sig.pos)?;
+                    self.gen
+                        .fns
+                        .insert(f.sig.name.clone(), (f.clone(), public(&f.sig.name)));
+                }
+                _ => {}
+            }
+        }
+        if !self.gen.types.is_empty() {
+            self.gen.later = Some(vec![]);
+        }
         for id in 0..self.prog.defs.len() {
             *at = path_of(&self.prog.defs[id].name);
             self.resolve_def(id)?;
@@ -667,6 +719,7 @@ impl Cx {
         let mut impls = BTreeSet::new();
         for d in body_decls {
             match d {
+                Decl::Fn(f) if !f.sig.generics.is_empty() => {}
                 Decl::Fn(f) => {
                     let sig = self.signature(f, None, public(&f.sig.name))?;
                     self.fns.insert(f.sig.name.clone(), self.sigs.len());
@@ -687,6 +740,12 @@ impl Cx {
                             i.pos,
                         );
                     };
+                    if self.gen.of.contains_key(&id) {
+                        return unsupported("impl for a generic type", i.pos);
+                    }
+                    if let Some(t) = &tr {
+                        self.gen.impls.insert((id, t.clone()));
+                    }
                     if tr.is_some() && !impls.insert((id, tr.clone())) {
                         return err("E0102", "trait is implemented twice", i.pos);
                     }
@@ -774,6 +833,8 @@ impl Cx {
             }
         }
 
+        self.bind_later()?;
+
         // main (W1 to W3).
         if src.kind != Kind::TestFile {
             let m = self.fns.get("main").copied();
@@ -838,22 +899,27 @@ impl Cx {
             self.invariant_fn(&Ty::Def(id));
         }
         let mut extra = Vec::new();
-        let mut k = 0;
-        while k < self.inv_fns.len() {
-            let (t, _) = self.inv_fns[k].clone();
-            match lower::invariant(self, &t) {
+        for (k, r) in self.lower_extra(0).into_iter().enumerate() {
+            match r {
                 Ok(f) => extra.push(f),
                 Err(e) => {
-                    let p = match &t {
-                        Ty::Def(d) => path_of(&self.prog.defs[*d].name),
+                    let p = match &self.gen.extra[k] {
+                        Extra::Inv(Ty::Def(d)) if !self.gen.of.contains_key(d) => {
+                            path_of(&self.prog.defs[*d].name)
+                        }
                         _ => at.clone(),
                     };
                     push(e, &p)
                 }
             }
-            k += 1;
         }
+        let whole = funcs.iter().all(|f| f.is_some()) && extra.len() == self.gen.extra.len();
         self.prog.functions = funcs.into_iter().flatten().chain(extra).collect();
+        if whole && !(self.gen.types.is_empty() && self.gen.fns.is_empty()) {
+            for e in self.check_alone() {
+                push(e, at);
+            }
+        }
         Ok(())
     }
 
@@ -886,7 +952,8 @@ impl Cx {
         if let Some((_, i)) = self.inv_fns.iter().find(|(x, _)| x == t) {
             return *i;
         }
-        let i = self.inv_base + self.inv_fns.len();
+        let i = self.inv_base + self.gen.extra.len();
+        self.gen.extra.push(Extra::Inv(t.clone()));
         self.inv_fns.push((t.clone(), i));
         if let Ty::Def(d) = t {
             if let DefKind::Record { invariant, .. } = &mut self.prog.defs[*d].kind {
@@ -1027,10 +1094,12 @@ impl Cx {
                     for (_, ty) in &v.fields {
                         fs.push(self.member(ty)?);
                     }
-                    self.variants
-                        .entry(v.name.clone())
-                        .or_default()
-                        .push((id, out.len()));
+                    if !self.gen.of.contains_key(&id) {
+                        self.variants
+                            .entry(v.name.clone())
+                            .or_default()
+                            .push((id, out.len()));
+                    }
                     out.push((v.name.clone(), fs));
                 }
                 DefKind::Enum { variants: out }
@@ -1237,6 +1306,26 @@ impl Cx {
     }
 
     pub fn named(&mut self, n: &str, args: &[Type], pos: Pos) -> R<Ty> {
+        if let Some(t) = self.gen.env.get(n) {
+            if !args.is_empty() {
+                return err("E0201", format!("{n} takes 0 type arguments"), pos);
+            }
+            return Ok(t.clone());
+        }
+        if let Some(g) = self.gen.types.get(n) {
+            if g.generics.len() != args.len() {
+                return err(
+                    "E0201",
+                    format!("{n} takes {} type arguments", g.generics.len()),
+                    pos,
+                );
+            }
+            let mut a = Vec::new();
+            for x in args {
+                a.push(self.resolve_inner(x)?);
+            }
+            return Ok(Ty::Def(self.type_copy(n, a, pos)?));
+        }
         let want = match n {
             "Option" | "Vec" | "Secret" | "Sender" | "Receiver" => 1,
             "Result" => 2,
@@ -1635,7 +1724,7 @@ fn same_shape(a: &Signature, b: &Signature) -> bool {
 }
 
 fn compare_sigs(s: &Signature, b: &Signature) -> Result<(), (Pos, Pos, &'static str)> {
-    if shape(&(&s.params, &s.ret)) != shape(&(&b.params, &b.ret)) {
+    if shape(&(&s.generics, &s.params, &s.ret)) != shape(&(&b.generics, &b.params, &b.ret)) {
         return Err((
             s.pos,
             b.pos,

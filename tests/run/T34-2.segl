@@ -1,0 +1,14 @@
+-- test: T34-2
+-- expect: fault
+-- fault: F-PRE
+container body Test
+
+   fn g<T>(x: T, n: i32) -> T
+      pre n > 0
+   is
+      return x
+   end
+   test "t" is
+      let x := g(1, 0)
+   end
+end

@@ -1,0 +1,8 @@
+-- test: T34-7
+-- expect: compile-fail
+-- error: E0102 at 6:4
+container body Test
+
+   fn g<T, T>(x: T) is
+   end
+end

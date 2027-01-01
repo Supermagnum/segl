@@ -1,0 +1,11 @@
+-- test: T36-8
+-- expect: compile-fail
+-- error: E0201 at 9:12
+container body Test
+
+   type W<T: Copy> is record
+      v: T
+   end
+   fn g(w: W<String>) is
+   end
+end

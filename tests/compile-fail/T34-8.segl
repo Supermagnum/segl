@@ -1,0 +1,8 @@
+-- test: T34-8
+-- expect: compile-fail
+-- error: E0102 at 6:4
+container body Test
+
+   fn g<i32>(x: i32) is
+   end
+end

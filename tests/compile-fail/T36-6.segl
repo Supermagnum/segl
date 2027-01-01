@@ -1,0 +1,9 @@
+-- test: T36-6
+-- expect: compile-fail
+-- error: E0201 at 7:16
+container body Test
+
+   fn g<T>(x: T) -> bool is
+      return x == x
+   end
+end

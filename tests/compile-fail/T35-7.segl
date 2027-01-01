@@ -1,0 +1,39 @@
+-- test: T35-7
+-- expect: compile-fail
+-- error: E0201 at 37:12
+container body Test
+
+   type Pair<T, U> is record
+      a: T
+      b: U
+   end
+   type Maybe<T> is enum
+      Just(v: T)
+      Nothing
+   end
+   type Stack<T> is record
+      items: Vec<T>
+   end
+   fn pair<T, U>(a: T, b: U) -> Pair<T, U> is
+      return Pair { a: a, b: b }
+   end
+   fn swap<T, U>(p: Pair<T, U>) -> (T, U) is
+      return (p.a, p.b)
+   end
+   fn get<T>(m: Maybe<T>, d: T) -> T is
+      match m is
+         when Just(v) => return v
+         when Nothing => return d
+      end
+   end
+   fn just<T>(v: T) -> Maybe<T> is
+      return Just(v)
+   end
+   fn one<T>(v: T) -> Stack<T> is
+      let mut items: Vec<T> := Vec.new()
+      items.push(v)
+      return Stack { items: items }
+   end
+   fn g(p: Pair) is
+   end
+end

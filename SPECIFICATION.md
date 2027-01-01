@@ -343,6 +343,10 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T31.** `T.from(x)` exists between equal float types, from `f32` to `f64`, and from an integer type to a float when every value of that integer type lies within 2^24 for `f32` or 2^53 for `f64`. `T.try_from(x)` exists between any float and integer type and between floats. It returns `Ok` only when the result equals `x` exactly. A float with a fraction, NaN, infinity or a value outside the target gives `Err(Range_Error)` when the target is an integer. Between floats, NaN converts to NaN.
 - **T32.** `i128` and `u128` follow the rules for the other integers, including overflow, shifts, `wrapping_add`, `checked_add`, conversions and indexes. A range type that does not fit `i64` uses `i128` (`T3`). A range bound outside `i128` is `E0202`.
 - **T33.** A `Duration` is a whole number of nanoseconds from 0 to 2^64 - 1. A literal above that is `E0202`. Two durations can be added and subtracted, also with `+=` and `-=`. A result outside that span is `F-OVERFLOW`. All comparison operators work. Any other operator, mixing with integers, conversion to or from integers, `for` bounds and use as an index are `E0201`.
+- **T34.** A function may have type parameters. A call does not write type arguments. The compiler infers them first from the expected result type, then from the arguments. Arguments whose type depends on the context, such as literals, `None`, `Ok`, `Err`, `Vec.new` and other generic calls or constructors, are used after the others, and number literals last. Each type parameter takes the first type found for it. An argument that does not fit that type, and a type parameter that cannot be inferred, are `E0201`. Arguments still run from left to right. A type parameter that repeats another one, a built-in name or the name of a declared type is `E0102`. `main` cannot be generic (`E0903`). The specification file and the body must have the same type parameters and bounds (`E0402`).
+- **T35.** A record or enum may have type parameters. A written type gives exactly that many type arguments (`E0201`). A constructor infers them as in `T34`. A copy of a generic type is not `Copy`. A type argument cannot be a reference, a `str`, or a value that holds one (`E0201`).
+- **T36.** A bound is `Copy` or a trait of this container. An unknown trait is `E0101`. A type argument that does not meet a bound is `E0201`. Each generic declaration is checked once on its own, even when nothing uses it. There a type parameter is an unknown type that can be moved, borrowed and passed on. It can be copied only with the `Copy` bound, and it has only the methods of its bounds. Arithmetic and comparison on it are `E0201`. Two bounds with the same method name are `E0102`.
+- **T37.** Each distinct list of type arguments gives one separate copy of the function or type. Contracts and invariants are checked in every copy. A copy that contains itself is `E0201`. `seglc` refuses a program that needs more than 1000 copies, copies nested more than 32 deep, or a copied type with more than 10000 parts.
 
 ### 5.3 Small library example
 
@@ -1835,6 +1839,15 @@ end
 | M30-1 | Record field whose type is `&i32` | `E0201` |
 | M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
 | M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
+| T34-1 | Call generic functions with several types | `run-pass` |
+| T34-2 | Break a `pre` of a generic function | `F-PRE` |
+| T34-3 | Call a generic function whose type cannot be inferred | `E0201` |
+| T34-5 | Pass a `str` for a type parameter | `E0201` |
+| T35-1 | Use generic records and enums | `run-pass` |
+| T35-3 | Return a record with a broken invariant through a generic function | `F-INVARIANT` |
+| T36-1 | Pass a type that does not meet a trait bound | `E0201` |
+| T36-3 | Move a value of a type parameter twice in an unused function | `E0301` |
+| T37-1 | Generic record that contains itself | `E0201` |
 | T33-1 | Add, subtract and compare durations | `run-pass` |
 | T33-2 | Add `1ns` to the largest `Duration` | `F-OVERFLOW` |
 | T33-3 | Subtract `2ms` from `1ms` | `F-OVERFLOW` |

@@ -26,6 +26,10 @@ pub fn check_own(prog: &Program) -> Result<(), Vec<Error>> {
     }
 }
 
+pub fn check_one(prog: &Program, i: usize) -> Result<(), (&'static str, String, Pos)> {
+    check_fn(prog, &prog.functions[i])
+}
+
 type Fail = (&'static str, String, Pos);
 
 /// A borrowed place. The path stops at the first index (`M29`).

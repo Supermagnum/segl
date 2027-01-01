@@ -1,0 +1,73 @@
+-- test: T36-9
+-- expect: compile-fail
+-- error: E0201 at 71:14
+container body Test
+
+   trait Size
+      fn size(&self) -> i32
+   end
+   type A is record
+      n: i32
+   end
+   type B is record
+      s: String
+   end
+   impl Copy for A
+   end
+   impl Size for A
+      fn size(&self) -> i32 is
+         return self.n
+      end
+   end
+   impl Size for B
+      fn size(&self) -> i32 is
+         match i32.try_from(self.s.len()) is
+            when Ok(v) => return v
+            when Err(_) => return 0
+         end
+      end
+   end
+   fn b() -> B is
+      let mut s := String.new()
+      s.push_str("abc")
+      return B { s: s }
+   end
+   fn id<T>(x: T) -> T is
+      return x
+   end
+   fn total<T: Size, U: Size>(a: &T, c: &U) -> i32
+      post result >= 0
+   is
+      return a.size() + c.size()
+   end
+   fn twice<T: Copy>(x: T) -> (T, T) is
+      return (x, x)
+   end
+   fn pick<T>(c: bool, x: T, y: T) -> T is
+      if c then
+         return x
+      end
+      return y
+   end
+   fn first<T>(xs: &[T]) -> &T is
+      return &xs[0]
+   end
+   fn none<T>() -> Option<T> is
+      return None
+   end
+   fn or_else<T>(o: Option<T>, d: T) -> T is
+      match o is
+         when Some(v) => return v
+         when None => return d
+      end
+   end
+   fn down<T>(x: T, n: i32) -> T is
+      if n == 0 then
+         return x
+      end
+      return down(x, n - 1)
+   end
+   fn g<T>(x: &T) -> i32 is
+      return total(x, x)
+   end
+end

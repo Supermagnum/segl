@@ -1,0 +1,8 @@
+-- test: T36-7
+-- expect: compile-fail
+-- error: E0101 at 6:4
+container body Test
+
+   fn g<T: Nope>(x: T) is
+   end
+end

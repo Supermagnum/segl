@@ -110,6 +110,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B35 | `f32` and `f64` are defined, with one fixed NaN pattern. | `T28` to `T31` | Used |
 | B36 | `i128` and `u128` are supported. | `T32` | Used |
 | B37 | `Duration` is supported. Overflow is a fault. | `T33` | Used |
+| B38 | Generic functions and types with trait bounds. Each use becomes its own copy, with limits. | `T34` to `T37` | Used |
 
 ## Open questions
 
@@ -301,6 +302,13 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V119 | Machine code does 128-bit arithmetic in the runtime `tools/segl-rt`. | Provisional |
 | V120 | `Duration` is an unsigned 64-bit count of nanoseconds. A result below zero is `F-OVERFLOW`. | Provisional |
 | V121 | `Duration` has only `+`, `-` and comparisons. It has no conversions and cannot be a `for` bound. | Provisional |
+| V122 | Type arguments are inferred from the expected result first, then from arguments, with context-dependent arguments and literals last. The first type found wins. | Provisional |
+| V123 | A type argument cannot be a reference, a `str`, or hold one (`E0201`). | Provisional |
+| V124 | A type parameter cannot reuse a built-in or declared type name (`E0102`). `main` cannot be generic (`E0903`). | Provisional |
+| V125 | A generic body is checked once on its own. Without a bound, a type parameter has no operators, no comparison and no methods. | Provisional |
+| V126 | Copies of generic types are never `Copy`. | Provisional |
+| V127 | Generic traits, impls and methods, `impl` for a generic type, invariants on generic records and generics on other kinds of types are not supported yet. | Provisional |
+| V128 | Limits: 1000 copies, 32 levels of nesting and 10000 parts in one copied type. The error has no code. | Provisional |
 
 ## Crates used by the compiler
 

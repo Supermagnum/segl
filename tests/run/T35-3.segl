@@ -1,0 +1,16 @@
+-- test: T35-3
+-- expect: fault
+-- fault: F-INVARIANT
+container body Test
+
+   type C is record
+      n: i32
+      invariant n > 0
+   end
+   fn keep<T>(v: T) -> T is
+      return v
+   end
+   test "t" is
+      let w := keep(C { n: 0 })
+   end
+end

@@ -1,0 +1,27 @@
+-- test: T35-10
+-- expect: compile-pass
+container body Test
+
+   type H is record
+      w: W<A>
+   end
+   type W<T: Copy> is record
+      v: T
+   end
+   type A is record
+      n: i32
+   end
+   impl Copy for A
+   end
+   type E<T> is enum
+      V(x: T)
+      Z
+   end
+   fn f() is
+      let e: E<i32> := E.V(1)
+      match e is
+         when E.V(_) => assert(true)
+         when E.Z => assert(false)
+      end
+   end
+end
