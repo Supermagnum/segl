@@ -22,13 +22,13 @@ AI tools were used to write the tools, the tests and this report (`Z4`).
 
 | Folder under `tools/` | Command | Passed |
 |---|---|---|
-| `segl-container` | `cargo test --offline --locked --features test-signing` | 95 |
+| `segl-container` | `cargo test --offline --locked `--features test-signing` | 105 |
 | `segl-container` | `cargo test --offline --locked` | 10 |
 | `segl-crypto-helper` | `cargo test --offline --locked --release` | 3 |
 | `segl-test-signer` | `cargo test --offline --locked --release` | 9 |
 | `segl-loader` | `cargo test --offline --locked` | 12 |
 
-No test failed. The 95 tests are 7 unit tests, `container` 34, `format2` 17, `gpg` 2, `release` 10, `signing` 10 and `source` 15. The packing and `segl-test run` tests, including both examples, are in `docs/compiler-results.md`.
+No test failed. The 105 tests are 7 unit tests, `container` 34, `format2` 17, `gpg` 2, `parsers` 10, `release` 10, `signing` 10 and `source` 15. The packing and `segl-test run` tests, including both examples, are in `docs/compiler-results.md`.
 
 GnuPG always used a new temporary `GNUPGHOME`, which was deleted afterwards.
 
@@ -108,6 +108,15 @@ GnuPG always used a new temporary `GNUPGHOME`, which was deleted afterwards.
 | XS-3 | Refused | As expected |
 | XS-4 | Refused | As expected |
 | XS-5 | Refused | As expected |
+| N-6 | `L-SOURCE` in `verify-source` | As expected |
+| L-3 | `L-TARGET` | As expected |
+| SG-11 | `L-POLICY` | As expected |
+| SG-12 | `L-SIG` | As expected |
+| SG-13 | `L-HEADER` | As expected |
+| SG-14 | Read within 5 seconds | As expected |
+| SG-15 | Same identifier | As expected |
+| CH-7 | Statically linked helper in its own namespaces | As expected |
+| PS-1 to PS-3 | Refused, or listed below | As expected |
 | Every byte outside the signature section changed, one at a time | Every changed file refused | As expected |
 | Pack twice | Identical files | As expected |
 | Stored base container | Matches a fresh pack | As expected |
@@ -138,15 +147,39 @@ GnuPG always used a new temporary `GNUPGHOME`, which was deleted afterwards.
 - `S-4` and `S-5` no longer depend on the registry status of the hash.
 - `D-1` names `manifest_sha3_512`.
 
+## Changes after 0.13.0
+
+The root key and the policy signature are now checked before the policy is read (step 2a, `L25`). No existing test changed its code, because a refused algorithm or a missing helper stays `L-SIG`. These combinations changed:
+
+| Case | Before | Now |
+|---|---|---|
+| Bad, missing or malformed container signature and a bad policy signature or root key | `L-SIG` | `L-POLICY` |
+| Bad manifest or wrong container purpose and a bad policy signature or root key | `L-MANIFEST` or `L-PURPOSE` | `L-POLICY` |
+| Bad container signature or manifest and a policy with the wrong purpose | `L-SIG`, `L-MANIFEST` or `L-PURPOSE` | `L-POLICY` |
+| Bad policy signature or root key and a refused algorithm, in the test build | `L-SIG` | `L-POLICY` |
+| Policy that can't be parsed and a refused algorithm | `L-POLICY` | `L-SIG` |
+| `segl-test run` with a build that is not static PIE | Exit code 2 | `L-TARGET`, exit code 3 |
+
+`N-6` moved to `verify-source` and expects `L-SOURCE`. `verify` now prints `source_hash not checked`. No tool hashed a whole container file before `N16`.
+
+### Fixed parser tests
+
+`PS-1` to `PS-3` in `tools/segl-container/tests/parsers.rs` use one stored signature and `tests/containers/base.sbx`. They are not a fuzzer.
+
+- Every shorter length of the OpenPGP packet and of the container was refused.
+- Each of the 512 bits of the container header was refused.
+- Each bit of the OpenPGP packet was changed and given to the parser. The parser alone accepted 96 bits of the issuer fingerprint, 32 of the creation time, 16 of the digest prefix and 1017 of `r` and `s`. These fields hold values that differ between valid signatures. The digest prefix check refused the first three groups. All 1017 others went through the helper and were refused.
+- Each length field of the header, the signature section and the packet was set to 0, 1, its largest value and one more than allowed. All were refused except the valid count of 1. This ran with 256 MiB of address space.
+
 ## The signature helper
 
 `segl-crypto-helper` verifies ECDSA and XMSS with Botan in a separate process (`J31` to `J34`). It has no code for private keys.
 
-- Before it reads a request, the helper gives up access to files, forbids new processes and limits its system calls. It can only read from its input and write to its output. It uses no namespaces, because it is dynamically linked.
+- Before it reads a request, the helper gives up access to files, forbids new processes and limits its system calls. It can only read from its input and write to its output. It is statically linked and works in a child process inside its own namespaces with an empty file system.
 - Each process answers one request in a fixed format. A crash, a wrong or long answer, or no answer within 10 seconds refuses the signature.
 - The build of `segl-test` also builds the helper and stores its SHA3-512 digest inside `segl-test`. At run time `segl-test` reads the helper once, compares the digest and starts the same bytes from a sealed memory file. Replacing the file later has no effect. The signer is pinned in the same way.
 
-Limits: the pin trusts the build. It does not cover the shared system libraries that the helper loads before it confines itself. Whoever can replace `segl-test` can replace the pin. Nobody independent has reviewed the helper or its sandbox.
+Limits: the pin trusts the build. The kernel still maps its vDSO page into the process. Building the helper needs the static C and C++ libraries, and verifying needs unprivileged user namespaces. Whoever can replace `segl-test` can replace the pin. Nobody independent has reviewed the helper or its sandbox.
 
 ## XMSS state and its limits
 
@@ -172,9 +205,7 @@ This is acceptable only for published test keys. Real keys need state that canno
 | ID | Reason |
 |---|---|
 | R-1 | No version counter is stored (`J24`) |
-| N-6 | `verify` does not recompute `source_hash`, and no rule in section 9 requires it (`Q63`) |
 | D-1 | `seglc` does not support dependencies |
-| L-3 | `verify` does not inspect the ELF file. `segl-test run` refuses such a file without `L-TARGET` (`J25`, `Q63`) |
 | L-4 | There is no release loader and no software test token |
 | L-6 | There is no Xous support |
 | FZ-1 and other fuzzing | No fuzzer was written or run |

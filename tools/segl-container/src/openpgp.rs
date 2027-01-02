@@ -31,36 +31,12 @@ fn be16(b: &mut &[u8]) -> Result<usize> {
     Ok(u16::from_be_bytes([x[0], x[1]]) as usize)
 }
 
-/// The body of exactly one signature packet.
+/// The body of exactly one signature packet in the form GnuPG writes (`S6`).
 fn body(mut b: &[u8]) -> Result<&[u8]> {
-    let n = match byte(&mut b)? {
-        0x88 => byte(&mut b)? as usize,
-        0x89 => be16(&mut b)?,
-        0xc2 => match byte(&mut b)? as usize {
-            n @ 0..=191 => n,
-            n @ 192..=223 => ((n - 192) << 8) + byte(&mut b)? as usize + 192,
-            _ => return Err(Error::Sig),
-        },
-        _ => return Err(Error::Sig),
-    };
-    if n != b.len() {
+    if byte(&mut b)? != 0x88 || byte(&mut b)? as usize != b.len() {
         return Err(Error::Sig);
     }
     Ok(b)
-}
-
-/// Subpackets are short here, so only one-byte lengths are read.
-fn subpackets(mut b: &[u8]) -> Result<Vec<(u8, &[u8])>> {
-    let mut out = Vec::new();
-    while !b.is_empty() {
-        let n = byte(&mut b)? as usize;
-        if n == 0 || n >= 192 {
-            return Err(Error::Sig);
-        }
-        let s = take(&mut b, n)?;
-        out.push((s[0], &s[1..]));
-    }
-    Ok(out)
 }
 
 fn mpi(b: &mut &[u8], out: &mut [u8]) -> Result<()> {
@@ -87,24 +63,20 @@ pub fn parse(packet: &[u8]) -> Result<Signature<'_>> {
     if take(&mut b, 4)? != [4, 0x00, 19, 10] {
         return Err(Error::Sig);
     }
-    let n = be16(&mut b)?;
-    let (mut created, mut issuer) = (false, false);
-    for (kind, v) in subpackets(take(&mut b, n)?)? {
-        match kind & 0x7f {
-            2 if !created && v.len() == 4 => created = true,
-            33 if !issuer && v.len() == 21 && v[0] == 4 => issuer = true,
-            _ => return Err(Error::Sig),
-        }
-    }
-    if !created {
+    // Issuer fingerprint, then creation time.
+    if be16(&mut b)? != 29 || take(&mut b, 3)? != [22, 33, 4] {
         return Err(Error::Sig);
     }
-    let hashed = &all[..6 + n];
-    let u = be16(&mut b)?;
-    match subpackets(take(&mut b, u)?)?.as_slice() {
-        [] => {}
-        [(16, v)] if v.len() == 8 => {}
-        _ => return Err(Error::Sig),
+    let issuer = take(&mut b, 20)?;
+    if take(&mut b, 2)? != [5, 2] {
+        return Err(Error::Sig);
+    }
+    take(&mut b, 4)?;
+    let hashed = &all[..35];
+    // The unhashed key identifier repeats the end of the fingerprint.
+    // Neither is used to choose a key (`S4`).
+    if be16(&mut b)? != 10 || take(&mut b, 2)? != [9, 16] || take(&mut b, 8)? != &issuer[12..] {
+        return Err(Error::Sig);
     }
     let p = take(&mut b, 2)?;
     let mut value = [0u8; 128];

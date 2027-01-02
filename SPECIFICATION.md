@@ -804,6 +804,7 @@ File extension: `.sbx`. All integers are little-endian.
 - **B3.** All padding bytes MUST be zero.
 - **B4.** An unknown `major`, `minor` or flag is rejected.
 - **B5.** Format 1 (`major` 1) is withdrawn. It is refused with `L-HEADER` and a message that says so. `sigs_len` is fixed, so that adding a signature does not change the signed header.
+- **B6.** A container file is at most 268,435,456 bytes (256 MiB). A tool checks the size before it reads the file into memory, and refuses a larger file, or one that is not a regular file, with `L-HEADER`. `pack` does not write a larger file.
 
 ### 9.2 Signature section
 
@@ -823,7 +824,7 @@ u8[]     zero bytes up to sigs_len
 - **S3.** The only algorithms are those of the fixed set (`K16`): ECDSA on brainpoolP512r1 and XMSS-SHAKE256_16_256.
 - **S4.** Data in the unhashed part of a signature packet MUST NOT affect any decision. `key_id` finds the key pair.
 - **S5.** Release keys SHOULD be kept on a hardware token that supports brainpoolP512r1 and XMSS.
-- **S6.** The OpenPGP packet is a version 4 signature with algorithm 19 and hash 10. The hashed area holds exactly one creation time and at most one issuer fingerprint. The unhashed area is empty or holds one issuer key identifier. Every other subpacket is refused, including an expiry time. `r` and `s` are minimally encoded numbers of 1 to 512 bits. Trailing bytes are refused. The issuer fields are not used to choose a key.
+- **S6.** The OpenPGP packet has the one form that GnuPG writes: the old packet header `0x88` with a one-byte length, a version 4 signature with algorithm 19 and hash 10, a hashed area of exactly one issuer fingerprint (type 33, version 4) followed by exactly one creation time (type 2), and an unhashed area of exactly one issuer key identifier (type 16) equal to the last eight bytes of that fingerprint. No subpacket carries the critical bit. Every other form or subpacket is refused, including an expiry time. `r` and `s` are minimally encoded numbers of 1 to 512 bits. Trailing bytes are refused. The issuer fields are not used to choose a key, and comparing them with each other is no trust decision (`S4`).
 - **S7.** An entry is valid only when both parts verify with the two keys of the one pair that `key_id` names. A missing part, parts from different pairs, a wrong length, a `count` outside 1 to 8, nonzero filler or an XMSS number of 65,536 or more is `L-SIG`. Lengths are checked before memory is reserved.
 
 ### 9.3 Manifest
@@ -873,6 +874,7 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 - **N13.** After rules N1 to N7 pass, a test build MUST refuse a purpose other than `"test"`, and a release build MUST refuse a purpose other than `"release"`. That refusal is `L-PURPOSE`.
 - **N14.** `segl verify-source` reads the source tree in the given folder as `N8` defines it, calculates `source_hash` as `N6` defines it, and compares that hash with the signed manifest. It compares exact bytes. Git can change line endings on checkout. A repository SHOULD keep a `.gitattributes` file that turns that conversion off for Segl source files and test data. A `.segl` file in the top folder that is not the specification file or the body file named by `N8` is `L-SOURCE`.
 - **N15.** `toolchain.backend` holds the name and version of the machine-code generator. A library pack that has no machine code writes `none`. A leftover `rustc` key is `L-MANIFEST`. Changes to this section stay drafts until two maintainers approve them (`Z3`).
+- **N16.** A container is identified by the SHA3-512 of its manifest bytes. No tool identifies a container by a hash of the whole file, because more than one valid signature section can exist for the same manifest.
 
 ---
 
@@ -925,9 +927,10 @@ The loader does these in order, and any failure stops the load with the code sho
 |---|---|---|
 | 1 | Check the header and limits | `L-HEADER` |
 | 2 | If the container is sealed, unlock it (section 12) | `L-SEAL` |
+| 2a | Check the root key and the policy signature, and only then parse the policy and check its purpose (`L25`) | `L-POLICY`, or `L-SIG` for a refused algorithm |
 | 3 | Verify both parts of every signature entry over the bytes of `K17` | `L-SIG` |
 | 4 | Parse the manifest and check rules N1 to N11, then the purpose | `L-MANIFEST`, then `L-PURPOSE` |
-| 5 | Apply the trust policy | `L-POLICY` |
+| 5 | Apply the rules, threshold and revoked list of the trust policy | `L-POLICY` |
 | 6 | Compare the version with the highest version seen | `L-ROLLBACK` |
 | 7 | Hash every file, and check that padding is zero | `L-HASH` |
 | 8 | Find a build for this target | `L-TARGET` |
@@ -947,13 +950,14 @@ The loader does these in order, and any failure stops the load with the code sho
 - **L12.** A key identifier in text is exactly 128 uppercase hexadecimal digits with no spaces (`K26`). Any other text is refused.
 - **L13.** A policy `keys` value binds one OpenPGP key to one XMSS key. `openpgp` is the 147-byte body of a version 4 OpenPGP public key packet for ECDSA on brainpoolP512r1 with an uncompressed point. `xmss` is the 68-byte XMSS public key that starts with `0x00000011`. Any other form is refused. The same OpenPGP point or the same XMSS key in two entries is refused. A root key file is the ASCII text `SEGLKEY2` followed by these two values, 223 bytes in all.
 - **L14.** Loading step 3 verifies both parts of each entry (`S7`). A container signature from a key that is not in the policy `keys` is `L-SIG`. A valid signature that the rules, threshold or revoked list do not allow is `L-POLICY`.
-- **L15.** A release loader refuses a `proposed`, `suspended` or `removed` algorithm with `L-SIG`. Every loader checks `ECDSA-BrainpoolP512r1`, `XMSS-SHAKE256_16_256` and `SHA3-512`, which must be marked `member`, and `SHA-512`, which must be marked `openpgp-only`. Any other mark is `L-SIG`. This applies to the policy signature too, where a refusal is `L-POLICY`.
+- **L15.** A release loader refuses a `proposed`, `suspended` or `removed` algorithm with `L-SIG`. Every loader checks `ECDSA-BrainpoolP512r1`, `XMSS-SHAKE256_16_256` and `SHA3-512`, which must be marked `member`, and `SHA-512`, which must be marked `openpgp-only`. Any other mark is `L-SIG`. This applies in step 2a too, where a refusal for an algorithm or a missing helper is also `L-SIG`.
 - **L19.** `"purpose"` in a policy is required. A test program accepts only `"test"`. A release program accepts only `"release"`. A wrong or missing value is `L-POLICY`.
 - **L20.** The policy signature is in a file next to the policy, with `.sig` added to the name. A missing or invalid policy signature is `L-POLICY`. A policy file is at most 262,144 bytes.
 - **L21.** `segl verify` checks the policy signature with `--root-key`. In a test build, that root key MUST be a listed test key.
 - **L22.** `--target` chooses the target for loading step 8. If `--target` is absent, the default is `linux-x86_64` on an `x86_64` host, `linux-arm64` on an `aarch64` host, and `linux-rv64` on a `riscv64` host. On any other host, `--target` is required. A missing required `--target` is exit code 2. Step 8 is skipped for libraries.
-- **L23.** `verify` MUST state that it did not check container rollback, policy rollback or dependencies.
+- **L23.** `verify` MUST state that it did not check container rollback, policy rollback, dependencies or `source_hash`. It does not check `source_hash` and MUST NOT claim that it did. Only `verify-source` checks it (`N14`).
 - **L24.** `segl verify-source <folder> --container <file> --policy <p> --root-key <k>` first checks the container with the same steps, error codes and limits as `segl verify`, except step 8. It then applies `N14`. A difference is `L-SOURCE` with exit code 3. For a library, it also compares each source file with the hashes in the manifest and lists files that were changed, added or removed. For a program or service, the manifest holds only one hash for the whole source tree, so it can only say that something differs. It lists files in the folder that `N8` does not cover, and says that they were not checked. That listing alone is not an error. A symbolic link, a device, or a path that breaks `N4` in the source tree is `L-SOURCE`. It never changes, repairs or runs anything in the folder. The result is true only for the moment of the check. It shows that the files match what the publisher signed. It does not show that the code is good.
+- **L25.** Step 2a comes before step 3 and keeps the numbers of the other steps. The loader checks the size of the policy, the root key (`L21`) and the policy signature over the exact bytes (`L10`). It parses the policy only after that signature is valid. A policy purpose that `L19` refuses is `L-POLICY` in this step.
 - **L16.** A Linux build is a statically linked, position-independent ELF file. The Xous build format stays open.
 - **L17.** On Linux, version records are kept in a file authenticated by a TPM 2.0 key and tied to a TPM counter. Without a TPM, rollback protection is reported as unavailable (`L4`). Xous storage stays open.
 - **L18.** A release loader refuses a software test token.
@@ -1131,11 +1135,13 @@ A maintainer must check that ISO/IEC 14888-4:2024 lists exactly this set.
 
 ### 11.8 Registry, migration and advice on curves (draft)
 
-- **K24.** Ed25519, X25519, ML-KEM, ML-DSA, AES and SHA-256 leave the set. Their registry entries stay `proposed` and are marked `only for existing tests`. Release programs MUST NOT accept them. Format 2 does not use them.
+- **K24.** Ed25519, X25519, ML-KEM, ML-DSA, AES and SHA-256 leave the set. Their registry entries stay `proposed` and are marked `only for existing tests` until section 12 has moved to the fixed set. Release programs MUST NOT accept them. Format 2 does not use them.
 - **K25.** Every review in the registry is marked `opened = false` until a maintainer has opened it.
 - **K26.** A key pair is identified by SHA3-512 over these bytes: the purpose text `segl-key-2`, one zero byte, the length of the first public key as a 4-byte little-endian number, the first public key, and the second public key. For signing, the first key is the body of the OpenPGP public key packet of the signing key and the second is the 68-byte XMSS public key. For key agreement, the first is the body of the OpenPGP encryption key packet and the second is the FrodoKEM public key. In text the identifier is 128 uppercase hexadecimal digits. `D1`, `D5`, `N11`, `L7`, `L12`, the trust policy, sealing slots and every other place that pins a key use it. An OpenPGP fingerprint MAY be shown to help people. It MUST NOT decide whether a key is trusted.
 - **K27.** Camellia-256-XTS is used only by Linux disk encryption. Camellia and XTS mode have separate candidate reviews. The combination has none. Advice from a cryptographer is required before release use.
 - **K28.** Format 2 signatures are built for test builds only. The independent test vectors in `docs/proposals/cipher-migration.md` are accepted for test builds only. In this draft the release program has no signature helper and refuses every signature with `L-SIG`.
+- **K29.** The small OpenPGP parser of `S6` stays. An independent review of it by a person is required before release use.
+- **K30.** A release build gets a signature helper only when all of these hold: official test vectors pass, the Botan version in use has an audit, XMSS state is stored where it can't be rolled back, a token supports both signatures, and the pinned hash of the helper (`J34`) covers all code it runs, including libraries.
 
 | Algorithm | Candidate reviews | Note |
 |---|---|---|
@@ -1692,7 +1698,7 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 | `segl manifest <file>` | Write out the bytes that the OpenPGP part signs (`K17`) for an external signing tool |
 | `segl sign <file> --key <key id> [--state <folder>]` | Test build only. Sign a test container with a listed test key |
 | `segl attach <file> <sig>` | Add one signature entry with both parts (section 9.2) |
-| `segl verify <file> --policy <p> --root-key <k> [--target T]` | Do steps 1, 3, 4, 5, 7 and 8 without starting |
+| `segl verify <file> --policy <p> --root-key <k> [--target T]` | Do steps 1, 2a, 3, 4, 5, 7 and 8 without starting |
 | `segl verify-source <folder> --container <file> --policy <p> --root-key <k>` | Check the container, then compare an unpacked source tree with the signed `source_hash` |
 | `segl run <file> --policy <p>` | Verify and start |
 | `segl-test run <file> --policy <p> --root-key <k>` | Test build only. Verify and start a program without permissions in a sandbox (section 14.7) |
@@ -1831,9 +1837,9 @@ cranelift = "0.139.1"
 This section is a draft for test builds. It changes nothing in sections 9 to 12.
 
 - **J22.** `segl-test run <file> --policy <p> --root-key <k>` requires both options. A missing or unknown option is exit code 2. The release program `segl` has no `run` command (`J12`).
-- **J23.** The loader reads the container once into private memory and does loading steps 1, 3, 4, 5, 7 and 8 with the same checks and codes as `segl verify`. A sealed container is refused as `segl verify` refuses it. Step 2 is not supported.
+- **J23.** The loader reads the container once into private memory and does loading steps 1, 2a, 3, 4, 5, 7 and 8 with the same checks and codes as `segl verify`. A sealed container is refused as `segl verify` refuses it. Step 2 is not supported.
 - **J24.** No version counter is stored. In place of steps 6 and 11 the loader writes to standard error that rollback protection is unavailable (`L4`).
-- **J25.** After step 8 the loader refuses, with exit code 2 and no code, a container that is not a `program` with profile `server`, or that lists permissions, dependencies, `unsafe_bridges` or `hardening_off`, or has more than one build for the target. Step 9 is not needed. A build that is not a static, position-independent ELF file for `linux-x86_64`, or that has a segment that is both writable and executable, is refused in the same way.
+- **J25.** After step 8 the loader refuses, with exit code 2 and no code, a container that is not a `program` with profile `server`, or that lists permissions, dependencies, `unsafe_bridges` or `hardening_off`, or has more than one build for the target. Step 9 is not needed. A build that is not a static, position-independent ELF file for `linux-x86_64` is then refused with `L-TARGET` and exit code 3. A build with a segment that is both writable and executable is refused with exit code 2 and no code.
 - **J26.** The loader copies the verified program into a `memfd` and seals it (`L6`, `L8`). It never writes the program to disk. The program gets no environment variables and no arguments from the caller.
 - **J27.** The process runs in new user, mount, PID, network and IPC namespaces with an empty read-only root, `no_new_privs`, Landlock that grants no access, and a seccomp allowlist. Only descriptors 1 and 2 stay open. Address space is limited to 4 GiB, new processes to none and core dumps off (`RLIMIT_CORE` of 1, which also stops piped core handlers). If a layer is missing, blocked or not in effect, the loader refuses with `L-SANDBOX` and exit code 3. No option skips or weakens a layer.
 - **J28.** The allowlist is `write` to descriptor 1 or 2, `mmap` of private anonymous memory that is readable and writable, `mprotect` to no access, `munmap`, `exit_group`, and `execveat` with `AT_EMPTY_PATH` on the one descriptor that holds the program. That descriptor is closed when the program starts. Any other call ends the process.
@@ -1846,8 +1852,8 @@ This section is a draft for test builds (`K28`).
 
 - **J31.** `segl-crypto-helper` verifies ECDSA on brainpoolP512r1 and XMSS-SHAKE256_16_256 with Botan in its own process. It has no code that reads or uses a private key. The caller reads the OpenPGP format and computes the SHA-512 digest.
 - **J32.** One process answers one request. The helper writes `SEGLRDY1` when its sandbox is in place. The request is `SEGLREQ1`, one operation byte (1 ECDSA, 2 XMSS), the message length as a 4-byte little-endian number, the key, the signature and the message, followed by end of input. ECDSA takes a 129-byte point, a 128-byte signature and a 64-byte digest. XMSS takes a 68-byte key, a 2,692-byte signature and at most 262,272 bytes. The answer is exactly `SEGLGOOD` or `SEGLBAD!`, followed by end of output and exit code 0. A missing or replaced helper, a crash, any other answer, or no answer within 10 seconds refuses the signature. The caller MAY remember accepted inputs within one process.
-- **J33.** Before it reads the request, the helper applies the shared code of `tools/segl-loader`: `no_new_privs`, Landlock with no access, limits of 1 GiB of memory, no new processes and no core dumps, only descriptors 0 and 1 open, and a seccomp allowlist. The list is `read` from 0, `write` to 1, private anonymous `mmap` and `mprotect` without execute permission, `munmap`, `brk`, `mremap`, `madvise`, `rt_sigreturn`, `futex`, `getrandom` and `exit_group`. The caller checks that the filter is in place before it sends the request. The helper gets no arguments and only the variable `BOTAN_THREAD_POOL_SIZE=none`. It does not use namespaces.
-- **J34.** Building the test program also builds the helper and the test signer and stores their SHA3-512 digests in the program. The caller reads the file once, compares the digest, copies the same bytes into a sealed `memfd` and starts that copy. It looks next to itself and then in the folder where it was built.
+- **J33.** Before it reads the request, the helper applies the shared code of `tools/segl-loader`. It enters new user, mount, PID, network and IPC namespaces and starts one child there with an empty read-only root. The first process only waits and passes on the exit code. The child applies `no_new_privs`, Landlock with no access, limits of 1 GiB of memory, no new processes and no core dumps, only descriptors 0 and 1 open, and a seccomp allowlist. The list is `read` from 0, `write` to 1, private anonymous `mmap` and `mprotect` without execute permission, `munmap`, `brk`, `mremap`, `madvise`, `rt_sigreturn`, `futex`, `getrandom` and `exit_group`. Before it sends the request, the caller checks that the child has the filter and its own namespaces. The helper gets no arguments and only the variable `BOTAN_THREAD_POOL_SIZE=none`.
+- **J34.** Building the test program also builds the helper, statically linked so that its digest covers its libraries, and the test signer and stores their SHA3-512 digests in the program. The caller reads the file once, compares the digest, copies the same bytes into a sealed `memfd` and starts that copy. It looks next to itself and then in the folder where it was built.
 - **J35.** `segl-test-signer` is a separate test-only program. It signs only with listed test keys. GnuPG makes the OpenPGP part in a temporary home folder, and Botan makes the XMSS part. `segl-test sign` checks `J11` and passes the work to it. `segl-test-signer init <key id> [--state <folder>]` creates the state once. `segl-test-signer sign <key id> container|policy <lowest number> [--state <folder>]` reads the unsigned body and writes one entry. The default folder is `$XDG_STATE_HOME/segl-test` or `~/.local/state/segl-test`.
 - **J36.** The signer holds an exclusive lock on `<name>.lock` for the whole operation. A second signer is refused. `<name>.state` holds the next number and `<name>.witness` holds a second copy, each with the key identifier and a SHA3-512 check value. The signer writes the next number to a new file, flushes it, renames it, flushes the folder and reads it back before it makes the signature. It releases the signature only if it carries the reserved number.
 - **J37.** The signer refuses when the state is missing or damaged, when it is lower than the witness, than `first_number` in the test key list or than a number already used by that key in the container or in an earlier signature file at the same path, and when all 65,536 numbers are used. A refusal is exit code 3.
@@ -2208,7 +2214,7 @@ Start from one valid container signed with a test key, make one change, and run 
 | L-1 | `segl run` with no `--policy` | Exit code 2 |
 | L-2 | Policy file that is not deterministic CBOR | `L-POLICY` |
 | N-5 | Library container that lists a build | `L-MANIFEST` |
-| N-6 | `source_hash` that omits `segl.toml` | `L-MANIFEST` |
+| N-6 | `verify-source` with a `source_hash` that omits `segl.toml` | `L-SOURCE`. `verify` accepts and says that `source_hash` was not checked |
 | D-1 | `segl.lock` whose `manifest_sha3_512` uses uppercase hex | Build refused, `E0701` |
 | F-1 | `segl.toml` with an unknown key | Build refused, exit code 1 |
 
@@ -2217,7 +2223,7 @@ In addition, change every byte outside the signature section, one at a time. Eve
 | ID | Change | Expected |
 |---|---|---|
 | S-4 | Signature that uses SHA-384 | `L-SIG` |
-| L-3 | Linux build that is not a static PIE ELF file | `L-TARGET` |
+| L-3 | `segl-test run` with a Linux build that is not a static PIE ELF file | `L-TARGET` |
 | L-4 | Release loader given a software test token | Refused |
 | L-5 | Linux loader with no TPM | Reports rollback protection as unavailable |
 | L-6 | Release container started in Xous hosted mode | Refused |
@@ -2270,11 +2276,20 @@ Tests of format 2 and section 14.8. `tests/containers/base.sbx` is the base cont
 | CH-4 | Helper gives a wrong answer | Refused |
 | CH-5 | Helper missing or replaced | Refused |
 | CH-6 | Helper without its sandbox | Refused |
+| CH-7 | The helper is statically linked and runs in its own namespaces | Accepted only then |
 | XS-1 | Two signers at once | Second refused |
 | XS-2 | Stop between saving the state and releasing the signature | Number not used again |
 | XS-3 | Missing or damaged state | Refused |
 | XS-4 | State older than expected | Refused |
 | XS-5 | Key with no numbers left | Refused |
+| SG-11 | Bad container signature together with a bad policy signature or root key | `L-POLICY` |
+| SG-12 | Another packet header form, missing or reordered subpackets, or an unhashed issuer that differs | `L-SIG` |
+| SG-13 | Container file larger than `B6` allows | `L-HEADER` before reading |
+| SG-14 | CBOR map that fills the largest manifest | Read within 5 seconds |
+| SG-15 | The same manifest with two different signature sections | Same identifier (`N16`) |
+| PS-1 | Every shorter length of a valid OpenPGP packet and container | Refused |
+| PS-2 | Every single changed bit of a valid OpenPGP packet and container header | Refused, or listed with a reason |
+| PS-3 | Every length field set to 0, 1, its largest value and one more than allowed | Refused unless the value is valid. No crash and no large memory use |
 
 ### 16.5 Sealed container tests to write first
 
@@ -2426,7 +2441,7 @@ Further questions from the 0.4.0 draft are in `docs/decisions.md`. The licences 
 | How are CatKDF inputs encoded for this set? | Fix the encoding with a cryptographer (`K19`) |
 | How does a Xous device talk to a token? | Confirm USB host support first. Many microcontrollers can only act as a USB device. The alternatives are a smartcard interface or a token chip on the board |
 | Which tokens support brainpoolP512r1 and XMSS? | Check before choosing hardware |
-| How should a release loader read OpenPGP? | The test build has its own small parser (`S6`). Have it reviewed or choose a library. See `docs/proposals/cipher-migration.md` |
+| Who reviews the OpenPGP parser? | An independent person before release use (`K29`) |
 | Will the project meet Codeberg's rule on AI-generated code? | Decide how the code will be written before choosing the host |
 | Final name? | Search for existing projects and trademarks before choosing |
 

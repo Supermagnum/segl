@@ -43,6 +43,10 @@ required-features = ["test-signing"]
 name = "format2"
 required-features = ["test-signing"]
 
+[[test]]
+name = "parsers"
+required-features = ["test-signing"]
+
 [profile.dev.package."*"]
 opt-level = 2
 

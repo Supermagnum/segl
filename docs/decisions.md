@@ -164,6 +164,19 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B71 | Container format 2 with both signatures and SHA3-512, a separate confined helper, a separate test signer with stored XMSS state, and removal of format 1, Ed25519 and `crypto`. | 9, 10, 14.8, 16.4 | Used in the draft |
 | B72 | The specification and the tools are 0.13.0 (draft). | 15.2 `Z6` | Used |
 
+## Decisions applied in 0.14.0
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| B73 | A broker for console and storage permissions is accepted for test builds only. This answers `Q9` in part. | 8.3, 14.7 | Used in the draft |
+| B74 | No fuzzer. Fixed parser tests are used. | 16.4 | Used |
+| B75 | `tests/containers/base.sbx` is the base container. Answers `Q30`. | 16.4 | Used |
+| B76 | The small OpenPGP parser stays. An independent review by a person is required before release use. Answers `Q60`. | `K29` | Used in the draft |
+| B77 | A release helper needs official vectors, an audit, XMSS storage that can't be rolled back, a token, and a pinned hash that covers all code. Answers `Q61`. | `K30` | Used in the draft |
+| B78 | The old registry entries stay until section 12 has moved. Answers `Q62`. | `K24` | Used in the draft |
+| B79 | `N-6` belongs to `verify-source`. `verify` says it did not check `source_hash`. A build that is not static PIE gives `L-TARGET`. Answers `Q63`. | `L23`, `J25` | Used in the draft |
+| B80 | `V187` to `V204` are accepted. `V195` is overtaken by `V210`. | `docs/decisions.md` | Used |
+
 ## Open questions
 
 | ID | Question | Options | Recommendation | Sections | Status |
@@ -180,17 +193,12 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q27 | Argon2id parameters for the software test token | Memory, time and parallelism values | Choose values before the test token is built | 12.5 `U13` | Waiting for the owner |
 | Q28 | Supervisor binary name and `reboot` behaviour | Name the binary and the reboot action | Name them before step 2 | 6.3, 8.5 | Waiting for the owner |
 | Q29 | How a process finds a running service | Socket path or Xous name | Define one lookup rule per target | 7, 8.2 | Waiting for the owner |
-| Q30 | Base container file for section 16.4 | `tests/containers/base.sbx` is stored (`V199`) | Confirm that file | 16.4 | Waiting for the owner |
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
 | Q34 | Own linker or included linker | Use a linker already on the computer, ship a linker, or let `seglc` write the program itself | Keep `ld` from `PATH` for now. The goal is that `seglc` later writes the finished program itself (`B21`) | 14.1 | Waiting for the owner |
 | Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
-| Q60 | How should a release loader read OpenPGP? | Have the small parser reviewed and fuzzed, wait for Sequoia with a current Botan, or choose another library | Independent review before any release use | `S6`, `K28` | Waiting for the owner |
-| Q61 | What must exist before release builds get a signature helper? | Official vectors, an audit of the Botan version in use, XMSS storage that can't be rolled back, a token | Require all four | `K4`, `K20`, `K28` | Waiting for the owner |
-| Q62 | Should the registry entries marked `only for existing tests` be removed now? | Remove them, or keep them while the simulator and section 12 remain | Keep them until section 12 has moved | `K24` | Waiting for the owner |
-| Q63 | Which rule requires `N-6`, and should `J25` give `L-TARGET` for `L-3`? | Add a rule for `N-6` and align `J25` with `L-3`, or change the tests | Decide both | `N6`, `J25`, 16.4 | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -201,6 +209,8 @@ Questions answered in 0.11.0: Q40 to Q42 (`B40` to `B42`) and Q9 in part (`B45`)
 Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`) and Q24 in part (`B56`).
 
 Questions answered in 0.13.0: Q31 and Q45 to Q53, Q55, Q58 and Q59 (`B58` to `B70`).
+
+Questions answered in 0.14.0: Q30 and Q60 to Q63 (`B75` to `B79`).
 
 ## Conflicts and notes
 
@@ -264,7 +274,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V5 | An unsigned packed container has signature count 0. Verify refuses it with `L-SIG`. | Provisional |
 | V6 | This draft packs libraries only. | Replaced by `B33` for test programs |
 | V7 | The default target is `linux-x86_64`, `linux-arm64` or `linux-rv64` from the host architecture. On any other host, `--target` is required. A missing required `--target` is exit code 2. | Provisional. Replaces the old unknown-host guess. |
-| V8 | Verify reads policy keys before step 3, because a signature from a key that is not in the policy is `L-SIG`. Policy purpose, policy signature, rules, threshold and revoked keys are applied in step 5. | Provisional |
+| V8 | Verify reads policy keys before step 3, because a signature from a key that is not in the policy is `L-SIG`. Policy purpose, policy signature, rules, threshold and revoked keys are applied in step 5. | Replaced by `L25` |
 | V9 | `sign` refuses an unlisted key with `L-SIG` and exit code 3. | Provisional |
 | V10 | A missing policy signature file is `L-POLICY`. | Provisional |
 | V11 | Policy `keys` values are binary OpenPGP transferable public keys. | Provisional |
@@ -441,24 +451,31 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V184 | A missing official test vector counts as a failed library check. | Replaced for test builds by `B69` |
 | V185 | The trial uses two test programs with Botan 3.7.1 and 3.14.1, and keeps its vectors in `tools/segl-crypto-trial/tests/vectors/` under their own licences. | Provisional |
 | V186 | The version stays 0.12.0 until the new signatures are built. | Replaced by `B72` |
-| V187 | A small strict OpenPGP parser (`S6`) with `sha2` 0.11.3. ECDSA is verified in the Botan helper and GnuPG signs. This avoids a fork of Sequoia. | Provisional |
-| V188 | `sigs_len` is fixed at 32,768. At most 8 entries, each with an OpenPGP part of at most 512 bytes (`B5`, `S7`). | Provisional |
-| V189 | Names `segl-manifest-2`, `segl-policy-2`, `segl-build-2`, `sha3_512`, `manifest_sha3_512` and `program_sha3_512`. | Provisional |
-| V190 | Policy entries hold raw key bytes. The root key file is `SEGLKEY2` and both keys. A shared half is refused (`L13`). | Provisional |
-| V191 | The policy signature is one entry in the layout of section 9.2 (`L10`). | Provisional |
-| V192 | `L15` also checks `SHA3-512` and `SHA-512` and their `cipher_set` marks. | Provisional |
-| V193 | The release program has no helper and refuses every signature (`K28`). | Provisional |
-| V194 | Helper messages, one request per process, a 10-second limit and remembered accepted inputs (`J32`). | Provisional |
-| V195 | The helper confines itself without namespaces, because it is dynamically linked. The caller checks the filter (`J33`). | Provisional |
-| V196 | The build pins the SHA3-512 of the helper and the signer. They run from a sealed `memfd` (`J34`). | Provisional |
-| V197 | Commands and default state folder of `segl-test-signer`. `sign` takes `--state` and `manifest` writes the bytes for the OpenPGP part. | Provisional |
-| V198 | A second state file, the witness, and the lower limits in `J37`. `first_number` is 4096. | Provisional |
-| V199 | `tests/containers/` holds the base container and stored signatures. A missing ordinary signature is made live. | Provisional |
-| V200 | CBOR nesting is limited to 32 levels. | Provisional |
-| V201 | `Q-1` to `Q-3` are rewritten for format 2. `S-3` to `S-5` change the hash byte, because GnuPG does not make those signatures. | Provisional |
-| V202 | `seglc build` may replace a build record of the first format. | Provisional |
-| V203 | `K4` facts are comments in the registry. The old entries stay (`K24`). | Provisional |
-| V204 | `docs/releasing.md` compares SHA3-512 hashes. | Provisional |
+| V187 | A small strict OpenPGP parser (`S6`) with `sha2` 0.11.3. ECDSA is verified in the Botan helper and GnuPG signs. This avoids a fork of Sequoia. | Accepted |
+| V188 | `sigs_len` is fixed at 32,768. At most 8 entries, each with an OpenPGP part of at most 512 bytes (`B5`, `S7`). | Accepted |
+| V189 | Names `segl-manifest-2`, `segl-policy-2`, `segl-build-2`, `sha3_512`, `manifest_sha3_512` and `program_sha3_512`. | Accepted |
+| V190 | Policy entries hold raw key bytes. The root key file is `SEGLKEY2` and both keys. A shared half is refused (`L13`). | Accepted |
+| V191 | The policy signature is one entry in the layout of section 9.2 (`L10`). | Accepted |
+| V192 | `L15` also checks `SHA3-512` and `SHA-512` and their `cipher_set` marks. | Accepted |
+| V193 | The release program has no helper and refuses every signature (`K28`). | Accepted |
+| V194 | Helper messages, one request per process, a 10-second limit and remembered accepted inputs (`J32`). | Accepted |
+| V195 | The helper confines itself without namespaces, because it is dynamically linked. The caller checks the filter (`J33`). | Accepted |
+| V196 | The build pins the SHA3-512 of the helper and the signer. They run from a sealed `memfd` (`J34`). | Accepted |
+| V197 | Commands and default state folder of `segl-test-signer`. `sign` takes `--state` and `manifest` writes the bytes for the OpenPGP part. | Accepted |
+| V198 | A second state file, the witness, and the lower limits in `J37`. `first_number` is 4096. | Accepted |
+| V199 | `tests/containers/` holds the base container and stored signatures. A missing ordinary signature is made live. | Accepted |
+| V200 | CBOR nesting is limited to 32 levels. | Accepted |
+| V201 | `Q-1` to `Q-3` are rewritten for format 2. `S-3` to `S-5` change the hash byte, because GnuPG does not make those signatures. | Accepted |
+| V202 | `seglc build` may replace a build record of the first format. | Accepted |
+| V203 | `K4` facts are comments in the registry. The old entries stay (`K24`). | Accepted |
+| V204 | `docs/releasing.md` compares SHA3-512 hashes. | Accepted |
+| V205 | The new loading step is numbered 2a, so that other steps keep their numbers. A refused algorithm or a missing helper stays `L-SIG` there. | Provisional |
+| V206 | `S6` accepts only the exact form GnuPG 2.4.4 writes, and the unhashed issuer must repeat the end of the hashed fingerprint. | Provisional |
+| V207 | A container is at most 256 MiB. A larger file, or one that is not a regular file, is `L-HEADER` (`B6`). | Provisional |
+| V208 | `N-6` expects `L-SOURCE`, the code of `N14`. | Provisional |
+| V209 | `L-3` is checked by `segl-test run`. A build with writable code keeps exit code 2. | Provisional |
+| V210 | The helper is linked as static PIE with glibc and libstdc++. It forks one child into its namespaces, and the caller checks that child. | Provisional |
+| V211 | The largest CBOR map must be read within 5 seconds. `PS-3` runs with 256 MiB of address space. | Provisional |
 
 ## Crates used by the compiler
 

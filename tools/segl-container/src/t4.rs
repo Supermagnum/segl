@@ -37,7 +37,7 @@ fn t4_release_rules_with_made_up_registry() {
     let policy = encode_policy("release", 1, &[("k1".into(), a.clone())], &[("Step_Counter".into(), vec!["k1".into()], 1)], &[]);
     let c = stored("base.sbx");
     let root = a.to_file();
-    let run = |r: &Registry| verify(VerifyInput { container: &c, policy: &policy, policy_sig: &[], root_key: &root, target: None, kind: BuildKind::Release, registry: r });
+    let run = |r: &Registry| verify(VerifyInput { container: &c, policy: &policy, policy_sig: &fs::read(repo().join("tests/containers/release-policy.sig")).unwrap(), root_key: &root, target: None, kind: BuildKind::Release, registry: r });
     assert_eq!(run(&made_up("active")), Err(Error::Purpose));
     assert_eq!(run(&made_up("proposed")), Err(Error::Sig));
 }
@@ -98,6 +98,10 @@ fn ch5_helper_missing_or_replaced() {
     let f = d.join("segl-crypto-helper");
     assert_eq!(Helper::open(&f).err(), Some(HelperError::Missing));
     let mut real = fs::read(built_path("segl-crypto-helper")).unwrap();
+    // CH-7: no dynamic loader, so the digest covers the libraries.
+    let off = u64::from_le_bytes(real[32..40].try_into().unwrap()) as usize;
+    let n = u16::from_le_bytes([real[56], real[57]]) as usize;
+    assert!(real[off..off + n * 56].chunks(56).all(|h| h[..4] != [3, 0, 0, 0]));
     fs::write(&f, &real).unwrap();
     assert_eq!(ask(&Helper::open(&f).unwrap()), Ok(true));
     let last = real.len() - 1;

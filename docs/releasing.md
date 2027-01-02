@@ -22,9 +22,8 @@ The file names in step 6 are examples. The release layout is not decided.
 In 0.13.0 the release program `segl` cannot sign, has no signature helper and refuses every signature (`K28`). `segl-test`, `segl-crypto-helper` and `segl-test-signer` are for tests only and must not be shipped as a release. A release that checks format 2 signatures needs:
 
 - algorithms set to `active` by two maintainers (`K1` to `K3`),
-- official test vectors, or another decision on `K4`,
-- a reviewed way to read OpenPGP (`Q60`),
-- XMSS state storage and a token that meet `K20` to `K22` (`Q61`).
+- an independent review of the OpenPGP parser by a person (`K29`),
+- official test vectors, an audit of the Botan version in use, XMSS storage that can't be rolled back, a token for both signatures, and a helper whose pinned hash covers all its code (`K30`).
 
 ## Licences
 

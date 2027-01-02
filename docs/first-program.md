@@ -4,7 +4,7 @@ This guide builds the program in `examples/first_program`, packs it into a test 
 
 The test keys in `tests/keys` are public. Anyone can sign with them, so a container signed this way proves nothing about who made it. Use this guide only to try the tools.
 
-You need an x86-64 Linux computer, the Rust version in `rust-toolchain.toml` the linker `ld`, a C++ compiler for building Botan, and GnuPG. The computer must support Landlock and seccomp.
+You need an x86-64 Linux computer, the Rust version in `rust-toolchain.toml` the linker `ld`, a C++ compiler for building Botan, and GnuPG. The computer must support unprivileged user namespaces, Landlock and seccomp, and have the static C and C++ libraries.
 
 ## 1. Build the tools
 

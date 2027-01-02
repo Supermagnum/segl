@@ -107,7 +107,7 @@ unsafe fn sc(n: usize, a: usize, b: usize, c: usize, d: usize, e: usize) -> isiz
 fn call(n: usize, a: usize, b: usize, c: usize) -> isize {
     assert!(matches!(
         n,
-        3 | 11 | 33 | 39 | 72 | 77 | 102 | 107 | 110 | 157 | 231 | 292 | 436 | 446
+        3 | 11 | 33 | 39 | 272 | 72 | 77 | 102 | 107 | 110 | 157 | 231 | 292 | 436 | 446
     ));
     // SAFETY: the calls above take integers only. The callers in this file
     // pass values that keep memory valid.
@@ -467,6 +467,39 @@ struct Prog {
     insns: *const Insn,
 }
 
+/// Replaces the root with an empty read-only file system and checks it.
+fn empty_root(make: bool) -> bool {
+    const RO_SAFE: usize = 2 | 4 | 8; // nosuid, nodev, noexec
+    if make {
+        let ok = mount(c"none", c"/", None, (1 << 18) | 16384, None)
+            && mount(c"none", c"/tmp", Some(c"tmpfs"), RO_SAFE, Some(c"size=4k,mode=0555"))
+            && chdir(c"/tmp")
+            // SAFETY: both are C strings.
+            && unsafe { sc(155, p(c"."), p(c"."), 0, 0, 0) } == 0
+            // SAFETY: a C string. MNT_DETACH.
+            && unsafe { sc(166, p(c"."), 2, 0, 0, 0) } == 0
+            && chdir(c"/")
+            && mount(c"none", c"/", None, 32 | 1 | RO_SAFE, None);
+        if !ok {
+            return false;
+        }
+    }
+    let mut st = [0u64; 16];
+    // SAFETY: `st` is larger than `struct statfs`.
+    if unsafe { sc(137, p(c"/"), st.as_mut_ptr() as usize, 0, 0, 0) } != 0
+        || st[0] != 0x0102_1994
+        || st[10] & 1 == 0
+    {
+        return false;
+    }
+    let root = open(c"/", 0x10000);
+    if root < 0 || !empty(root as usize) {
+        return false;
+    }
+    close(root as usize);
+    true
+}
+
 /// Sets up the sandbox and starts the program. Returns only on failure.
 fn child(plan: &Plan, sh: &Shared) -> Layer {
     let on = |l| plan.skip.on(l);
@@ -507,34 +540,9 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
     }
     let dir = dir as usize;
 
-    const RO_SAFE: usize = 2 | 4 | 8; // nosuid, nodev, noexec
-    if on(Layer::Root) {
-        let ok = mount(c"none", c"/", None, (1 << 18) | 16384, None)
-            && mount(c"none", c"/tmp", Some(c"tmpfs"), RO_SAFE, Some(c"size=4k,mode=0555"))
-            && chdir(c"/tmp")
-            // SAFETY: both are C strings.
-            && unsafe { sc(155, p(c"."), p(c"."), 0, 0, 0) } == 0
-            // SAFETY: a C string. MNT_DETACH.
-            && unsafe { sc(166, p(c"."), 2, 0, 0, 0) } == 0
-            && chdir(c"/")
-            && mount(c"none", c"/", None, 32 | 1 | RO_SAFE, None);
-        if !ok {
-            return Layer::Root;
-        }
-    }
-    let mut st = [0u64; 16];
-    // SAFETY: `st` is larger than `struct statfs`.
-    if unsafe { sc(137, p(c"/"), st.as_mut_ptr() as usize, 0, 0, 0) } != 0
-        || st[0] != 0x0102_1994
-        || st[10] & 1 == 0
-    {
+    if !empty_root(on(Layer::Root)) {
         return Layer::Root;
     }
-    let root = open(c"/", 0x10000);
-    if root < 0 || !empty(root as usize) {
-        return Layer::Root;
-    }
-    close(root as usize);
 
     if on(Layer::Limits) {
         for (w, v) in plan.limits {
@@ -628,8 +636,25 @@ fn install(f: &[Insn]) -> bool {
 }
 
 /// Whether the child `pid` has one more filter than this process.
+/// The helper does its work in its only child, inside its own namespaces.
 pub fn is_filtered(pid: u32) -> bool {
-    filtered(pid as usize)
+    let Ok(kids) = std::fs::read_to_string(format!("/proc/{pid}/task/{pid}/children")) else {
+        return false;
+    };
+    let Ok(kid) = kids.trim().parse::<usize>() else {
+        return false;
+    };
+    let apart = SPACES.iter().all(|s| {
+        let name = s.2.to_str().unwrap_or("").replace("/proc/self", "");
+        match (
+            std::fs::read_link(format!("/proc/self{name}")),
+            std::fs::read_link(format!("/proc/{kid}{name}")),
+        ) {
+            (Ok(a), Ok(b)) => a != b,
+            _ => false,
+        }
+    });
+    apart && filtered(kid)
 }
 
 /// A sealed copy of `program`. The descriptor is closed when a program starts.
@@ -642,7 +667,72 @@ pub fn sealed_file(program: &[u8]) -> Option<std::fs::File> {
 
 /// Confines the calling process, which must have one thread (`J33`).
 pub fn confine() -> Result<(), Layer> {
-    confine_with(None, &filter::helper())
+    let f = filter::helper();
+    if !one_thread() || call(157, 1, 9, 0) != 0 {
+        return Err(Layer::Start);
+    }
+    let dir = isolate(None)?;
+    confine_with(None, &f, dir)
+}
+
+/// Moves into new namespaces. Only the child inside them returns.
+/// The parent waits for it and ends with the same result.
+fn isolate(skip: Option<Layer>) -> Result<usize, Layer> {
+    let skip = Skip(if cfg!(test) { skip } else { None });
+    let uid = format!("0 {} 1", call(102, 0, 0, 0)).into_bytes();
+    let gid = format!("0 {} 1", call(107, 0, 0, 0)).into_bytes();
+    let mut before = [[0u8; 64]; 5];
+    let mut flags = 0;
+    for (b, s) in before.iter_mut().zip(SPACES) {
+        *b = space(s.2).ok_or(s.0)?;
+        if skip.on(s.0) {
+            flags |= s.1;
+        }
+    }
+    if call(272, flags, 0, 0) != 0 {
+        return Err(Layer::User);
+    }
+    if !(put(c"/proc/self/setgroups", b"deny")
+        && put(c"/proc/self/uid_map", &uid)
+        && put(c"/proc/self/gid_map", &gid))
+    {
+        return Err(Layer::User);
+    }
+    // SAFETY: the process has one thread here. The parent only waits.
+    let pid = unsafe { sc(57, 0, 0, 0, 0, 0) };
+    if pid < 0 {
+        return Err(Layer::Start);
+    }
+    if pid > 0 {
+        close(0);
+        close(1);
+        let st = wait4(pid as usize, 0).unwrap_or(0xffff);
+        if cfg!(test) && st & 0x7f != 0 {
+            end(200 + (st & 0x7f) as u8);
+        }
+        end(if st & 0x7f == 0 { (st >> 8) as u8 } else { 5 });
+    }
+    if call(157, 1, 9, 0) != 0 {
+        return Err(Layer::Start);
+    }
+    for (s, before) in SPACES.iter().zip(&before) {
+        match space(s.2) {
+            Some(now) if now != *before => {}
+            _ => return Err(s.0),
+        }
+    }
+    if call(39, 0, 0, 0) != 1 {
+        return Err(Layer::Pid);
+    }
+    // Kept open, because the empty root has no /proc.
+    let dir = open(c"/proc/self/fd", 0x10000);
+    if dir < 0 {
+        return Err(Layer::Descriptors);
+    }
+    if !empty_root(skip.on(Layer::Root)) {
+        return Err(Layer::Root);
+    }
+    Ok(dir as usize)
 }
 
 /// Whether this process has one thread and reports its number of filters.
@@ -663,12 +753,9 @@ fn one_thread() -> bool {
     get("Threads:") == Some("1") && get("Seccomp_filters:").is_some()
 }
 
-fn confine_with(skip: Option<Layer>, f: &[Insn]) -> Result<(), Layer> {
+fn confine_with(skip: Option<Layer>, f: &[Insn], dir: usize) -> Result<(), Layer> {
     let skip = Skip(if cfg!(test) { skip } else { None });
     let on = |l| skip.on(l);
-    if !one_thread() {
-        return Err(Layer::Start);
-    }
     // End with the caller.
     if call(157, 1, 9, 0) != 0 {
         return Err(Layer::Start);
@@ -682,11 +769,6 @@ fn confine_with(skip: Option<Layer>, f: &[Insn]) -> Result<(), Layer> {
             return Err(Layer::Limits);
         }
     }
-    let dir = open(c"/proc/self/fd", 0x10000);
-    if dir < 0 {
-        return Err(Layer::Descriptors);
-    }
-    let dir = dir as usize;
     if on(Layer::Descriptors) {
         close(2);
         if dir > 3 {
@@ -747,7 +829,10 @@ pub fn confined_try(skip: Option<Layer>, n: usize, a: [usize; 4]) -> u32 {
     // SAFETY: the child only sets up the sandbox and exits.
     let pid = unsafe { sc(57, 0, 0, 0, 0, 0) };
     if pid == 0 {
-        if confine_with(skip, &f).is_err() {
+        if isolate(skip)
+            .and_then(|d| confine_with(skip, &f, d))
+            .is_err()
+        {
             end(100);
         }
         // SAFETY: the test passes no pointers.
@@ -755,5 +840,8 @@ pub fn confined_try(skip: Option<Layer>, n: usize, a: [usize; 4]) -> u32 {
         end(0);
     }
     close(200);
-    wait4(pid as usize, 0).unwrap()
+    match wait4(pid as usize, 0).unwrap() {
+        st if st >> 8 > 200 => (st >> 8) - 200,
+        st => st,
+    }
 }

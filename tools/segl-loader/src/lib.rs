@@ -122,39 +122,48 @@ fn admit(a: &Admitted) -> Result<(), Refusal> {
         (a.bridges == 0, "programs with bridges"),
         (a.hardening_off == 0, "programs with hardening turned off"),
         (a.builds == 1, "more than one build for this target"),
-        (
-            elf_ok(&a.program),
-            "a build that is not a static position-independent ELF file without writable code",
-        ),
     ];
-    match checks.iter().find(|c| !c.0) {
-        Some(c) => Err(Refusal::Unsupported(c.1.into())),
-        None => Ok(()),
+    if let Some(c) = checks.iter().find(|c| !c.0) {
+        return Err(Refusal::Unsupported(c.1.into()));
+    }
+    match elf_kind(&a.program) {
+        None => Err(Refusal::Verify {
+            text: "L-TARGET\nthe build is not a static position-independent ELF file".into(),
+            exit: 3,
+        }),
+        Some(false) => Err(Refusal::Unsupported("a build with writable code".into())),
+        Some(true) => Ok(()),
     }
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn elf_ok(b: &[u8]) -> bool {
+    elf_kind(b) == Some(true)
+}
+
+/// `None` unless `b` is a static position-independent ELF file.
+/// Otherwise whether no segment is both writable and executable.
+fn elf_kind(b: &[u8]) -> Option<bool> {
     if b.len() < 64 || &b[..7] != b"\x7fELF\x02\x01\x01" {
-        return false;
+        return None;
     }
     let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     let word = |h: &[u8], i: usize| u32::from_le_bytes([h[i], h[i + 1], h[i + 2], h[i + 3]]);
     if u16_at(16) != 3 || u16_at(18) != 62 || u16_at(54) != 56 {
-        return false;
+        return None;
     }
     let mut o = [0u8; 8];
     o.copy_from_slice(&b[32..40]);
     let (off, n) = (u64::from_le_bytes(o), u16_at(56) as u64);
-    let Some(end) = off.checked_add(n * 56) else {
-        return false;
-    };
+    let end = off.checked_add(n * 56)?;
     if n == 0 || end > b.len() as u64 {
-        return false;
+        return None;
     }
-    b[off as usize..end as usize].chunks(56).all(|h| {
-        let (kind, flags) = (word(h, 0), word(h, 4));
-        kind != 3 && flags & 3 != 3
-    })
+    let heads = || b[off as usize..end as usize].chunks(56);
+    if heads().any(|h| word(h, 0) == 3) {
+        return None;
+    }
+    Some(heads().all(|h| word(h, 4) & 3 != 3))
 }
 
 /// Whether a `PT_NOTE` segment holds the note for tasks (`J30`).

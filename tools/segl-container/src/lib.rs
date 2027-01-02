@@ -34,6 +34,8 @@ pub const MAX_MANIFEST: usize = 262_144;
 /// Fixed, so that the whole header can be signed (`K17`).
 pub const SIGS_LEN: usize = 32_768;
 pub const MAX_POLICY: usize = 262_144;
+/// `B6`.
+pub const MAX_CONTAINER: u64 = 256 << 20;
 pub const MAX_SIG_COUNT: u32 = 8;
 
 pub fn sha3_512(b: &[u8]) -> [u8; 64] {

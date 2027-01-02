@@ -17,7 +17,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | 1. Container library | Test packing, signing, verify and verify-source can start. | No | Release signing cannot. Algorithms are `proposed`. The project has one maintainer. |
 | 2. Linux x86-64 loader | Only after a signed container exists. | No | `tools/segl-loader` starts test programs without permissions in a sandbox. No release loader, no permissions, no version counter. TPM object names wait for the owner. |
 | 3. Xous loader | Only after step 2. | No | Hosted mode is development only. Xous image format and token I/O stay open. |
-| 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. Format 2 signatures work in test builds only. Release use needs `Q60` and `Q61`. Linux TPM records are named. Xous storage stays open. |
+| 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. Format 2 signatures work in test builds only. Release use needs `K29` and `K30`. Linux TPM records are named. Xous storage stays open. |
 | 5. Sealing | Only after a loader path exists. | No | Slot message and recovery text are defined. CatKDF inputs, Argon2id parameters and real-token settings still wait. |
 | 6. Lexer and parser | Yes. | Yes for parse of current examples. | A lexer and parser exist. Examples and complete specification examples parse. |
 | 7. Names, types, ranges, SIR, ownership and contracts | Yes. | No | Names, types, ranges, SIR, ownership and contracts are built. Contract tests `C1-1`, `C1-2`, `C3-1`, `C4-1` and `C5-1` pass. `C6` (`E0404`) is checked with `seglc check --previous`. Run and fault tests pass in the interpreter. |
@@ -92,7 +92,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 15 | A compiler release process. | Two builds and a signed list of hashes. | partly closed | `docs/releasing.md`. Waits for a second maintainer. |
 | minor | 3.1 | It is not said whether `\x80` to `\xff` is a byte or a character. | Leave for later. | open | |
 | major | 16.2 test T2-1 | Wrong column. | Already corrected. | closed | 16.2 |
-| major | 16.4 | Base container and fuzz limits. | Apply the 16 MiB limit. Base container waits. | partly closed | 16.4. Q30 |
+| major | 16.4 | Base container and fuzz limits. | Apply the 16 MiB limit. The base container is chosen. | partly closed | 16.4. `B75` |
 | major | 15 | Specification file name. | Apply decision 17. | closed | `SPECIFICATION.md` |
 | major | 18 | Known open decisions. | Leave known. Licences are chosen (15.4). | waiting for a decision | Section 18 |
 | major | 10.4 `L22` | Tool default target on an unknown host. | Change the tool to require `--target`. | closed | Tool now matches `L22`. |
@@ -113,12 +113,12 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | `P17` | No form declares a channel between containers. | Owner decision. | closed | `P33`, `B50` |
 | major | 7 | The locks and channels in `tools/segl-rt` have had no independent review. Tests do not prove that there are no race conditions. | Human review. | open | `docs/ownership-review.md` |
 | minor | `J30` | The loader cannot check that a program with tasks forbids further threads before `main`. | Find a way to enforce it from outside. | open | `docs/proposals/linux-sandbox.md` |
-| blocker | 11.6 to 11.9 | Format 2 is built for test builds only. Section 12, 13.1 and `Z2` have not moved, and release builds have no signature helper. | Follow the migration order and decide `Q61`. | open | `docs/proposals/cipher-migration.md` |
-| blocker | `K4`, 11.8 | No official test vectors were run for the new signatures. Independent vectors are accepted for test builds only. Botan 3.14.1 has no audit. | Read ISO/IEC 14888-4 Annex C and decide `Q61`. | open | `B69`, `K28` |
-| major | `S6` | The OpenPGP parser is new and has had no review or fuzzing. | Decide `Q60`. | waiting for a decision | `docs/proposals/cipher-migration.md` |
+| blocker | 11.6 to 11.9 | Format 2 is built for test builds only. Section 12, 13.1 and `Z2` have not moved, and release builds have no signature helper. | Follow the migration order and meet `K30`. | open | `docs/proposals/cipher-migration.md` |
+| blocker | `K4`, 11.8 | No official test vectors were run for the new signatures. Independent vectors are accepted for test builds only. Botan 3.14.1 has no audit. | Read ISO/IEC 14888-4 Annex C and meet `K30`. | open | `B69`, `K28` |
+| major | `S6` | The OpenPGP parser is new and has had no review or fuzzing. | Independent review by a person (`K29`). | open | `docs/proposals/cipher-migration.md` |
 | major | `K20`, `K21` | File-based XMSS state cannot detect a restored backup or a second copy. | Hardware-backed state before real use. | open | `docs/test-signing-results.md` |
 | minor | `K4`, 11.2 | The registry has no fields for implementations. They are noted as comments. | Define fields. | open | `V203` |
-| minor | 16.4 | `N-6` has no rule behind it, and `J25` gives another result than `L-3`. | Decide `Q63`. | waiting for a decision | `docs/test-signing-results.md` |
+| minor | 16.4 | `N-6` has no rule behind it, and `J25` gives another result than `L-3`. | Decided. | closed | `B79` |
 | major | 11.8 | Camellia-256-XTS has no review of the combination. No review is opened. | Advice from a cryptographer and maintainer review. | open | `K27` |
 | major | `K19` | ETSI TS 103 744 does not list the algorithms CatKDF would combine here. | Fix the encoding. | waiting for a decision | `Q56` |
 | major | `U16` | Ordinary tokens can't compute HMAC-SHA3-512. | Choose suitable hardware. | waiting for a decision | `Q57` |
@@ -158,7 +158,9 @@ Used in 0.11.0: acceptance of `V91` to `V128`, generic `impl` blocks, error code
 
 Used in 0.12.0: no channels between containers, `Two_Tasks` in the test policy, XMSS, the draft cipher set and the draft for encrypted disks (`B49` to `B55`) and the licences (`B56`).
 
-Used in 0.13.0: the answers to `Q45` to `Q53`, `Q55`, `Q58` and `Q59`, and container format 2 (`B57` to `B72`). Waiting: `Q54`, `Q56`, `Q57` and `Q60` to `Q63`. `V177` to `V204` are provisional.
+Used in 0.13.0: the answers to `Q45` to `Q53`, `Q55`, `Q58` and `Q59`, and container format 2 (`B57` to `B72`). 
+
+Used in 0.14.0: `Q30` and `Q60` to `Q63` (`B73` to `B80`). Waiting: `Q54`, `Q56` and `Q57`.
 
 ## Gaps found by the porting guides
 

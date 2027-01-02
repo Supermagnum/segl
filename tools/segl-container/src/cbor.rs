@@ -215,13 +215,11 @@ impl<'a> Decoder<'a> {
             let key_start = self.pos;
             let key = self.text()?.to_string();
             let encoded = self.data[key_start..self.pos].to_vec();
+            // Strict order also refuses duplicates.
             if let Some(prev_key) = &prev {
                 if encoded.as_slice() <= prev_key.as_slice() {
                     return Err(Error::Manifest);
                 }
-            }
-            if keys.iter().any(|(k, _)| k == &key) {
-                return Err(Error::Manifest);
             }
             prev = Some(encoded);
             keys.push((key, self.pos));

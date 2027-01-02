@@ -401,7 +401,7 @@ fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
     let rec_bytes = br::read_plain(&dir.join(format!("{stem}.build")), br::MAX_RECORD)
         .map_err(|m| bad(format!("cannot read the build record: {m}")))?;
     let rec = br::Record::parse(&rec_bytes).map_err(bad)?;
-    let program = br::read_plain(&dir.join(stem), u64::MAX).map_err(bad)?;
+    let program = br::read_plain(&dir.join(stem), crate::MAX_CONTAINER).map_err(bad)?;
     let source_hash = br::tree_hash(&tree);
     let want_version = format!("{}.{}.{}", version[0], version[1], version[2]);
     if rec.name != name {

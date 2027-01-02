@@ -44,6 +44,11 @@ fn check_entry(e: &Entry, pair: &Pair, purposes: (&str, &str), body: &[u8], kind
     if e.number() >= crate::format::XMSS_LIMIT {
         return Err(Error::Sig);
     }
+    algorithms(pair, kind, registry, test_keys)?;
+    both_parts(e, pair, &sig, purposes, body)
+}
+
+fn algorithms(pair: &Pair, kind: BuildKind, registry: &Registry, test_keys: &[TestKey]) -> Result<()> {
     let id = upper(&pair.id);
     for (alg, set) in ALGORITHMS {
         if registry.cipher_set(alg) != Some(set) {
@@ -55,7 +60,12 @@ fn check_entry(e: &Entry, pair: &Pair, purposes: (&str, &str), body: &[u8], kind
             _ => return Err(Error::Sig),
         }
     }
-    both_parts(e, pair, &sig, purposes, body)
+    // `K28`: only the test build has a signature helper.
+    if cfg!(feature = "test-signing") {
+        Ok(())
+    } else {
+        Err(Error::Sig)
+    }
 }
 
 #[cfg(feature = "test-signing")]
@@ -80,16 +90,29 @@ fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<String> {
     use crate::format::{CONTAINER_ECDSA, CONTAINER_XMSS, POLICY_ECDSA, POLICY_XMSS};
     // Step 1
     let header = parse_header(input.container)?;
-    let signatures = parse_signatures(input.container, &header)?;
     let manifest_bytes = slice(input.container, header.manifest_off, header.manifest_len)?;
     let signed = slice(input.container, 0, header.sigs_off)?;
 
-    // Policy keys are needed to verify signatures in step 3.
-    // Policy purpose, signature and rules are applied in step 5.
+    // Step 2a (`L25`). The policy is parsed only after its signature is valid.
+    let test_keys = embedded_test_keys()?;
+    if input.policy.len() > crate::MAX_POLICY {
+        return Err(Error::Policy);
+    }
+    let root = Pair::from_file(input.root_key).ok_or(Error::Policy)?;
+    if input.kind == BuildKind::Test && !is_listed_test_key(input.kind, &upper(&root.id), &test_keys) {
+        return Err(Error::Policy);
+    }
+    algorithms(&root, input.kind, input.registry, &test_keys)?;
+    let root_sig = Entry::from_file(input.policy_sig).ok_or(Error::Policy)?;
+    check_entry(&root_sig, &root, (POLICY_ECDSA, POLICY_XMSS), input.policy, input.kind, input.registry, &test_keys)
+        .map_err(|_| Error::Policy)?;
     let policy = parse_policy(input.policy, input.kind)?;
+    if policy.purpose != expected_purpose(input.kind) {
+        return Err(Error::Policy);
+    }
 
     // Step 3
-    let test_keys = embedded_test_keys()?;
+    let signatures = parse_signatures(input.container, &header)?;
     let mut verified: Vec<(&String, Id)> = Vec::new();
     for e in &signatures {
         let (name, pair) = policy.keys.iter().find(|(_, p)| p.id == e.id).ok_or(Error::Sig)?;
@@ -101,17 +124,6 @@ fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<String> {
     let manifest = parse_manifest(manifest_bytes, input.kind)?;
 
     // Step 5
-    if policy.purpose != expected_purpose(input.kind) {
-        return Err(Error::Policy);
-    }
-    let root = Pair::from_file(input.root_key).ok_or(Error::Policy)?;
-    if input.kind == BuildKind::Test && !is_listed_test_key(input.kind, &upper(&root.id), &test_keys) {
-        return Err(Error::Policy);
-    }
-    let root_sig = Entry::from_file(input.policy_sig).ok_or(Error::Policy)?;
-    check_entry(&root_sig, &root, (POLICY_ECDSA, POLICY_XMSS), input.policy, input.kind, input.registry, &test_keys)
-        .map_err(|_| Error::Policy)?;
-
     let rule = matching_rule(&policy, &manifest.name).ok_or(Error::Policy)?;
     let threshold = if manifest.unsafe_bridges.is_empty() {
         rule.threshold
@@ -146,7 +158,7 @@ fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<String> {
     }
 
     Ok(
-        "accepted\ncontainer rollback check not done\npolicy rollback check not done\ndependencies not done\n"
+        "accepted\ncontainer rollback check not done\npolicy rollback check not done\ndependencies not done\nsource_hash not checked\n"
             .to_string(),
     )
 }
@@ -215,8 +227,26 @@ pub fn default_target_for_arch(arch: &str) -> Result<&'static str> {
     }
 }
 
+/// Reads a container file of at most `MAX_CONTAINER` bytes (`B6`).
 pub fn read_file(path: &Path) -> Result<Vec<u8>> {
-    std::fs::read(path).map_err(|_| Error::Usage(format!("cannot read {}", path.display())))
+    use std::io::Read;
+    let no = || Error::Usage(format!("cannot read {}", path.display()));
+    let fits = |m: std::fs::Metadata| {
+        if m.is_file() && m.len() <= crate::MAX_CONTAINER {
+            Ok(m.len())
+        } else {
+            Err(Error::Header)
+        }
+    };
+    fits(std::fs::metadata(path).map_err(|_| no())?)?;
+    let f = std::fs::File::open(path).map_err(|_| no())?;
+    let len = fits(f.metadata().map_err(|_| no())?)?;
+    let mut b = Vec::with_capacity(len as usize);
+    f.take(crate::MAX_CONTAINER + 1).read_to_end(&mut b).map_err(|_| no())?;
+    if b.len() as u64 > crate::MAX_CONTAINER {
+        return Err(Error::Header);
+    }
+    Ok(b)
 }
 
 /// Reads a small file. A longer one is cut one byte past `max`, so that the parser refuses it.

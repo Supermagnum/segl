@@ -128,7 +128,7 @@ The owner chose Botan 3.14.1 (`B70`). Sequoia 2.6.0 cannot use it without a syst
 
 Botan is built from the source pinned in `botan-src`. `tools/segl-container/build.rs` removes `BOTAN_SRC_DIR` and `BOTAN_SRC_TARBALL`, so that the pinned source is used. The tools need no system Botan, no Botan 3.7.1 and no fork of Sequoia. The separate trial still builds 3.7.1.
 
-The cost is a new parser that nobody independent has reviewed. It accepts one narrow form, so a signature that GnuPG makes with other subpackets, for example an expiry time, is refused. `Q60` asks what a release loader should use. The registry has no fields for `K4`, so the libraries are noted there as comments.
+The cost is a new parser that nobody independent has reviewed. It accepts one narrow form, so a signature that GnuPG makes with other subpackets, for example an expiry time, is refused. The parser stays, and an independent person must review it before release use (`K29`). The registry has no fields for `K4`, so the libraries are noted there as comments.
 
 ### Checks repeated on this code
 

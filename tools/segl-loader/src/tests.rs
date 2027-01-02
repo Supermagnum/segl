@@ -248,7 +248,7 @@ fn run4_run5_refusals_start_nothing() {
     };
     assert_eq!(load_with(b"x", |_| Err(e.clone()), never), Err(e));
     type Change = fn(&mut Admitted);
-    let changes: [Change; 12] = [
+    let changes: [Change; 10] = [
         |a| a.purpose = "release".into(),
         |a| a.kind = "service".into(),
         |a| a.kind = "library".into(),
@@ -258,8 +258,6 @@ fn run4_run5_refusals_start_nothing() {
         |a| a.bridges = 1,
         |a| a.hardening_off = 1,
         |a| a.builds = 2,
-        |a| a.program = b"#!/bin/sh\n".to_vec(),
-        |a| a.program[64] = 3, // PT_INTERP
         |a| a.program[68] = 7, // writable and executable
     ];
     for c in changes {
@@ -267,6 +265,19 @@ fn run4_run5_refusals_start_nothing() {
         c(&mut a);
         let r = load_with(b"x", |_| Ok(a), never).unwrap_err();
         assert_eq!(r.exit_code(), 2);
+    }
+    // L-3 and L-7
+    let other: [Change; 3] = [
+        |a| a.program = b"#!/bin/sh\n".to_vec(),
+        |a| a.program[16] = 2, // ET_EXEC
+        |a| a.program[64] = 3, // PT_INTERP
+    ];
+    for c in other {
+        let mut a = admitted(exits(0));
+        c(&mut a);
+        let r = load_with(b"x", |_| Ok(a), never).unwrap_err();
+        assert_eq!(r.exit_code(), 3);
+        assert!(r.to_string().starts_with("L-TARGET"));
     }
 }
 
@@ -332,6 +343,10 @@ fn run12_task_calls_need_the_note_and_stay_limited() {
 
 #[test]
 fn helper_sandbox_forbids_files_network_and_processes() {
+    sandbox("helper", helper_sandbox);
+}
+
+fn helper_sandbox() {
     let t = |n, a| sys::confined_try(None, n, a);
     assert_eq!(t(12, [0; 4]), 0, "brk is allowed");
     for (n, a) in [
@@ -355,6 +370,12 @@ fn helper_sandbox_forbids_files_network_and_processes() {
         Layer::Descriptors,
         Layer::NoNewPrivs,
         Layer::Landlock,
+        Layer::User,
+        Layer::Mount,
+        Layer::Pid,
+        Layer::Net,
+        Layer::Ipc,
+        Layer::Root,
     ] {
         assert_eq!(sys::confined_try(Some(l), 12, [0; 4]) >> 8, 100, "{l:?}");
     }

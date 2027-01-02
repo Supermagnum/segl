@@ -13,7 +13,7 @@ pub struct Header {
 }
 
 pub fn parse_header(data: &[u8]) -> Result<Header> {
-    if data.len() < 64 {
+    if data.len() < 64 || data.len() as u64 > crate::MAX_CONTAINER {
         return Err(Error::Header);
     }
     if &data[0..8] != b"SEGLBOX1" {
@@ -120,6 +120,9 @@ pub fn write_header(
     let manifest_off = 64u64;
     let sigs_off = manifest_off + manifest_len;
     let payload_off = align4096(sigs_off + sigs_len).ok_or(Error::Header)?;
+    if payload_len > crate::MAX_CONTAINER - payload_off {
+        return Err(Error::Header);
+    }
     let mut out = vec![0u8; 64];
     out[0..8].copy_from_slice(b"SEGLBOX1");
     out[8..10].copy_from_slice(&2u16.to_le_bytes());
@@ -166,4 +169,10 @@ pub fn assemble(manifest: &[u8], entries: &[Entry], payload: &[u8]) -> Result<Ve
     out.resize(off as usize, 0);
     out.extend_from_slice(payload);
     Ok(out)
+}
+
+/// What identifies a container: the SHA3-512 of its manifest (`N16`).
+pub fn identity(data: &[u8]) -> Result<[u8; 64]> {
+    let h = parse_header(data)?;
+    Ok(crate::sha3_512(&data[h.manifest_off as usize..h.sigs_off as usize]))
 }
