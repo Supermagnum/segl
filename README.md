@@ -170,6 +170,7 @@ Read [SPECIFICATION.md](SPECIFICATION.md) section 15. A language or format chang
 - [docs/ownership-review.md](docs/ownership-review.md) for how `seglc` checks ownership
 - [examples/step_counter/](examples/step_counter/) for a small library example
 - [docs/first-program.md](docs/first-program.md) for a program from source to a test container started in a sandbox
+- [docs/manual/encrypted-disks.md](docs/manual/encrypted-disks.md) for a guide to the draft design for encrypted disks with a key holder
 - [examples/two_tasks/](examples/two_tasks/) for two tasks and channels
 - [docs/porting/README.md](docs/porting/README.md) for porting guides
 - [AGENTS.md](AGENTS.md) for instructions to AI tools
