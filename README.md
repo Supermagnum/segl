@@ -4,7 +4,7 @@ Segl is a draft programming language for programs that must keep working when in
 
 New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
 
-Status: the specification is a draft, version 0.10.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed. `segl-test pack` can put them into a test container. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft, version 0.10.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
@@ -90,10 +90,10 @@ The specification names ownership from Rust, and range types, contracts and incl
 | Release signing | Specified | Section 11. Waiting for a second maintainer |
 | Sealed containers | Specified | Section 12 |
 | Post-quantum hybrid mode | Specified | Section 11.4. Algorithms stay `proposed` |
-| Linux sandbox | Proposed | [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
+| Linux sandbox | Partly built | `segl-test run` starts test programs without permissions in a sandbox (section 14.7). Programs with permissions wait. See [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
 | Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
 | GPU-accelerated compiling | Specified | Section 14.4 |
-| Segl compiler | Partly built | Checks, SIR, an interpreter and `linux-x86_64` machine code exist. Programs are unsigned and not sandboxed. See [docs/compiler-results.md](docs/compiler-results.md) |
+| Segl compiler | Partly built | Checks, SIR, an interpreter and `linux-x86_64` machine code exist. Programs are unsigned, and not sandboxed unless `segl-test run` starts them. See [docs/compiler-results.md](docs/compiler-results.md) |
 | Licence | Open | [docs/decisions.md](docs/decisions.md) |
 
 ## The compiler today
@@ -104,7 +104,7 @@ Supported: Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, rang
 
 Not supported yet: Tasks, protected objects, channels, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, methods with their own type parameters, `Instant`, targets other than `linux-x86_64`, GPU support and `seglc pack`. `seglc` refuses them with a `not supported yet` message.
 
-`C6` (`E0404`) is checked with `seglc check --previous`. Programs from `seglc build` are unsigned and not sandboxed. [docs/first-program.md](docs/first-program.md) shows how to put one into a test container. [docs/compiler-results.md](docs/compiler-results.md) has the test results and the full list of limits. [docs/releasing.md](docs/releasing.md) describes how a release would be built.
+`C6` (`E0404`) is checked with `seglc check --previous`. Programs from `seglc build` are unsigned and not sandboxed. [docs/first-program.md](docs/first-program.md) shows how to put one into a test container and start it in a sandbox with `segl-test run`. [docs/compiler-results.md](docs/compiler-results.md) has the test results and the full list of limits. [docs/releasing.md](docs/releasing.md) describes how a release would be built.
 
 ## Protection against tampering
 

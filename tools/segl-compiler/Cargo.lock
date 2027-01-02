@@ -1475,6 +1475,7 @@ dependencies = [
  "cranelift-module",
  "cranelift-object",
  "segl-container",
+ "segl-loader",
  "sha2",
  "target-lexicon",
 ]
@@ -1486,8 +1487,13 @@ dependencies = [
  "minicbor",
  "pgp",
  "rand",
+ "segl-loader",
  "sha2",
 ]
+
+[[package]]
+name = "segl-loader"
+version = "0.10.0"
 
 [[package]]
 name = "semver"

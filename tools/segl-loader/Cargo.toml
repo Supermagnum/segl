@@ -1,0 +1,11 @@
+[package]
+name = "segl-loader"
+version = "0.10.0"
+edition = "2021"
+publish = false
+description = "Starts verified Segl test programs without permissions in a Linux sandbox."
+license = "UNLICENSED"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+missing_safety_doc = "deny"

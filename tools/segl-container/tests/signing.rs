@@ -158,7 +158,7 @@ fn run_verify(kind: BuildKind, fx: &Fixture, registry: &Registry) -> Result<Stri
     let policy = fs::read(&fx.policy).unwrap();
     let sig = fs::read(fx.dir.join("policy.cbor.sig")).unwrap();
     let root = fs::read(&fx.root_key).unwrap();
-    verify(VerifyInput {
+    let r = verify(VerifyInput {
         container: &container,
         policy: &policy,
         policy_sig: &sig,
@@ -167,6 +167,14 @@ fn run_verify(kind: BuildKind, fx: &Fixture, registry: &Registry) -> Result<Stri
         kind,
         registry,
     })
+;
+    // RUN-4: the loader refuses the same containers with the same code.
+    if let (BuildKind::Test, Err(e)) = (kind, &r) {
+        let input = VerifyInput { container: &container, policy: &policy, policy_sig: &sig, root_key: &root, target: None, kind, registry };
+        let got = segl_container::load::load_bytes(input, &|| panic!("started"));
+        assert_eq!(got, Err(segl_loader::Refusal::Verify { text: e.to_string(), exit: e.exit_code() }));
+    }
+    r
 }
 
 fn embedded() -> Registry {

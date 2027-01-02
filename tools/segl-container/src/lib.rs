@@ -9,6 +9,8 @@ pub mod container;
 pub mod error;
 pub mod keys;
 pub mod keys_create;
+#[cfg(feature = "test-signing")]
+pub mod load;
 pub mod manifest;
 pub mod openpgp;
 pub mod pack;

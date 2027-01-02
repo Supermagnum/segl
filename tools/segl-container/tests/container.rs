@@ -172,7 +172,7 @@ fn check(case: &Case, kind: BuildKind) -> Result<String, Error> {
 }
 
 fn check_with_registry(case: &Case, kind: BuildKind, registry: &Registry) -> Result<String, Error> {
-    verify(VerifyInput {
+    let r = verify(VerifyInput {
         container: &case.container,
         policy: &case.policy,
         policy_sig: &case.policy_sig,
@@ -181,6 +181,14 @@ fn check_with_registry(case: &Case, kind: BuildKind, registry: &Registry) -> Res
         kind,
         registry,
     })
+;
+    // RUN-4: the loader refuses the same containers with the same code.
+    if let (BuildKind::Test, Err(e)) = (kind, &r) {
+        let input = VerifyInput { container: &case.container, policy: &case.policy, policy_sig: &case.policy_sig, root_key: &case.root, target: None, kind, registry };
+        let got = segl_container::load::load_bytes(input, &|| panic!("started"));
+        assert_eq!(got, Err(segl_loader::Refusal::Verify { text: e.to_string(), exit: e.exit_code() }));
+    }
+    r
 }
 
 fn manifest_of(case: &Case) -> Vec<u8> {

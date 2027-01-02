@@ -10,6 +10,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 |---|---|---|
 | Ban AES, SHA-2, SHA-3 and ML-KEM as CESS does | NO | Not applied. No ban report was written. |
 | Test-signing proposal | ACCEPTED for test builds | Recorded below. Sections 9 to 12 stay drafts. |
+| Linux sandbox | ACCEPTED, for test builds and programs without permissions only | `B45` |
 | Licences | WAITING. Recommended: CC0-1.0 for text, GPL-3.0 for code | Question stays open. No licence file was added. |
 
 ## Decisions from the 0.3.0 request
@@ -122,6 +123,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B42 | Compiler limits have codes `E1001` to `E1006` and refused packing has `E1101` to `E1105`. Answers `Q42`. | 14.3, 14.6 | Used |
 | B43 | `segl new` is now `seglc new` and is built. | 14.5 `J1` | Used |
 | B44 | The ownership checker has no catch-all arms, checks unreachable code and is followed by a second, separate check on finished SIR. | `docs/ownership-review.md` | Used |
+| B45 | The Linux sandbox is accepted for test builds and programs without permissions only. `segl-test run` uses `tools/segl-loader`, which is added to `R4`. Answers `Q9` in part. | 13.1, 14.5, 14.7, 16.9 | Used |
 
 ## Open questions
 
@@ -129,7 +131,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 |---|---|---|---|---|---|
 | Q1 | Test signing while algorithms are `proposed` | See `docs/proposals/test-signing.md` | Accepted for test builds | 11, 17 | Accepted for test builds |
 | Q6 | What is `Usb_Error`? | Leave it undefined. Or accept the bridge proposal. | Accept `docs/proposals/bridges.md` after review | 13.1 | Waiting for the owner |
-| Q9 | Linux sandbox allowlist | See `docs/proposals/linux-sandbox.md` | Accept only after a real-system review | 8.3, 13.2 | Waiting for the owner |
+| Q9 | Linux sandbox allowlist for programs with permissions | See part 2 of `docs/proposals/linux-sandbox.md` | Accept only after a new design and a real-system review | 8.3, 13.2 | Waiting for the owner |
 | Q21 | Default trust-policy path | Require `--policy`, or a system path | Keep `--policy` required | 10.4, 14.5 | Waiting for the owner |
 | Q22 | Bridge interfaces | See `docs/proposals/bridges.md` | Accept USB and token interfaces after review | 13.1, 17 | Waiting for the owner |
 | Q23 | GPU threshold and suitable GPU | Byte count and device list | Leave until step 11 | 14.4 | Waiting for the owner |
@@ -165,7 +167,7 @@ Questions answered after 0.10.0: Q40 to Q42 (`B40` to `B42`).
 - Section 12 changes in this draft still need approval from two maintainers (`Z3`).
 - The container tool now requires `--target` on an unknown host, as `L22` says.
 - No language gap from the last session conflicted with an existing rule.
-- Licences, the Linux sandbox proposal, the bridge proposal, Xous format and Xous storage stay open.
+- Licences, the Linux sandbox for programs with permissions, the bridge proposal, Xous format and Xous storage stay open.
 - Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
 - Programs can be packed into test containers (`B33`). Services still wait (`B11`).
 - Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8` and `N15` are in section 9.
@@ -330,6 +332,11 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V134 | Unreachable code is ownership-checked from the state just before `return`, `break` or `continue`, or from the head of a `loop` without `break`. Several exits are joined. | Provisional |
 | V135 | A failure of the second SIR check is an internal error with exit code 5. A repeated `drop` of an emptied slot is allowed. | Provisional |
 | V136 | The interpreter counts one allocation for each `Vec` or `String` buffer from its first growth until it is freed. A leak is an internal error. | Provisional |
+| V137 | `segl-test run` refuses a verified container that it cannot start with exit code 2 and no code. This includes profile `embedded`, entries in `hardening_off` and two builds for one target. | Provisional |
+| V138 | A sealed container given to `segl-test run` gets the same refusal as in `verify`, which is `L-HEADER`. | Provisional |
+| V139 | Sandbox limits: 4 GiB of address space, no new processes, `RLIMIT_CORE` of 1. `mmap` and `mprotect` allow only the arguments `tools/segl-rt` uses. | Provisional |
+| V140 | A sandbox violation, a signal or an unexpected exit code of the program is exit code 5 in `segl-test run`. | Provisional |
+| V141 | The loader rules are in section 14.7, so that sections 9 to 12 stay unchanged. `L7` logging and the secure boot report of section 10.1 are not done. | Provisional |
 
 ## Crates used by the compiler
 

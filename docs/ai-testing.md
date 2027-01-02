@@ -17,7 +17,8 @@ Test only code and containers that belong to the project, on a local machine or 
 | Container pack, sign, attach, verify and verify-source | Yes. Use `tools/segl-container` and the published test keys. |
 | Segl lexer, parser, type checker, SIR and machine code | Yes, with `tools/segl-compiler`. Machine code exists for `linux-x86_64` only. |
 | Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks, channels and `Secret<T>` are not supported. |
-| Sealed containers, loaders and bridges | No. Those parts are not built. |
+| Test loader and sandbox | Yes, for test programs without permissions on `linux-x86_64`. Use `tools/segl-loader` and `segl-test run`. |
+| Sealed containers, release loaders and bridges | No. Those parts are not built. |
 
 Claim that a Segl test compiled or ran only when you ran it. Do not use real keys, PINs, recovery keys or the normal GnuPG folder.
 
@@ -114,6 +115,21 @@ Check that:
 - the report has the right fault code and source position
 - the report contains no variable values (`F3`)
 - the report contains no secrets (`H6`)
+
+### Stopped by the sandbox
+
+`tools/segl-loader/src/tests.rs` runs small hand-written helper programs inside the sandbox of `segl-test run`. Segl source cannot express these calls.
+
+| Test | Expected result |
+|---|---|
+| Open a file, create a socket, create a process, start another program, use `ptrace` | The sandbox ends the process. `segl-test run` reports a sandbox violation and exits with 5 |
+| Map or change memory to be writable and executable | Same |
+| Write to an inherited descriptor | Same |
+| Call `execveat` again on the descriptor that held the program | The call fails, because that descriptor is closed |
+| Look for environment variables and arguments | There are none |
+| Leave out one sandbox layer | `L-SANDBOX`, exit code 3 |
+
+A sandbox violation is not a Segl fault. Do not change system settings to make these tests run. When the computer does not allow the sandbox, report them as not run.
 
 ## 4. Fuzzing
 

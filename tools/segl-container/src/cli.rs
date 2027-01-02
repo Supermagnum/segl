@@ -14,6 +14,10 @@ use crate::verify::{read_file, verify, VerifyInput};
 pub fn run(kind: BuildKind, args: &[String]) -> i32 {
     if kind == BuildKind::Test {
         eprintln!("TEST BUILD - NOT FOR RELEASE");
+        #[cfg(feature = "test-signing")]
+        if args.first().map(|a| a.as_str()) == Some("run") {
+            return crate::load::command(args);
+        }
     }
     match run_inner(kind, args) {
         Ok(text) => {

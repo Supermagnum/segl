@@ -8,14 +8,14 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, the 0.9.0 `N8`, `T27` and own-compiler rules, and the 0.10.0 rules for ownership, packing programs, floats, `Duration` and generics. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed. `segl-test pack` can put them into a test container. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code. `seglc build` reading a library from a verified container is specified, not built. Programs can be packed into test containers (section 14.6). Services and release programs cannot. Nothing starts a program from a container. The old design that translated Segl to Rust is replaced.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, the 0.9.0 `N8`, `T27` and own-compiler rules, and the 0.10.0 rules for ownership, packing programs, floats, `Duration` and generics. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox is accepted for test builds and programs without permissions only. The rest of it and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code. `seglc build` reading a library from a verified container is specified, not built. Programs can be packed into test containers (section 14.6). Services and release programs cannot. Only `segl-test run` starts a program from a container (section 14.7). The old design that translated Segl to Rust is replaced.
 
 ## Build steps
 
 | Step | Can start | Can finish | What is missing |
 |---|---|---|---|
 | 1. Container library | Test packing, signing, verify and verify-source can start. | No | Release signing cannot. Algorithms are `proposed`. The project has one maintainer. |
-| 2. Linux x86-64 loader | Only after a signed container exists. | No | Sandbox proposal waits for the owner. Linux ELF format is named. TPM object names wait for the owner. |
+| 2. Linux x86-64 loader | Only after a signed container exists. | No | `tools/segl-loader` starts test programs without permissions in a sandbox. No release loader, no permissions, no version counter. TPM object names wait for the owner. |
 | 3. Xous loader | Only after step 2. | No | Hosted mode is development only. Xous image format and token I/O stay open. |
 | 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. Linux TPM records are named. Xous storage stays open. |
 | 5. Sealing | Only after a loader path exists. | No | Slot message and recovery text are defined. `presence_key` bytes, Argon2id parameters and real-token settings still wait. |
@@ -36,7 +36,8 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | blocker | 5, 16.2, examples | Program start and end. | Already defined. | closed | 8.4 |
 | blocker | 5.3, 5.4, T4, T6, F1, P4, P5, C4 | Built-in names. | Define remaining names from the decisions. | partly closed | 5.5. `Usb_Error` waits for the bridge proposal. |
 | blocker | M1, C4, P1 | `Copy`, comparison, printing and channel types. | Apply decisions 5 and 6. | closed | `M12` to `M16`, `T24`, `P16`, `P17` |
-| blocker | 8.3, 13.2, build step 2 | Linux sandbox rules. | Owner decision on the proposal. | waiting for a decision | `docs/proposals/linux-sandbox.md` |
+| blocker | 8.3, 13.2, build step 2 | Linux sandbox rules. | Owner decision on the proposal. | partly closed | Accepted and built for test programs without permissions (14.7). Programs with permissions wait. `docs/proposals/linux-sandbox.md` |
+| major | 14.7 | The test sandbox has had no independent review and has no limit on processor time. | Human review. | open | `docs/proposals/linux-sandbox.md` |
 | blocker | 9.3 N6, D3, N7 | Source tree and library payload. | Already defined. | closed | `N8`, `N9` |
 | blocker | D1, 9.3, 10.2, 12.1 | Fingerprint encodings. | Already defined. | closed | `L12`, `L13`, `N11` |
 | blocker | 4.1, 9.3 | Missing `profile`. | Apply decision 2. | closed | `T22`, `D8` |
@@ -104,7 +105,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | minor | 12.5 | Warning line uses a symbol. | Leave for later. | open | |
 | minor | 16.3, 16.4 | Test IDs look like rule IDs. | Leave for later. | open | |
 | minor | 14.4 | GPU links are background. | Leave for later. | open | |
-| major | 14.6 | Built programs could not be packed. | Build record and packing by `segl-test`. | partly closed | `B33`. Services, release programs and `segl run` wait. |
+| major | 14.6 | Built programs could not be packed. | Build record and packing by `segl-test`. | partly closed | `B33`. Services, release programs and the release `segl run` wait. |
 | major | 5.2 | Floats, `Duration` and generics had syntax but few rules. | Define them. | partly closed | `T28` to `T38`. `Instant` and generic traits are open. |
 | major | 6.1 | The ownership checker and the second SIR check have had no independent review. | Human review. | open | `docs/ownership-review.md` |
 | minor | 14.3 | Compiler limits and refused packing have no error codes. | Owner decision. | closed | `E1001` to `E1105`, `B42` |
@@ -125,7 +126,7 @@ Section 16.3 tests that are not stored:
 
 Used in this draft: language decisions 1 to 8, platform decisions 9 to 12, signing and sealing decisions 13 to 16, repository decision 17, and the CESS candidate list.
 
-Waiting: licences, Linux sandbox proposal, bridge proposal, `presence_key` bytes, software-token parameters and file format, Linux TPM object names, Xous format, Xous storage, supervisor name, service lookup, and the section 18 items.
+Waiting: licences, Linux sandbox for programs with permissions, bridge proposal, `presence_key` bytes, software-token parameters and file format, Linux TPM object names, Xous format, Xous storage, supervisor name, service lookup, and the section 18 items.
 
 Used in 0.5.0: test signing for test builds only.
 
@@ -163,14 +164,14 @@ Used after 0.10.0: acceptance of `V91` to `V128`, generic `impl` blocks, error c
 
 ## What could not be checked
 
-- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed. `segl-test pack` can put them into a test container. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code.
-- Container tool tests were run for 0.10.0. `cargo test --features test-signing --offline` passed: library unit test 1, `container` 34, `gpg` 1, `release` 4, `signing` 11, `source` 15. `cargo test --offline` passed: `release` 4. The older file `docs/test-signing-results.md` was not changed.
-- Fuzz tests, sealing, rollback and program start through a loader were not run. No fuzzer was written.
+- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code.
+- Container tool tests were run after `segl-test run` was added. `cargo test --features test-signing --offline` passed: library unit test 1, `container` 34, `gpg` 1, `release` 5, `signing` 11, `source` 15. `cargo test --offline` passed: `release` 5. The older file `docs/test-signing-results.md` was not changed.
+- Fuzz tests, sealing and rollback were not run. No fuzzer was written.
 - The compiler tests check that each stored test frees its `Vec` and `String` memory. Long leak tests were not run. Illegal operations are covered only by the stored compile-fail and fault tests.
 - CESS review documents were not opened. Review claims from CESS were not copied.
 - RFC 9580 packet versions were read from the published RFC text in an earlier pass.
 - Presence-token settings were not confirmed on real hardware.
-- The Linux sandbox and bridge proposals were not tested on a real system.
+- The test sandbox was run on one Linux computer. The refusal on a computer without user namespaces was not observed. The sandbox for programs with permissions and the bridge proposal were not tested.
 - Cargo registry, crates.io provenance and Cargo issue 16850 pages were read on 1 January 2027 for the README comparison.
 - The OpenCV advisory GHSL-2025-057 was read on 1 January 2027.
 - VS-13 was not run as a process on an unknown host. This machine is `x86_64`. The helper that chooses the default target was tested with architecture `sparc`.

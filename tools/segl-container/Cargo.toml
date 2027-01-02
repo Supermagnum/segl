@@ -8,7 +8,7 @@ license = "UNLICENSED"
 
 [features]
 default = []
-test-signing = []
+test-signing = ["dep:segl-loader"]
 
 [lib]
 name = "segl_container"
@@ -44,3 +44,4 @@ pgp = { version = "=0.23.1", default-features = false }
 minicbor = "=2.3.1"
 sha2 = "=0.11.3"
 rand = "=0.10.5"
+segl-loader = { path = "../segl-loader", optional = true }

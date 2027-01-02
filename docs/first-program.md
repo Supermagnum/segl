@@ -1,6 +1,6 @@
 # A first program in a test container
 
-This guide builds the program in `examples/first_program`, packs it into a test container, signs it with a published test key and verifies it. Section 14.6 of the specification has the rules.
+This guide builds the program in `examples/first_program`, packs it into a test container, signs it with a published test key, verifies it and starts it in a sandbox. Sections 14.6 and 14.7 of the specification have the rules.
 
 The test keys in `tests/keys` are public. Anyone can sign with them, so a container signed this way proves nothing about who made it. Use this guide only to try the tools.
 
@@ -84,7 +84,19 @@ The answer starts with `accepted`. The lines after it name the checks that were 
 
 This compares the source files with the hash in the signed manifest. The output files are listed as not checked, because they are not part of the source tree (`N8`).
 
-## 8. See a refusal
+## 8. Start it in a sandbox
+
+```sh
+"$segltest" run "$dir/first_program.sbx" \
+  --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pub.asc
+echo $?
+```
+
+`run` does the same checks as `verify` and then starts the program from memory. It prints that rollback protection is unavailable, because no version counter is stored. The program itself prints nothing. The exit code is 0 after a normal end and 1 after `Err` or a fault.
+
+The program runs in its own namespaces with an empty file system, Landlock and a short list of allowed system calls. If your computer does not allow one of these, for example unprivileged user namespaces, the answer is `L-SANDBOX` and exit code 3. There is no option to start without the sandbox. If the program makes a forbidden system call, `run` says so and exits with 5.
+
+## 9. See a refusal
 
 ```sh
 echo '-- changed' >> "$dir/first_program.segl"
@@ -96,6 +108,6 @@ The result is `L-SOURCE` and exit code 3. The release program `segl` refuses thi
 
 ## What this does not do
 
-- No command starts a program from a container. `segl run` stays unsupported until the sandbox is decided.
+- Only `segl-test run` starts a program, and only a test program without permissions, dependencies or bridges. The release program `segl` has no `run`. Nobody independent has reviewed the sandbox. [The sandbox description](proposals/linux-sandbox.md) lists its limits.
 - The build record is not signed. It catches mistakes between building and packing. It does not prove that the program came from that source (`J20`).
 - Only test containers can hold a program. Services cannot be packed.

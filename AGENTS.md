@@ -10,10 +10,10 @@ Segl is a draft programming language. It combines ownership, range types, contra
 
 - The specification is a draft, version 0.10.0.
 - Segl has its own compiler design. The compiler checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust.
-- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed. `segl-test pack` can put them into a test container. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`.
+- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`.
 - `seglc` supports: Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
 - `seglc` does not support: Tasks, protected objects, channels, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, methods with their own type parameters, `Instant`, targets other than `linux-x86_64`, GPU support and `seglc pack`. `docs/compiler-results.md` has the full list.
-- Do not claim that a program built by `seglc` is signed or sandboxed. `seglc` itself does not pack it. `seglc test` uses the interpreter.
+- Do not claim that a program built by `seglc` is signed or sandboxed by itself. The only sandbox is the one `segl-test run` applies to test programs without permissions. The release program `segl` has no `run`. `seglc` itself does not pack it. `seglc test` uses the interpreter.
 - A container tool exists in `tools/segl-container`. It does not compile Segl source.
 - The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code.
 - Do not call Segl, or software written in it, "secure", "tamper-proof" or "unhackable". Say what is checked, when, and what is not.
@@ -43,6 +43,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `tools/segl-container/` | Container pack, sign, attach, verify and verify-source tool. |
 | `tools/segl-compiler/` | Segl compiler, version 0.10.0. |
 | `tools/segl-rt/` | Runtime for built programs. `seglc` carries it inside its own binary. |
+| `tools/segl-loader/` | Sandbox loader behind `segl-test run`, for test programs without permissions. |
 | `tests/compile-pass/`, `tests/compile-fail/`, `tests/run/`, `tests/projects/` | Language tests for `seglc`. |
 | `tests/keys/` | Published test keys. Never trust them. |
 
@@ -64,7 +65,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 - Never handle real private keys, PINs, or recovery keys.
 - Never sign anything for a person.
 - Never weaken a security check.
-- `unsafe` Rust is allowed only in bridge crates and in `tools/segl-rt` (`R4`). In `tools/segl-rt` it is only for system calls, start-up and memory, in `src/sys.rs`. Every block needs a `// SAFETY:` comment. `tools/segl-compiler` forbids it.
+- `unsafe` Rust is allowed only in bridge crates, in `tools/segl-rt` and in `tools/segl-loader` (`R4`). In `tools/segl-rt` it is only for system calls, start-up and memory, in `src/sys.rs`. In `tools/segl-loader` it is only for system calls and process start, in `src/sys.rs`. Every block needs a `// SAFETY:` comment. `tools/segl-compiler` forbids it.
 - Never mark an algorithm as `active`. Two maintainers must confirm two independent reviews first (`K1` to `K3`, section 11.2).
 - Do not put secrets in logs, examples, or fault reports (`F3`, `H6`).
 - Report security problems only as section 15.2 `Z5` describes. Do not open a public issue for them unless a person asks.

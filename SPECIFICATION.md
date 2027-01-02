@@ -1258,7 +1258,7 @@ bridges/usb_device/
 - **R1.** Each bridge runs as a service in its own process.
 - **R2.** The bridge declaration is the interface. The bridge program implements that interface. The Segl compiler does not generate Rust for a bridge.
 - **R3.** A bridge MUST check every length and value from outside before passing it on.
-- **R4.** `unsafe` is allowed only in bridge crates and in the compiler runtime library. The runtime uses it only for system calls, start-up and memory. Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
+- **R4.** `unsafe` is allowed only in bridge crates, in the compiler runtime library and in the loader `tools/segl-loader`. The runtime uses it only for system calls, start-up and memory. The loader uses it only for system calls and process start. Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
 - **R5.** A bridge that contains `unsafe` is listed in `unsafe_bridges`.
 - **R6.** A bridge that is missing for a target is a compile error.
 - **R7.** The secure boot bridge can't change boot keys or turn off verification.
@@ -1470,6 +1470,7 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 | `segl verify <file> --policy <p> --root-key <k> [--target T]` | Do steps 1, 3, 4, 5, 7 and 8 without starting |
 | `segl verify-source <folder> --container <file> --policy <p> --root-key <k>` | Check the container, then compare an unpacked source tree with the signed `source_hash` |
 | `segl run <file> --policy <p>` | Verify and start |
+| `segl-test run <file> --policy <p> --root-key <k>` | Test build only. Verify and start a program without permissions in a sandbox (section 14.7) |
 | `segl seal <file> --policy <seal.toml> [--out <file>] [--force] [--allow-single-group]` | Add encryption |
 | `segl unseal <file> [--out <file>] [--force]` | Remove encryption |
 | `segl slot add <file> --policy <seal.toml> --slot <id> [--force]` | Add an unlock slot |
@@ -1599,7 +1600,20 @@ cranelift = "0.139.1"
 - **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2, a code from `E1101` to `E1105` and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha256` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
 - **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `permissions`, `dependencies`, `unsafe_bridges` and `hardening_off` are empty. A program with `requires`, `use`, `bridge`, `segl.lock`, files under `bridges/` or a profile other than `server` is refused.
 - **J20.** A build record is not signed. It catches mistakes between building and packing. It does not prove that the program was built from the source.
-- **J21.** The release program `segl` does not pack programs. Services are not packed. `segl run` stays unsupported until the sandbox is decided, and no command starts a program from a container.
+- **J21.** The release program `segl` does not pack programs. Services are not packed. `segl run` in the release program stays unsupported. Only `segl-test run` starts a program from a container (section 14.7).
+
+### 14.7 Starting test programs
+
+This section is a draft for test builds. It changes nothing in sections 9 to 12.
+
+- **J22.** `segl-test run <file> --policy <p> --root-key <k>` requires both options. A missing or unknown option is exit code 2. The release program `segl` has no `run` command (`J12`).
+- **J23.** The loader reads the container once into private memory and does loading steps 1, 3, 4, 5, 7 and 8 with the same checks and codes as `segl verify`. A sealed container is refused as `segl verify` refuses it. Step 2 is not supported.
+- **J24.** No version counter is stored. In place of steps 6 and 11 the loader writes to standard error that rollback protection is unavailable (`L4`).
+- **J25.** After step 8 the loader refuses, with exit code 2 and no code, a container that is not a `program` with profile `server`, or that lists permissions, dependencies, `unsafe_bridges` or `hardening_off`, or has more than one build for the target. Step 9 is not needed. A build that is not a static, position-independent ELF file for `linux-x86_64`, or that has a segment that is both writable and executable, is refused in the same way.
+- **J26.** The loader copies the verified program into a `memfd` and seals it (`L6`, `L8`). It never writes the program to disk. The program gets no environment variables and no arguments from the caller.
+- **J27.** The process runs in new user, mount, PID, network and IPC namespaces with an empty read-only root, `no_new_privs`, Landlock that grants no access, and a seccomp allowlist. Only descriptors 1 and 2 stay open. Address space is limited to 4 GiB, new processes to none and core dumps off (`RLIMIT_CORE` of 1, which also stops piped core handlers). If a layer is missing, blocked or not in effect, the loader refuses with `L-SANDBOX` and exit code 3. No option skips or weakens a layer.
+- **J28.** The allowlist is `write` to descriptor 1 or 2, `mmap` of private anonymous memory that is readable and writable, `mprotect` to no access, `munmap`, `exit_group`, and `execveat` with `AT_EMPTY_PATH` on the one descriptor that holds the program. That descriptor is closed when the program starts. Any other call ends the process.
+- **J29.** Exit codes follow `W10`. When the sandbox ends the process, the loader says so on standard error and exits with 5. This is not a Segl fault. Any other end of the process is also exit code 5.
 
 ---
 
@@ -1646,6 +1660,7 @@ segl-spec/
 │   ├── version.rs
 │   ├── segl-compiler/
 │   ├── segl-container/
+│   ├── segl-loader/
 │   └── segl-rt/
 └── tests/
     ├── compile-pass/
@@ -1677,6 +1692,7 @@ segl-spec/
 
 - `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 8 in part. `docs/compiler-results.md` records its tests and limits.
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
+- `tools/segl-loader` holds the loader that `segl-test run` uses (section 14.7).
 - `tools/version.rs` holds the Segl version that `seglc` and the container tool both use.
 - `tools/build_record.rs` holds the build record format and source tree hash that both tools use.
 - `rust-toolchain.toml` pins the Rust version that builds the tools.
@@ -2032,6 +2048,23 @@ These tests use the rules in section 14.6.
 | PB-8 | `verify-source` with changed source | `L-SOURCE` |
 | PB-9 | The same source built and packed twice | Identical files |
 | PB-10 | The container in the release program | `L-SIG` |
+
+### 16.9 Starting test programs
+
+These tests use the rules in section 14.7.
+
+| ID | Case | Expected |
+|---|---|---|
+| RUN-1 | `examples/first_program` | Exit code 0, rollback protection reported unavailable |
+| RUN-2 | `main` returns `Err` | Exit code 1 |
+| RUN-3 | `main` faults | Exit code 1 and the fault report |
+| RUN-4 | Any container that `verify` refuses | Same code, nothing started |
+| RUN-5 | Container with a permission, dependency or bridge, or a service or library | Exit code 2, nothing started |
+| RUN-6 | Program opens a file, creates a socket or process, starts another program, uses `ptrace`, maps writable and executable memory, or writes to an inherited descriptor | Ended by the sandbox, exit code 5 |
+| RUN-7 | Program looks at its environment and arguments | None |
+| RUN-8 | One sandbox layer missing | `L-SANDBOX`, exit code 3 |
+| RUN-9 | Container file changed after it was read | The verified program runs |
+| RUN-10 | `segl run` in the release program | Exit code 2 |
 
 ---
 

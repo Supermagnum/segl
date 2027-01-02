@@ -1,6 +1,6 @@
 # Compiler test results
 
-Results for `seglc` and specification 0.10.0 (draft), recorded on 1 January 2027. An AI tool ran these tests.
+Results for `seglc` and specification 0.10.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
 
 ## Versions
 
@@ -21,7 +21,7 @@ cd tools/segl-compiler
 cargo test --locked
 ```
 
-The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tools/segl-rt` has a `// SAFETY:` comment (`R4`).
+The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tools/segl-rt` and `tools/segl-loader` has a `// SAFETY:` comment (`R4`).
 
 ## Summary
 
@@ -33,6 +33,7 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tests/projects` folders, with 58 `.segl` files | 24 | 24 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
+| `tools/segl-compiler/tests/loader.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/native.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/pack.rs` | 14 | 14 |
@@ -41,10 +42,10 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
 | `tools/segl-compiler/tests/suite.rs` | 16 | 16 |
 
-All 89 Rust tests passed. None was ignored.
+All 95 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
-- The native test runtime counts allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
+- The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
 - `seglc build` works with a `PATH` that holds only `ld`, so `rustc` and `cargo` are absent.
 - The same input gives the same SIR and the same program file twice.
 - Input nested deeper than 256 levels is refused for blocks, expressions, patterns and types.
@@ -86,6 +87,24 @@ No example needs an unsupported feature. `examples/first_program` is a program. 
 | PB-9 | The same source built and packed twice | Identical files | Identical files |
 | PB-10 | The container in the release program | `L-SIG` | `L-SIG` |
 
+## Starting test programs
+
+`tools/segl-compiler/tests/loader.rs` and `tools/segl-loader/src/tests.rs` cover section 16.9. Run the second set with `cargo test --locked` in `tools/segl-loader`. Its 10 tests passed on Linux 7.0, where unprivileged user namespaces, Landlock and seccomp are available. `RUN-4` is also checked for every refusal in `tools/segl-container/tests/container.rs` and `signing.rs`. `RUN-10` is also in `tools/segl-container/tests/release.rs`.
+
+| ID | Case | Expected | Actual |
+|---|---|---|---|
+| RUN-1 | `examples/first_program` | Exit code 0, rollback protection reported unavailable | Exit code 0, rollback protection reported unavailable |
+| RUN-2 | `main` returns `Err` | Exit code 1 | Exit code 1 |
+| RUN-3 | `main` faults | Exit code 1 and the fault report | Exit code 1 and the fault report |
+| RUN-4 | Any container that `verify` refuses | Same code, nothing started | Same code, nothing started |
+| RUN-5 | Container with a permission, dependency or bridge, or a service or library | Exit code 2, nothing started | Exit code 2, nothing started |
+| RUN-6 | Program opens a file, creates a socket or process, starts another program, uses `ptrace`, maps writable and executable memory, or writes to an inherited descriptor | Ended by the sandbox, exit code 5 | Ended by the sandbox, exit code 5 |
+| RUN-7 | Program looks at its environment and arguments | None | None |
+| RUN-8 | One sandbox layer missing | `L-SANDBOX`, exit code 3 | `L-SANDBOX`, exit code 3 |
+| RUN-9 | Container file changed after it was read | The verified program runs | The verified program runs |
+| RUN-10 | `segl run` in the release program | Exit code 2 | Exit code 2 |
+
+On a computer that does not allow the sandbox, these tests check only the refusal and print `NOT RUN`. The refusal on such a computer was not observed here. `RUN-8` imitates a missing layer in test code.
 
 ## Supported
 
@@ -117,7 +136,7 @@ These give `not supported yet` with a position and exit code 1.
 ## Other limits
 
 - `C6` (`E0404`) is checked only with `seglc check --previous`. It compares `pre` and `post` only.
-- Built programs are unsigned and not sandboxed. Only `segl-test` packs them, and only programs. A build record is not signed (`J20`). There is no loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
+- Built programs are unsigned and not sandboxed when started directly. Only `segl-test` packs them, and only programs. A build record is not signed (`J20`). The only sandbox is the one `segl-test run` applies to test programs without permissions, dependencies or bridges. It has had no independent review and stores no version counter. There is no release loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
 - `seglc` has no `--json` and does not run files in a project's `tests/` folder.
 - `seglc test` uses the interpreter.
 - `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code (`V101`). The tests reach only the frame and instruction limits.

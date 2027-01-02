@@ -119,9 +119,9 @@ The same language is intended for small devices, servers and desktop computers. 
 
 - The compiler checks the limits on numbers, contracts, ownership, expected problems and simple generics. It builds programs for Linux on 64-bit PCs.
 - A built program can be put into a test container and signed with a test key. The tools can check that container. [A first program in a test container](first-program.md) shows the steps.
-- Programs built by the compiler are not signed or confined by the compiler itself. Nothing starts a program from a container yet.
+- Programs built by the compiler are not signed or confined by the compiler itself. The test tool can start such a container in a sandbox, a confined space where the program cannot open files, use the network or start other programs. This works only for test programs that ask for no permissions. Nobody independent has reviewed that sandbox.
 
-Tasks, secrets, permissions, bridges, the loader and the supervisor have not been built.
+Tasks, secrets, permissions, bridges, the release loader and the supervisor have not been built.
 
 ## What Segl cannot do
 

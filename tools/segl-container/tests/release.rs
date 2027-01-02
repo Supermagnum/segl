@@ -57,3 +57,13 @@ fn release_version_has_no_test_mark() {
     assert!(!out.contains("test"));
     assert!(!err.contains("TEST BUILD"));
 }
+
+#[test]
+fn run10_release_has_no_run() {
+    let output = Command::new(env!("CARGO_BIN_EXE_segl"))
+        .args(["run", "x.sbx", "--policy", "p", "--root-key", "k"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown command"));
+}
