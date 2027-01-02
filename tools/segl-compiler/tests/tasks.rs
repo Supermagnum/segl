@@ -2,19 +2,18 @@
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
 use std::fs;
-use std::io::Read;
+mod common;
+
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 use segl_compiler::native::{link_tests, Entry};
 use segl_compiler::sir::*;
 use segl_compiler::{lower_path, recheck, run_in_order, End, Order};
 
-/// Runs of each native test and the time each may take.
+/// Runs of each native test. `common::start` limits each to 10 seconds.
 const RUNS: usize = 5;
-const LIMIT: Duration = Duration::from_secs(10);
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -53,32 +52,9 @@ fn entries(p: &Program) -> Vec<usize> {
 }
 
 fn native(exe: &Path, n: usize) -> End {
-    let mut c = loop {
-        match Command::new(exe)
-            .arg(n.to_string())
-            .stderr(Stdio::piped())
-            .spawn()
-        {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::yield_now()
-            }
-            r => break r.unwrap(),
-        }
-    };
-    let t = Instant::now();
-    let st = loop {
-        if let Some(s) = c.try_wait().unwrap() {
-            break s;
-        }
-        if t.elapsed() > LIMIT {
-            c.kill().unwrap();
-            c.wait().unwrap();
-            panic!("time limit reached");
-        }
-        std::thread::sleep(Duration::from_millis(1));
-    };
-    let mut err = String::new();
-    c.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    let o = common::start(Command::new(exe).arg(n.to_string())).unwrap();
+    let st = o.status;
+    let err = String::from_utf8(o.stderr).unwrap();
     match (st.code(), err.trim_end()) {
         (Some(0), "") => End::Normal,
         (Some(1), "") => End::Failed,
@@ -328,14 +304,9 @@ fn threads_cannot_be_created_after_the_seal() {
             "rt.o",
             "p.o",
         ]));
-        let st = loop {
-            match Command::new(t.0.join("out")).status() {
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                    std::thread::yield_now()
-                }
-                r => break r.unwrap(),
-            }
-        };
+        let st = common::start(&mut Command::new(t.0.join("out")))
+            .unwrap()
+            .status;
         if seal {
             assert_eq!(st.signal(), Some(31));
         } else {

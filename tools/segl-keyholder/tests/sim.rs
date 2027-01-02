@@ -464,11 +464,19 @@ fn release_build_refuses_simulation() {
         .unwrap()
         .success());
     let go = |profile: &str| {
-        Command::new(&exe)
-            .env("CARGO_FEATURE_SIMULATED", "1")
-            .env("PROFILE", profile)
-            .output()
-            .unwrap()
+        let mut c = Command::new(&exe);
+        c.env("CARGO_FEATURE_SIMULATED", "1")
+            .env("PROFILE", profile);
+        // Another test's child may briefly hold the new file open.
+        for _ in 0..500 {
+            match c.output() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    thread::sleep(std::time::Duration::from_millis(10));
+                }
+                r => return r.unwrap(),
+            }
+        }
+        c.output().unwrap()
     };
     assert!(go("debug").status.success());
     let o = go("release");

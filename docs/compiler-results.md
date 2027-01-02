@@ -34,7 +34,7 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/loader.rs` | 9 | 9 |
-| `tools/segl-compiler/tests/native.rs` | 14 | 14 |
+| `tools/segl-compiler/tests/native.rs` | 16 | 16 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/pack.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
@@ -43,7 +43,7 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/suite.rs` | 18 | 18 |
 | `tools/segl-compiler/tests/tasks.rs` | 11 | 11 |
 
-All 112 Rust tests passed. None was ignored.
+All 114 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them, except native programs with tasks (see Other limits). A test with its `drop` removed is caught.

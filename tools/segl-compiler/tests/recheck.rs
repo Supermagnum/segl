@@ -1,5 +1,7 @@
 //! The second check on finished SIR, unreachable code, drop order and leaks.
 
+mod common;
+
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -494,14 +496,7 @@ fn drops_run_in_reverse_order() {
     assert_eq!(trace(&p, i).unwrap().drops, want);
     let exe = t.0.join("traced");
     link_traced(&p, &[Entry(i)], &exe).unwrap();
-    let o = loop {
-        match Command::new(&exe).output() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::yield_now()
-            }
-            r => break r.unwrap(),
-        }
-    };
+    let o = common::start(&mut Command::new(&exe)).unwrap();
     assert!(o.status.success());
     let got: Vec<String> = String::from_utf8(o.stderr)
         .unwrap()

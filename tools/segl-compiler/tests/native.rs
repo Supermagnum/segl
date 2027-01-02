@@ -1,6 +1,7 @@
 //! Machine code must give the same result as the interpreter.
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+mod common;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -52,17 +53,7 @@ fn outcome(o: std::process::Output) -> Result<End, String> {
     }
 }
 
-/// Another thread may briefly hold the file open between fork and exec.
-fn start(c: &mut Command) -> std::io::Result<std::process::Output> {
-    loop {
-        match c.output() {
-            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                std::thread::yield_now()
-            }
-            r => return r,
-        }
-    }
-}
+use common::start;
 
 /// Runs every test and `main` both ways. Returns the number of runs.
 fn compare(prog: &Program) -> Result<usize, String> {
@@ -87,17 +78,7 @@ fn compare(prog: &Program) -> Result<usize, String> {
     let exe = t.0.join("prog");
     link_tests(prog, &entries, &exe).map_err(show)?;
     for (i, w) in want.iter().enumerate() {
-        let o = if prog.needs_tasks() {
-            start(
-                Command::new("timeout")
-                    .args(["-s", "KILL", "10"])
-                    .arg(&exe)
-                    .arg(i.to_string()),
-            )
-        } else {
-            start(Command::new(&exe).arg(i.to_string()))
-        }
-        .map_err(|e| e.to_string())?;
+        let o = start(Command::new(&exe).arg(i.to_string())).map_err(|e| e.to_string())?;
         let got = outcome(o)?;
         if got != *w {
             return Err(format!("entry {i}: interpreter {w:?}, native {got:?}"));
@@ -484,4 +465,36 @@ fn nan_has_one_bit_pattern() {
         assert!(run_sir(&p).unwrap().iter().all(|r| r.ok));
         assert_eq!(compare(&p), Ok(1));
     }
+}
+
+#[test]
+fn start_waits_while_the_file_is_busy() {
+    use std::time::Duration;
+    let t = Tmp::new();
+    let exe = t.0.join("prog");
+    let p = source(&t, "test \"t\" is\nassert(true)\nend");
+    link_tests(&p, &[Entry(0)], &exe).unwrap();
+    let hold = || fs::OpenOptions::new().append(true).open(&exe).unwrap();
+
+    let f = hold();
+    let limit = Duration::from_secs(10);
+    let e = common::start_within(&mut Command::new(&exe), 3, limit).unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::ExecutableFileBusy);
+
+    let h = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(50));
+        drop(f);
+    });
+    assert_eq!(
+        outcome(start(&mut Command::new(&exe)).unwrap()),
+        Ok(End::Normal)
+    );
+    h.join().unwrap();
+}
+
+#[test]
+fn start_stops_a_program_at_the_time_limit() {
+    let limit = std::time::Duration::from_millis(50);
+    let e = common::start_within(Command::new("sleep").arg("30"), 1, limit).unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::TimedOut);
 }
