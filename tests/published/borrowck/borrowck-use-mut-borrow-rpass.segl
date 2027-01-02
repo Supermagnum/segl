@@ -1,0 +1,19 @@
+-- from: tests/ui/borrowck/borrowck-use-mut-borrow-rpass.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M28
+container body Test
+   type Rec is record
+      a: i32
+      b: i32
+   end
+   fn take(n: i32) is
+   end
+   fn f() is
+      let mut x := Rec { a: 1, b: 2 }
+      let p := &mut x.b
+      take(x.a)
+      *p := 3
+   end
+end

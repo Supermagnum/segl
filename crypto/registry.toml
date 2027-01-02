@@ -315,7 +315,7 @@ use = "hash"
 status = "proposed"
 quantum_resistant = true
 cipher_set = "member"
-# K4, test builds only (K28): sha3 0.12.0. No audit found. The FIPS 202 example for "abc" matched.
+# K4, test builds only (K28): sha3 0.12.0. No audit found. The FIPS 202 example for "abc" and 86 ACVP vectors matched. See docs/published-tests.md.
 
 [[algorithm.review]]
 organization = "NIST"

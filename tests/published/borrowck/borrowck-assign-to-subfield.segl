@@ -1,0 +1,19 @@
+-- from: tests/ui/borrowck/borrowck-assign-to-subfield.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M1
+container body Test
+   type Inner is record
+      a: i32
+   end
+   type Outer is record
+      a: i32
+      w: Inner
+   end
+   fn f() is
+      let mut p := Outer { a: 1, w: Inner { a: 1 } }
+      p.a := 2
+      p.w.a := 2
+   end
+end

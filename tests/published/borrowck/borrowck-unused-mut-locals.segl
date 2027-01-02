@@ -1,0 +1,13 @@
+-- from: tests/ui/borrowck/borrowck-unused-mut-locals.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: E0201
+-- rule: M30
+container body Test
+   type Rec is record
+      n: i32
+   end
+   type Wrap is record
+      ed: &mut Rec
+   end
+end

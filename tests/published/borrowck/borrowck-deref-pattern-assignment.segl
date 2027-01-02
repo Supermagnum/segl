@@ -1,0 +1,12 @@
+-- from: tests/ui/borrowck/borrowck-deref-pattern-assignment.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: V50
+container body Test
+   fn f(num_ref: &u32) -> u32 is
+      let num := *num_ref
+      num *= 2
+      return num
+   end
+end

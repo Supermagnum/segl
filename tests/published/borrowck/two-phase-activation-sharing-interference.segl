@@ -1,0 +1,16 @@
+-- from: tests/ui/borrowck/two-phase-activation-sharing-interference.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: M25
+container body Test
+   fn read(r: &i32) is
+   end
+   fn f() is
+      let mut x := 3
+      let y := &mut x
+      let z := &x
+      *y += 1
+      read(z)
+   end
+end

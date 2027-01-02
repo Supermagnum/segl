@@ -1,0 +1,14 @@
+-- from: tests/ui/borrowck/borrowck-unary-move.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: M26
+container body Test
+   fn free(x: String) is
+   end
+   fn foo(x: String) -> usize is
+      let y := &x
+      free(x)
+      return y.len()
+   end
+end

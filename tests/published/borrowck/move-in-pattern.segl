@@ -1,0 +1,17 @@
+-- from: tests/ui/borrowck/move-in-pattern.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0301
+-- rule: M1, M27
+container body Test
+   fn foo(o: Option<String>) is
+   end
+   fn f() is
+      let s := Some(String.new())
+      match s is
+      when Some(x) => let y := x
+      when None => ()
+      end
+      foo(s)
+   end
+end

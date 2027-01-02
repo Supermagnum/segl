@@ -1,0 +1,16 @@
+-- from: tests/ui/borrowck/borrowck-reinit.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0301
+-- rule: M1, V53
+container body Test
+   fn take(s: String) is
+   end
+   fn f() is
+      let mut x := String.new()
+      let u := x
+      x := String.new()
+      take(x)
+      let w := (1, x)
+   end
+end

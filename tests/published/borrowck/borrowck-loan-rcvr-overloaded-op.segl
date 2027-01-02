@@ -1,0 +1,22 @@
+-- from: tests/ui/borrowck/borrowck-loan-rcvr-overloaded-op.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: M25
+container body Test
+   type Point is record
+      x: i32
+      y: i32
+   end
+   impl Point
+      fn times(&self, z: i32) -> i32 is
+         return self.x * self.y * z
+      end
+   end
+   fn b() is
+      let mut p := Point { x: 3, y: 4 }
+      let q := &mut p
+      let t := p.times(3)
+      q.x += 1
+   end
+end

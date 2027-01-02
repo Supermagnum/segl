@@ -1,0 +1,22 @@
+-- from: tests/ui/borrowck/issue-54499-field-mutation-of-moved-out-with-mut.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0301
+-- rule: M1
+container body Test
+   type Rec is record
+      n: i32
+   end
+   type Pair is record
+      x: Rec
+      y: i32
+   end
+   fn take(p: Pair) is
+   end
+   fn f() is
+      let mut v := Pair { x: Rec { n: 0 }, y: 0 }
+      take(v)
+      v.x := Rec { n: 1 }
+      v.y := 2
+   end
+end

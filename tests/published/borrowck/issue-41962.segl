@@ -1,0 +1,15 @@
+-- from: tests/ui/borrowck/issue-41962.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0301
+-- rule: M1, M27
+container body Test
+   fn f(maybe: Option<String>) is
+      loop
+         match maybe is
+         when Some(thing) => ()
+         when None => ()
+         end
+      end
+   end
+end

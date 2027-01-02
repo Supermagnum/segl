@@ -1,0 +1,17 @@
+-- from: tests/ui/borrowck/borrowck-lend-flow-match.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: M26
+container body Test
+   fn f() is
+      let mut x: Option<i32> := None
+      match x is
+      when None => x := Some(0)
+      when Some(_) =>
+         let r := &x
+         x := Some(1)
+         let s := r
+      end
+   end
+end

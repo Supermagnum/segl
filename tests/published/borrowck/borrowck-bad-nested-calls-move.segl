@@ -1,0 +1,14 @@
+-- from: tests/ui/borrowck/borrowck-bad-nested-calls-move.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: M26
+container body Test
+   fn add(v: &String, w: String) -> usize is
+      return v.len() + w.len()
+   end
+   fn f() is
+      let a := String.new()
+      let r := add(&a, a)
+   end
+end

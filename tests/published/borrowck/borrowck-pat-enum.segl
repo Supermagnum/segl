@@ -1,0 +1,21 @@
+-- from: tests/ui/borrowck/borrowck-pat-enum.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: V57
+container body Test
+   fn impure(i: i32) is
+   end
+   fn shared(v: &Option<i32>) is
+      match *v is
+      when Some(i) => impure(i)
+      when None => ()
+      end
+   end
+   fn unique(v: &mut Option<i32>) is
+      match *v is
+      when Some(i) => impure(i)
+      when None => ()
+      end
+   end
+end

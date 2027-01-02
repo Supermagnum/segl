@@ -1,0 +1,29 @@
+-- from: tests/ui/borrowck/borrowck-assign-comp.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: M26
+container body Test
+   type Point is record
+      x: i32
+      y: i32
+   end
+   fn a() is
+      let mut p := Point { x: 3, y: 4 }
+      let q := &p
+      p.x := 5
+      let r := q.x
+   end
+   fn c() is
+      let mut p := Point { x: 3, y: 4 }
+      let q := &p.y
+      p := Point { x: 5, y: 7 }
+      let r := *q
+   end
+   fn d() is
+      let mut p := Point { x: 3, y: 4 }
+      let q := &p.y
+      p.y := 5
+      let r := *q
+   end
+end

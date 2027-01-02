@@ -1,0 +1,14 @@
+-- from: tests/ui/borrowck/borrowed-pointer-in-struct-5884.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: E0201
+-- rule: M30
+container body Test
+   type Foo is record
+      a: i32
+   end
+   type Bar is record
+      a: Option<i32>
+      b: &Foo
+   end
+end

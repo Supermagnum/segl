@@ -1,0 +1,25 @@
+-- from: tests/ui/borrowck/issue-81365-5.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: M4, M26
+container body Test
+   type Target is record
+      inner: bool
+   end
+   type Holder is record
+      target: Target
+      other: bool
+   end
+   impl Holder
+      fn view(&self) -> &Target is
+         return &self.target
+      end
+      fn bad(&mut self) is
+         let seen := self.view()
+         let first := &seen.inner
+         self.other := true
+         let g := *first
+      end
+   end
+end

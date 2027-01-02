@@ -1,0 +1,24 @@
+-- from: tests/ui/borrowck/borrowck-rvalues-mutable.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M4, M24
+container body Test
+   type Counter is record
+      value: usize
+   end
+   impl Counter
+      fn inc(&mut self) -> &mut Counter is
+         self.value += 1
+         return self
+      end
+      fn read(&self) -> usize is
+         return self.value
+      end
+   end
+   fn f() is
+      let mut c := Counter { value: 22 }
+      let v := c.inc().inc().read()
+      assert(v == 24)
+   end
+end

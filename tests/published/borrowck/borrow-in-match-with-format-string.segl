@@ -1,0 +1,22 @@
+-- from: tests/ui/borrowck/borrow-in-match-with-format-string.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M4
+container body Test
+   type Item is record
+      n: i32
+   end
+   impl Item
+      fn method(&mut self, arg: str) -> Result<usize, str> is
+         return Ok(2)
+      end
+      fn check(&mut self) -> Result<usize, str> is
+         let s := String.from("abcde")
+         match self.method(s.as_str()) is
+         when Ok(r) => return Ok(r)
+         when Err(e) => return Err(e)
+         end
+      end
+   end
+end

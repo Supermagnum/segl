@@ -1,0 +1,16 @@
+-- from: tests/ui/borrowck/borrow-checker-lifetime-error-46471.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0303
+-- rule: M3
+container body Test
+   fn f(c: bool) is
+      let mut outer := 1
+      let mut y := &mut outer
+      if c then
+         let mut z := 0
+         y := &mut z
+      end
+      let w := *y
+   end
+end

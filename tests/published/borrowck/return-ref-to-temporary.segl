@@ -1,0 +1,10 @@
+-- from: tests/ui/borrowck/return-ref-to-temporary.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0303
+-- rule: M17, M31
+container body Test
+   fn bar() -> &mut u32 is
+      return &mut 4
+   end
+end

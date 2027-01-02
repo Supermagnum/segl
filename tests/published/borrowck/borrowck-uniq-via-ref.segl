@@ -1,0 +1,21 @@
+-- from: tests/ui/borrowck/borrowck-uniq-via-ref.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M2, V51
+container body Test
+   type Inner is record
+      h: i32
+   end
+   type Outer is record
+      g: Inner
+   end
+   fn borrow(v: &i32) is
+   end
+   fn m(v: &mut Outer) is
+      borrow(&v.g.h)
+   end
+   fn s(v: &Outer) is
+      borrow(&v.g.h)
+   end
+end

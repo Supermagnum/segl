@@ -72,6 +72,24 @@ fn extra(h: &Head, key: &[u8], ctx: &[u8], data: &[u8]) -> Answer {
         104 => loop {
             std::hint::spin_loop();
         },
+        // RFC 5869 has vectors only for SHA-2 and SHA-1.
+        105 if h.count <= 4096 => {
+            let mut o = Wiped::new(h.count);
+            kdf(c"HKDF(SHA-256)", key, ctx, data, &mut o.0)?;
+            Ok(o)
+        }
+        106 => {
+            let mut m = botan::MsgAuthCode::new("HMAC(SHA-3(512))").map_err(|_| FAILED)?;
+            m.set_key(key).map_err(|_| FAILED)?;
+            m.update(data).map_err(|_| FAILED)?;
+            Ok(Wiped(m.finish().map_err(|_| FAILED)?))
+        }
+        107 if (1..=4096).contains(&h.count) => {
+            let name = format!("SHAKE-256({})", h.count * 8);
+            let mut f = botan::HashFunction::new(name.as_str()).map_err(|_| FAILED)?;
+            f.update(data).map_err(|_| FAILED)?;
+            Ok(Wiped(f.finish().map_err(|_| FAILED)?))
+        }
         _ => Err(FAILED),
     }
 }

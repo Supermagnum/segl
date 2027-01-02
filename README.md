@@ -19,7 +19,7 @@ Status: the specification is a draft, version 0.16.0. `seglc` in `tools/segl-com
 - Segl is a draft. Don't use it to protect real data or real systems.
 - No independent person has reviewed the code or the design. The code was written and checked with AI tools.
 - The project has one maintainer, so release signing is blocked.
-- Published tests are used. They show correct calculation, not a safe design.
+- Published tests are used. They show correct calculation, not a safe design. See [docs/published-tests.md](docs/published-tests.md).
 - Reviewers are welcome. [docs/review-guide.md](docs/review-guide.md) says where to look. These parts need review first:
   1. Ownership checker
   2. OpenPGP parser

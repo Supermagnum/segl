@@ -1,0 +1,13 @@
+-- from: tests/ui/borrowck/borrowck-consume-unsize-vec.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0301
+-- rule: M1
+container body Test
+   fn consume(b: Vec<i32>) is
+   end
+   fn foo(b: Vec<i32>) is
+      consume(b)
+      consume(b)
+   end
+end

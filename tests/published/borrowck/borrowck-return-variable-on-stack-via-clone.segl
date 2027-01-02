@@ -1,0 +1,13 @@
+-- from: tests/ui/borrowck/borrowck-return-variable-on-stack-via-clone.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0303
+-- rule: M3, M31
+container body Test
+   fn same(r: &i32) -> &i32 is
+      return r
+   end
+   fn leak(r: &i32, x: i32) -> &i32 is
+      return same(&x)
+   end
+end

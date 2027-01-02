@@ -1,0 +1,12 @@
+-- from: tests/ui/borrowck/many-mutable-borrows.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: V50
+container body Test
+   fn f() is
+      let v: Vec<i32> := Vec.new()
+      v.push(0)
+      v.push(0)
+   end
+end

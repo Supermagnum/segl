@@ -1,0 +1,18 @@
+-- from: tests/ui/borrowck/borrowck-binding-mutbl.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: V51
+container body Test
+   type Holder is record
+      v: Vec<i32>
+   end
+   fn impure(v: &Vec<i32>) is
+   end
+   fn f() is
+      let mut x := Holder { v: Vec.new() }
+      x.v.push(3)
+      let v := &mut x.v
+      impure(v)
+   end
+end

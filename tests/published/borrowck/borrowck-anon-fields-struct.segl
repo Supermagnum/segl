@@ -1,0 +1,25 @@
+-- from: tests/ui/borrowck/borrowck-anon-fields-struct.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: M25
+container body Test
+   type Y is record
+      p: i32
+      q: i32
+   end
+   fn distinct() is
+      let mut y := Y { p: 1, q: 2 }
+      let a := &mut y.p
+      let b := &mut y.q
+      *a += 1
+      *b += 1
+   end
+   fn same() is
+      let mut y := Y { p: 1, q: 2 }
+      let a := &mut y.p
+      let b := &mut y.p
+      *a += 1
+      *b += 1
+   end
+end

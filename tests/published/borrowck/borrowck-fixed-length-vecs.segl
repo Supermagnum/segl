@@ -1,0 +1,12 @@
+-- from: tests/ui/borrowck/borrowck-fixed-length-vecs.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M2
+container body Test
+   fn f() is
+      let x := [22]
+      let y := &x[0]
+      assert(*y == 22)
+   end
+end

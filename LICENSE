@@ -59,6 +59,8 @@ Not covered
   The licence texts in LICENSES/ keep their own terms.
   The files in tools/segl-crypto-trial/tests/vectors/ come from other
   projects. Each file names its source and licence.
+  The files in tests/published/ mostly come from other projects.
+  tests/published/SOURCES.tsv names the source and licence of each file.
 
 Programs built by seglc
 

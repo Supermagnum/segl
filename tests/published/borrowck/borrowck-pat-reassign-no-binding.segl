@@ -1,0 +1,18 @@
+-- from: tests/ui/borrowck/borrowck-pat-reassign-no-binding.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M1, V53
+container body Test
+   fn f() is
+      let mut x: Option<i32> := None
+      match x is
+      when None => x := Some(0)
+      when Some(_) => ()
+      end
+      match x is
+      when Some(v) => assert(v == 0)
+      when None => assert(false)
+      end
+   end
+end

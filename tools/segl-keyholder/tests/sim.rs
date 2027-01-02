@@ -497,3 +497,44 @@ fn shutdown_is_forced_after_30_seconds() {
     assert_eq!(s.shutdown_tick(), Action::ForceShutdown);
     assert_eq!(s.shutdown_tick(), Action::None);
 }
+
+/// One block through the kernel's `ecb(camellia)`. Python is used because
+/// this crate has no `unsafe` code for such a socket.
+const KERNEL_CAMELLIA: &str = r#"
+import socket, sys
+key, block, op = bytes.fromhex(sys.argv[1]), bytes.fromhex(sys.argv[2]), int(sys.argv[3])
+try:
+    s = socket.socket(socket.AF_ALG, socket.SOCK_SEQPACKET, 0)
+    s.bind(("skcipher", "ecb(camellia)"))
+except OSError as e:
+    print(e)
+    sys.exit(77)
+s.setsockopt(socket.SOL_ALG, socket.ALG_SET_KEY, key)
+c, _ = s.accept()
+c.sendmsg_afalg([block], op=socket.ALG_OP_DECRYPT if op else socket.ALG_OP_ENCRYPT)
+print(c.recv(16).hex())
+"#;
+
+/// RFC 3713 appendix A through the Linux kernel.
+#[test]
+fn rfc3713_camellia_through_the_kernel() {
+    if !installed("python3") {
+        return;
+    }
+    let cases = include_str!("../../../tests/published/rfc3713.vec");
+    assert_eq!(cases.lines().count(), 3);
+    for l in cases.lines() {
+        let f: Vec<&str> = l.split(' ').collect();
+        for (op, input, want) in [("0", f[2], f[3]), ("1", f[3], f[2])] {
+            let mut c = Command::new("python3");
+            let o = run(c.args(["-I", "-c", KERNEL_CAMELLIA, f[1], input, op]), b"");
+            let got = String::from_utf8_lossy(&o.stdout);
+            if o.status.code() == Some(77) {
+                eprintln!("NOT RUN: the kernel offers no ecb(camellia): {got}");
+                return;
+            }
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            assert_eq!(got.trim(), want, "{} bits", f[0]);
+        }
+    }
+}

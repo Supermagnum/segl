@@ -1,0 +1,15 @@
+-- from: tests/ui/borrowck/borrowck-lend-args.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M2, V51
+container body Test
+   fn borrow(v: &i32) is
+   end
+   fn from_arg(v: i32) is
+      borrow(&v)
+   end
+   fn from_mut(v: &mut i32) is
+      borrow(&*v)
+   end
+end

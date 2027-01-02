@@ -609,6 +609,16 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V294 | `segl-crypto-vectors` is a Cargo example, which `cargo test` builds and `cargo build` skips (`J80`). | Provisional |
 | V295 | A linker of our own is taken up again when the recorded `ld` proves too hard to match on other computers (`J16`). | Provisional |
 | V296 | The test for the security status is `tools/segl-compiler/tests/status.rs`. It requires each statement and each part to review. | Provisional |
+| V297 | Published test files are in `tests/published/`. `SOURCES.tsv` lists each one, and a test refuses a changed or unlisted file. | Provisional |
+| V298 | The values are copied into line files (`.vec`). The large ACVP originals are not stored. Only their commit is recorded. | Provisional |
+| V299 | `segl-crypto-vectors` also offers HKDF-SHA-256 for RFC 5869, HMAC-SHA3-512 and SHAKE256. The pinned broker has none of them. | Provisional |
+| V300 | Cases that the interface cannot express, such as bit lengths and wrong nonce or signature lengths, are counted as not used. | Provisional |
+| V301 | HMAC-SHA3-512 uses the four NIST example values. For HKDF-SHA3-512 the ACVP inputs are joined as the ACVP pattern says. | Provisional |
+| V302 | FrodoKEM is tested by calling Botan directly with the first known answer, because no Segl tool uses it. | Provisional |
+| V303 | Camellia is tested through the kernel with `python3`. A missing `python3` or kernel interface skips the test with `NOT RUN`. | Provisional |
+| V304 | CBOR examples are judged by the decoder of manifests and trust policies. Negative integers count as accepted there. | Provisional |
+| V305 | The Sequoia signature is expected to be refused under `S6`. The test checks its ECDSA value separately. | Provisional |
+| V306 | The Rust borrow checker cases are adapted by hand. A refused case must give the error code chosen beforehand. | Provisional |
 
 ## Crates used by the compiler
 

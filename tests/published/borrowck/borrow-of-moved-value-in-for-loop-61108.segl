@@ -1,0 +1,15 @@
+-- from: tests/ui/borrowck/borrow-of-moved-value-in-for-loop-61108.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: ok
+-- rule: G16, V56
+container body Test
+   fn f() is
+      let mut letters: Vec<u8> := Vec.new()
+      letters.push(101)
+      for l in letters loop
+         let seen := *l
+      end
+      letters.push(115)
+   end
+end

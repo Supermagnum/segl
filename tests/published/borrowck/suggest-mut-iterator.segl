@@ -1,0 +1,22 @@
+-- from: tests/ui/borrowck/suggest-mut-iterator.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: G16, V50
+container body Test
+   type Item is record
+      a: u32
+   end
+   impl Item
+      fn add(&mut self, value: u32) is
+         self.a += value
+      end
+   end
+   fn f() is
+      let mut items: Vec<Item> := Vec.new()
+      items.push(Item { a: 1 })
+      for item in items loop
+         item.add(2)
+      end
+   end
+end

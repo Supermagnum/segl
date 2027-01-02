@@ -1,0 +1,20 @@
+-- from: tests/ui/borrowck/borrowck-mut-vec-as-imm-slice.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M2
+container body Test
+   fn want(v: &[i32]) -> i32 is
+      let mut sum := 0
+      for i in v loop
+         sum += *i
+      end
+      return sum
+   end
+   fn has(v: [i32; 3]) -> i32 is
+      return want(&v)
+   end
+   fn f() is
+      assert(has([1, 2, 3]) == 6)
+   end
+end

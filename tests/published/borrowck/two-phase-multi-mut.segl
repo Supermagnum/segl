@@ -1,0 +1,18 @@
+-- from: tests/ui/borrowck/two-phase-multi-mut.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: M25
+container body Test
+   type Foo is record
+      n: i32
+   end
+   impl Foo
+      fn method(&mut self, foo: &mut Foo) is
+      end
+   end
+   fn f() is
+      let mut foo := Foo { n: 0 }
+      foo.method(&mut foo)
+   end
+end

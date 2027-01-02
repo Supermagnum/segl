@@ -46,6 +46,8 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `docs/compiler-results.md` | Compiler test results and unsupported features. |
 | `docs/ownership-review.md` | Where `seglc` enforces `M1` to `M32`, for a human reviewer. |
 | `docs/review-guide.md` | Guide for a volunteer reviewer. No independent review has happened. |
+| `docs/published-tests.md` | Results of tests with published answers, and what has none. |
+| `tests/published/` | Published test files. `SOURCES.tsv` gives source, version, licence and SHA3-512. Never change an expected answer. |
 | `docs/releasing.md` | How a compiler release would be built and signed. |
 | `docs/test-signing-results.md` | Container tool test results. This does not approve any algorithm. |
 | `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |

@@ -1,0 +1,17 @@
+-- from: tests/ui/borrowck/string-borrowing-pattern-matching-11869.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M4, M33
+container body Test
+   type Rec is record
+      a: String
+   end
+   fn borrow(binding: &Rec) -> str is
+      match binding.a.as_str() is
+      when "in" => return "in_"
+      when "ref" => return "ref_"
+      when ident => return ident
+      end
+   end
+end

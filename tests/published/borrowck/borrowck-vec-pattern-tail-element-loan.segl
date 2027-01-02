@@ -1,0 +1,12 @@
+-- from: tests/ui/borrowck/borrowck-vec-pattern-tail-element-loan.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0303
+-- rule: M3, M31
+container body Test
+   fn a(r: &i32) -> &i32 is
+      let v := [1, 2, 3, 4]
+      let tail := v[1 .. 3]
+      return &tail[0]
+   end
+end

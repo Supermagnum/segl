@@ -1,0 +1,20 @@
+-- from: tests/ui/borrowck/issue-91206.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: V50
+container body Test
+   type Client is record
+      v: Vec<usize>
+   end
+   impl Client
+      fn inner(&self) -> &Vec<usize> is
+         return &self.v
+      end
+   end
+   fn f() is
+      let c := Client { v: Vec.new() }
+      let inner := c.inner()
+      inner.clear()
+   end
+end

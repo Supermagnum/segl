@@ -1,0 +1,20 @@
+-- from: tests/ui/borrowck/ownership-struct-update-moved-error.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0301
+-- rule: M1, M34
+container body Test
+   type Mine is record
+      text: String
+   end
+   impl Mine
+      fn again(self) -> Mine is
+         return self
+      end
+   end
+   fn f() is
+      let start := Mine { text: String.from("Foo") }
+      let done := start.again()
+      let n := start.text.len()
+   end
+end

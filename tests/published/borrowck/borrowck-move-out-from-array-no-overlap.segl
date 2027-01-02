@@ -1,0 +1,12 @@
+-- from: tests/ui/borrowck/borrowck-move-out-from-array-no-overlap.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: E0301
+-- rule: M28, V53
+container body Test
+   fn f() is
+      let a := [String.new(), String.new(), String.new()]
+      let x := a[2]
+      let y := a[1]
+   end
+end

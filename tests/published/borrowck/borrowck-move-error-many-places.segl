@@ -1,0 +1,17 @@
+-- from: tests/ui/borrowck/borrowck-move-error-many-places.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0301
+-- rule: V53, V57
+container body Test
+   type Foo is enum
+      One(a: String, b: String)
+      Two(a: String)
+   end
+   fn f(e: &Foo) is
+      match *e is
+      when Foo.One(a, b) => ()
+      when Foo.Two(a) => ()
+      end
+   end
+end

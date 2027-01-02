@@ -1,0 +1,15 @@
+-- from: tests/ui/borrowck/issue-92015.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: G11
+container body Test
+   fn f() is
+      let n := 0
+      let o := Some(&n)
+      match o is
+      when Some(foo) => *foo := 1
+      when None => ()
+      end
+   end
+end

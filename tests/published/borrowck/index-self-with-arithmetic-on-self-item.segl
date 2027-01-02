@@ -1,0 +1,12 @@
+-- from: tests/ui/borrowck/index-self-with-arithmetic-on-self-item.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: G11
+container body Test
+   fn f() is
+      let mut i := [1, 2, 3]
+      i[i[0]] := 0
+      i[i[0] - 1] := 0
+   end
+end

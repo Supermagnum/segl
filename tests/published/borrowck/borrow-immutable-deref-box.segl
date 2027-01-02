@@ -1,0 +1,13 @@
+-- from: tests/ui/borrowck/borrow-immutable-deref-box.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: V50
+container body Test
+   fn g(x: &mut i32) is
+   end
+   fn f() is
+      let x := 3
+      g(&mut x)
+   end
+end

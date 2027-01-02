@@ -482,3 +482,168 @@ fn j77_data_limit() {
     }
     assert!(n > 100);
 }
+
+/// One published case: fields separated by spaces, `-` for no bytes.
+fn cases(text: &str) -> Vec<Vec<&str>> {
+    text.lines().map(|l| l.split(' ').collect()).collect()
+}
+fn hex(s: &str) -> Vec<u8> {
+    if s == "-" {
+        vec![]
+    } else {
+        unhex(s)
+    }
+}
+macro_rules! published {
+    ($f:literal) => {
+        include_str!(concat!("../../../tests/published/", $f))
+    };
+}
+
+/// Returns the numbers of passed and unused cases.
+fn aead_cases(text: &str) -> (usize, usize) {
+    let mut b = B::at(vectors(), &[]);
+    let (mut passed, mut unused) = (0, 0);
+    for c in cases(text) {
+        let (k, n, ad, m, ct) = (hex(c[1]), hex(c[2]), hex(c[3]), hex(c[4]), hex(c[5]));
+        if n.len() != 12 {
+            assert_eq!(c[6], "invalid", "{}", c[0]);
+            unused += 1;
+            continue;
+        }
+        let got = b.raw(&aead(101, &k, &n, &ad, &ct));
+        if c[6] == "valid" {
+            assert_eq!(got, (0, m.clone()), "{}", c[0]);
+            assert_eq!(b.ok(&aead(100, &k, &n, &ad, &m)), ct, "{}", c[0]);
+        } else {
+            assert_eq!(c[6], "invalid");
+            assert_eq!(got, (REFUSED, vec![]), "{}", c[0]);
+        }
+        passed += 1;
+    }
+    (passed, unused)
+}
+
+#[test]
+fn pub_rfc8439() {
+    let t = published!("rfc8439.vec");
+    assert_eq!(
+        hex(cases(t)[0][4]),
+        b"Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+    );
+    assert_eq!(aead_cases(t), (2, 0));
+}
+
+#[test]
+fn pub_wycheproof_chacha20_poly1305() {
+    assert_eq!(
+        aead_cases(published!("wycheproof-chacha20-poly1305.vec")),
+        (316, 9)
+    );
+}
+
+#[test]
+fn pub_rfc9106() {
+    let mut b = B::at(vectors(), &[]);
+    let c = &cases(published!("rfc9106.vec"))[0];
+    let d = [hex(c[2]), hex(c[3]), hex(c[4])].concat();
+    assert_eq!(b.ok(&req(103, 0, 0, &hex(c[1]), b"", &d, 0)), hex(c[5]));
+}
+
+#[test]
+fn pub_rfc5869_method() {
+    let mut b = B::at(vectors(), &[]);
+    let all = cases(published!("rfc5869.vec"));
+    assert_eq!(all.len(), 3);
+    for c in all {
+        let want = hex(c[5]);
+        let r = req(
+            105,
+            0,
+            0,
+            &hex(c[2]),
+            &hex(c[3]),
+            &hex(c[4]),
+            want.len() as u32,
+        );
+        assert_eq!(b.ok(&r), want, "{}", c[0]);
+    }
+}
+
+#[test]
+fn pub_acvp_hkdf_sha3_512() {
+    let mut b = B::at(vectors(), &[]);
+    let all = cases(published!("hkdf-sha3-512.vec"));
+    assert_eq!(all.len(), 50);
+    for c in all {
+        let want = hex(c[4]);
+        let r = req(
+            102,
+            0,
+            0,
+            &hex(c[1]),
+            &hex(c[2]),
+            &hex(c[3]),
+            want.len() as u32,
+        );
+        assert_eq!(b.ok(&r), want, "{}", c[0]);
+    }
+}
+
+#[test]
+fn pub_nist_hmac_sha3_512() {
+    let mut b = B::at(vectors(), &[]);
+    let all = cases(published!("hmac-sha3-512.vec"));
+    assert_eq!(all.len(), 4);
+    for c in all {
+        let want = hex(c[3]);
+        let got = b.ok(&req(106, 0, 0, &hex(c[1]), b"", &hex(c[2]), 0));
+        assert_eq!(got[..want.len()], want, "{}", c[0]);
+    }
+}
+
+#[test]
+fn pub_acvp_shake256() {
+    let mut b = B::at(vectors(), &[]);
+    let all = cases(published!("shake256.vec"));
+    assert_eq!(all.len(), 210);
+    for c in all {
+        let want = hex(c[2]);
+        let r = req(107, 0, 0, b"", b"", &hex(c[1]), want.len() as u32);
+        assert_eq!(b.ok(&r), want, "{}", c[0]);
+    }
+}
+
+/// The pinned broker refuses every test operation.
+#[test]
+fn pub_broker_has_no_test_operations() {
+    for op in 100..=107 {
+        ends(&mut B::new(), &req(op, 0, 0, b"", b"", b"", 0));
+    }
+}
+
+/// No Segl tool uses FrodoKEM yet, so this calls Botan directly.
+#[test]
+fn pub_frodokem_known_answer() {
+    let t = published!("frodokem-1344-shake.txt");
+    let f = |n: &str| {
+        unhex(
+            t.lines()
+                .filter_map(|l| l.split_once(" = "))
+                .find(|(k, _)| *k == n)
+                .unwrap()
+                .1,
+        )
+    };
+    let der =
+        |tag: u8, b: &[u8]| [&[tag, 0x82, (b.len() >> 8) as u8, b.len() as u8][..], b].concat();
+    // Botan's identifier 1.3.6.1.4.1.25258.1.14.3.
+    let alg = [
+        0x30, 0x0d, 0x06, 0x0b, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x81, 0xc5, 0x2a, 0x01, 0x0e, 0x03,
+    ];
+    let body = [&[2, 1, 0][..], &alg, &der(4, &f("sk"))].concat();
+    let key = botan::Privkey::load_der(&der(0x30, &body)).unwrap();
+    assert_eq!(key.pubkey().unwrap().raw_bytes().unwrap(), f("pk"));
+    let d = botan::KeyDecapsulation::new(&key, "Raw").unwrap();
+    assert_eq!(d.decrypt_shared_key(&f("ct"), &[], 32).unwrap(), f("ss"));
+}

@@ -1,0 +1,9 @@
+-- from: tests/ui/borrowck/cannot-assign-borrowed-ref-in-slice.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0201
+-- rule: M30
+container body Test
+   fn f(r: &i32, to: &mut [&i32]) is
+   end
+end

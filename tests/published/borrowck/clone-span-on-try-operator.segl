@@ -1,0 +1,19 @@
+-- from: tests/ui/borrowck/clone-span-on-try-operator.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0301
+-- rule: M34, V53
+container body Test
+   type Foo is record
+      n: i32
+   end
+   impl Foo
+      fn foo(self) is
+      end
+   end
+   fn f() is
+      let o := Foo { n: 1 }
+      let foo := &o
+      (*foo).foo()
+   end
+end

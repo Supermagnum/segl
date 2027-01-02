@@ -1,0 +1,17 @@
+-- from: tests/ui/borrowck/array-disjoint-borrows-issue-135671.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: E0302
+-- rule: M29
+container body Test
+   type Item is record
+      a: i32
+      b: i32
+   end
+   fn one(inputs: &mut [Item]) is
+      let a := &mut inputs[0].a
+      let b := &mut inputs[0].b
+      *a := 0
+      *b := 1
+   end
+end

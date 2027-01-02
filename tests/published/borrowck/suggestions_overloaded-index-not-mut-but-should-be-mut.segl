@@ -1,0 +1,12 @@
+-- from: tests/ui/borrowck/suggestions/overloaded-index-not-mut-but-should-be-mut.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: fail
+-- expect: E0302
+-- rule: V50
+container body Test
+   fn f() is
+      let mut vec := [String.new(), String.new()]
+      let string := &vec[0]
+      string.push_str("test")
+   end
+end

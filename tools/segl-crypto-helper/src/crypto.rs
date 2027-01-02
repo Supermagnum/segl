@@ -110,10 +110,21 @@ pub fn aead(
 }
 
 pub fn hkdf(key: &[u8], salt: &[u8], info: &[u8], out: &mut [u8]) -> Result<(), u32> {
+    kdf(c"HKDF(SHA-3(512))", key, salt, info, out)
+}
+
+/// Only `segl-crypto-vectors` passes another name (`J80`).
+pub fn kdf(
+    name: &std::ffi::CStr,
+    key: &[u8],
+    salt: &[u8],
+    info: &[u8],
+    out: &mut [u8],
+) -> Result<(), u32> {
     // SAFETY: every pointer is valid for the length given with it.
     ok(unsafe {
         ffi::botan_kdf(
-            c"HKDF(SHA-3(512))".as_ptr(),
+            name.as_ptr(),
             out.as_mut_ptr(),
             out.len(),
             key.as_ptr(),

@@ -1,0 +1,25 @@
+-- from: tests/ui/borrowck/borrowck-scope-of-deref-issue-4666.rs
+-- Copyright (c) The Rust Project Contributors. MIT licence, see ../LICENSE-MIT-rust.
+-- rust: pass
+-- expect: ok
+-- rule: M4, M24
+container body Test
+   type Holder is record
+      x: usize
+   end
+   impl Holder
+      fn read(&self) -> &usize is
+         return &self.x
+      end
+      fn set(&mut self, x: usize) is
+         self.x := x
+      end
+   end
+   fn f() is
+      let mut h := Holder { x: 0 }
+      h.set(22)
+      let v := *h.read()
+      h.set(v + 1)
+      assert(23 == *h.read())
+   end
+end
