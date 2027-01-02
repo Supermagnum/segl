@@ -115,6 +115,19 @@ const LINK_RULES: &[Rule] = &[
     (1, &[(0, &[1, 2, LINK_FD])]),
 ];
 
+/// The connection to the crypto broker (`J75`).
+pub const CRYPTO_FD: u32 = 5;
+
+const CRYPTO_RULES: &[Rule] = &[
+    (0, &[(0, &[LINK_FD, CRYPTO_FD])]),
+    (1, &[(0, &[1, 2, LINK_FD, CRYPTO_FD])]),
+];
+
+pub fn with_crypto(tasks: bool) -> Vec<Insn> {
+    let more: &[Rule] = if tasks { TASK_RULES } else { &[] };
+    compile(CRYPTO_RULES.iter().chain(&RULES[1..]).chain(more))
+}
+
 /// Where the broker keeps a view of its own descriptors.
 pub const OWN_FD: u32 = 250;
 

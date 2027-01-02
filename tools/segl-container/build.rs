@@ -7,8 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn build(name: &str, target: &Path, out: &Path, fixed: bool) -> [u8; 64] {
-    let dir = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("..").join(name);
+fn build(krate: &str, name: &str, target: &Path, out: &Path, fixed: bool) -> [u8; 64] {
+    let dir = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("..").join(krate);
     for f in ["Cargo.toml", "Cargo.lock", "src"] {
         println!("cargo:rerun-if-changed={}", dir.join(f).display());
     }
@@ -80,11 +80,12 @@ fn main() {
     // OUT_DIR lies below <target>/<profile>/build/.
     let profile = out.ancestors().find(|p| p.file_name().is_some_and(|n| n == "build")).unwrap().parent().unwrap();
     let target = profile.parent().unwrap().join("segl-helpers");
-    let h = build("segl-crypto-helper", &target, profile, true);
-    let s = build("segl-test-signer", &target, profile, false);
+    let h = build("segl-crypto-helper", "segl-crypto-helper", &target, profile, true);
+    let c = build("segl-crypto-helper", "segl-crypto-broker", &target, profile, true);
+    let s = build("segl-test-signer", "segl-test-signer", &target, profile, false);
     fs::write(
         out.join("pinned.rs"),
-        format!("const HELPER_DIGEST: [u8; 64] = {h:?};\nconst SIGNER_DIGEST: [u8; 64] = {s:?};\nconst BUILT_IN: &str = {:?};\n", profile.to_str().unwrap()),
+        format!("const HELPER_DIGEST: [u8; 64] = {h:?};\nconst SIGNER_DIGEST: [u8; 64] = {s:?};\nconst BROKER_DIGEST: [u8; 64] = {c:?};\nconst BUILT_IN: &str = {:?};\n", profile.to_str().unwrap()),
     )
     .unwrap();
 }

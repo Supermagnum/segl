@@ -209,7 +209,7 @@ impl Cx {
         };
         let target = parts.join(".");
         let Some(t) = self.gen.types.get(&target).cloned() else {
-            if self.types.contains_key(&target) || BUILTINS.contains(&target.as_str()) {
+            if self.types.contains_key(&target) || is_builtin(&target) {
                 return shape_err();
             }
             return err("E0101", format!("unknown type {target}"), i.ty.pos);
@@ -514,7 +514,7 @@ impl Cx {
             (TypeKind::Name { parts, args }, _) if !args.is_empty() => {
                 let xs: Vec<Ty> = match (parts[0].as_str(), a) {
                     ("Option", Ty::Option(x)) | ("Vec", Ty::Vec(x)) => vec![(**x).clone()],
-                    ("Secret", _) => match self.prog.secret(a) {
+                    ("Secret", _) => match self.prog.secret(a).filter(|_| self.prog.key(a).is_none()) {
                         Some(x) => vec![x.clone()],
                         None => return,
                     },

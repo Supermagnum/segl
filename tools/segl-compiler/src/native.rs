@@ -71,6 +71,15 @@ static COUNTING: &[u8] = rt!("_count");
 /// The runtime for what the program uses (`J53`). The counting runtimes
 /// answer `Console` and `Storage` from an imitation in memory (`T48`).
 fn runtime_for(prog: &Program, count: bool) -> &'static [u8] {
+    #[cfg(feature = "test-signing")]
+    if prog.needs_crypt() {
+        let pair = if prog.needs_tasks() {
+            [rt!("_crypt_tasks"), rt!("_crypt_tasks_count")]
+        } else {
+            [rt!("_crypt"), rt!("_crypt_count")]
+        };
+        return pair[count as usize];
+    }
     let pair = match (prog.needs_tasks(), prog.needs_io(), prog.needs_text()) {
         (true, ..) if prog.needs_secret() => [rt!("_secret_io"), rt!("_secret_io_count")],
         (false, true, _) if prog.needs_secret() => {

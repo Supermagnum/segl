@@ -90,7 +90,7 @@ pub fn load_bytes(input: VerifyInput<'_>, between: &dyn Fn()) -> std::result::Re
 /// Like `load_bytes`, with a folder for each area (`J39`).
 pub fn load_bytes_with(input: VerifyInput<'_>, areas: &[(String, PathBuf)], between: &dyn Fn()) -> std::result::Result<Outcome, Refusal> {
     let data = input.container;
-    segl_loader::load_areas(data, |_| admit(input).map_err(refused), areas, between)
+    segl_loader::load_crypto(data, |_| admit(input).map_err(refused), areas, between, &crate::helper::crypto_broker)
 }
 
 /// Reads the container once. Later changes to the file have no effect.
@@ -145,7 +145,7 @@ pub fn command(args: &[String]) -> i32 {
         let registry = Registry::embedded().map_err(refused)?;
         let input = VerifyInput { container: &container, policy: &p, policy_sig: &sig, root_key: &k, target: None, kind: BuildKind::Test, registry: &registry };
         let deps = std::cell::RefCell::new(String::new());
-        let r = segl_loader::load_areas(
+        let r = segl_loader::load_crypto(
             &container,
             |_| admit_with(input, &mut deps.borrow_mut()).map_err(refused),
             &areas,
@@ -154,6 +154,7 @@ pub fn command(args: &[String]) -> i32 {
                 // `J61`.
                 eprint!("{}", deps.borrow());
             },
+            &crate::helper::crypto_broker,
         );
         r.map_err(|e| match e {
             Refusal::Verify { text, exit } => {

@@ -145,6 +145,7 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
     }
     for (n, a, used) in [
         ("segl_rt_io", 3, prog.needs_io()),
+        ("segl_rt_crypt", 3, prog.needs_crypt()),
         ("segl_rt_push_int", 4, prog.needs_text()),
     ] {
         if used {
@@ -888,6 +889,41 @@ impl<'p> C<'_, 'p, '_> {
         self.store_k(d, 0, self.g.tag(t, 1) as i128);
         self.store_k(d, 8, 0);
     }
+    /// Stores address and length of a text or of what a reference points to.
+    fn span(&mut self, a: Value, at: i64, o: &Op) -> R<()> {
+        let x = self.at(a, at);
+        if matches!(self.op_ty(o)?, Ty::Ref(..)) {
+            let r = self.val(o)?;
+            let (p, n) = (self.load(r, 0), self.load(r, 8));
+            self.put2(x, (p, n));
+            Ok(())
+        } else {
+            self.put(x, o)
+        }
+    }
+    fn crypto(&mut self, c: Crypt, args: &[Op], out: Value) -> R<Value> {
+        let a = self.scratch(56);
+        self.zero(a, 56);
+        match c {
+            Crypt::NewKey => {}
+            Crypt::Random => {
+                let v = self.val(&args[0])?;
+                self.store(v, a, 48);
+            }
+            Crypt::SaltOf => self.span(a, 32, &args[0])?,
+            Crypt::FromPassword => {
+                self.span(a, 0, &args[0])?;
+                self.span(a, 32, &args[1])?;
+            }
+            Crypt::Seal(..) | Crypt::Open(..) => {
+                self.span(a, 0, &args[0])?;
+                self.span(a, 32, &args[1])?;
+                self.span(a, 16, &args[2])?;
+            }
+        }
+        let code = self.k(c.code() as i128);
+        Ok(self.rt("segl_rt_crypt", &[code, a, out]))
+    }
     fn io(&mut self, dst: &Place, op: IoOp, area: &str, args: &[Op]) -> R<()> {
         const NAME: i64 = 16;
         const DATA: i64 = 32;
@@ -896,23 +932,27 @@ impl<'p> C<'_, 'p, '_> {
         let places: &[i64] = match op {
             IoOp::Write => &[DATA, WAIT],
             IoOp::ReadLine | IoOp::ReadSecret => &[LIMIT, WAIT],
-            IoOp::Read => &[NAME, LIMIT, WAIT],
-            IoOp::Create | IoOp::Replace => &[NAME, DATA, WAIT],
+            IoOp::Read | IoOp::ReadBytes => &[NAME, LIMIT, WAIT],
+            IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => &[NAME, DATA, WAIT],
+            IoOp::Crypto(_) => &[],
             IoOp::TestInput => &[DATA],
             IoOp::TestOutput => &[],
             IoOp::TestFile => &[NAME, DATA],
         };
-        let a = self.scratch(64);
-        self.zero(a, 64);
-        self.put(a, &Op::Const(Const::Str(area.into())))?;
-        for (o, &at) in args.iter().zip(places) {
-            let x = self.at(a, at);
-            self.put(x, o)?;
-        }
         let out = self.scratch(24);
         self.zero(out, 24);
-        let code = self.k(op.code() as i128);
-        let status = self.rt("segl_rt_io", &[code, a, out]);
+        let status = if let IoOp::Crypto(c) = op {
+            self.crypto(c, args, out)?
+        } else {
+            let a = self.scratch(64);
+            self.zero(a, 64);
+            self.put(a, &Op::Const(Const::Str(area.into())))?;
+            for (o, &at) in args.iter().zip(places) {
+                self.span(a, at, o)?;
+            }
+            let code = self.k(op.code() as i128);
+            self.rt("segl_rt_io", &[code, a, out])
+        };
         let t = self.ty(dst)?;
         let d = self.addr(dst)?;
         let (yes, no, done) = (
@@ -924,7 +964,13 @@ impl<'p> C<'_, 'p, '_> {
         self.b.switch_to_block(yes);
         self.store_k(d, 0, self.g.tag(&t, 0) as i128);
         let inner = self.at(d, 8);
-        if op == IoOp::ReadSecret {
+        if let IoOp::Crypto(c) = op {
+            if matches!(c.result(), Shape::Secret | Shape::Key(_)) {
+                self.carry(inner, out, 24);
+            } else {
+                self.copy(inner, out, 24);
+            }
+        } else if op == IoOp::ReadSecret {
             self.carry(inner, out, 24);
         } else {
             self.copy(inner, out, self.g.size(&op.result()));

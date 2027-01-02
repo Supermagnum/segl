@@ -21,7 +21,65 @@ fn inner<'a>(prog: &'a Program, t: &Ty) -> Option<&'a Ty> {
     let Def { name, kind, .. } = prog.defs.get(*d)?;
     let DefKind::Record { fields, .. } = kind else { return None };
     let f = fields.first()?;
-    (name.starts_with("Secret<") && f.0 == SECRET).then_some(&f.1)
+    ((name.starts_with("Secret<") || name == "Seal_Key" || name == "Password_Key") && f.0 == SECRET).then_some(&f.1)
+}
+
+/// The name of a key type (`T53`).
+fn key<'a>(prog: &'a Program, t: &Ty) -> Option<&'a str> {
+    inner(prog, t)?;
+    let Ty::Def(d) = t else { return None };
+    let n = prog.defs.get(*d)?.name.as_str();
+    matches!(n, "Seal_Key" | "Password_Key").then_some(n)
+}
+
+fn hidden_text(prog: &Program, t: &Ty) -> bool {
+    inner(prog, t) == Some(&Ty::String) && key(prog, t).is_none()
+}
+
+fn octets(t: &Ty) -> bool {
+    matches!(t, Ty::Vec(e) if **e == Ty::Int(IntK::U8))
+}
+
+fn lent(t: &Ty) -> R<&Ty> {
+    match t {
+        Ty::Ref(false, x) => Ok(x),
+        Ty::Ref(true, _) | Ty::Unit | Ty::Bool | Ty::Int(_) | Ty::Float(_) | Ty::Def(_) | Ty::Tuple(_)
+        | Ty::Array(..) | Ty::Slice(_) | Ty::SliceMut(_) | Ty::Option(_) | Ty::Result(..) | Ty::Vec(_)
+        | Ty::Str | Ty::String | Ty::RangeError | Ty::Unknown => Err(LEAKS),
+    }
+}
+
+/// The table of section 5.5 for `Crypto`.
+fn crypto_call(prog: &Program, c: Crypt, a: &[Ty], r: &Ty) -> R<()> {
+    let named = |k: bool| if k { "Password_Key" } else { "Seal_Key" };
+    let ok = match (c, a) {
+        (Crypt::NewKey, []) => key(prog, r) == Some("Seal_Key"),
+        (Crypt::FromPassword, [p, s]) => {
+            hidden_text(prog, lent(p)?) && octets(lent(s)?) && key(prog, r) == Some("Password_Key")
+        }
+        (Crypt::Random, [n]) => *n == Ty::Int(IntK::Usize) && octets(r),
+        (Crypt::SaltOf, [d]) => octets(lent(d)?) && octets(r),
+        (Crypt::Seal(k, w), [x, d, ctx]) => {
+            let d = match w {
+                Content::Text => *d == Ty::Str,
+                Content::Bytes => octets(lent(d)?),
+                Content::Secret => hidden_text(prog, lent(d)?),
+                Content::Key => key(prog, lent(d)?) == Some("Seal_Key"),
+            };
+            d && key(prog, lent(x)?) == Some(named(k)) && *ctx == Ty::Str && octets(r)
+        }
+        (Crypt::Open(k, w), [x, d, ctx]) => {
+            let r = match w {
+                Content::Text => *r == Ty::String,
+                Content::Bytes => octets(r),
+                Content::Secret => hidden_text(prog, r),
+                Content::Key => key(prog, r) == Some("Seal_Key"),
+            };
+            r && key(prog, lent(x)?) == Some(named(k)) && octets(lent(d)?) && *ctx == Ty::Str
+        }
+        (Crypt::NewKey | Crypt::FromPassword | Crypt::Random | Crypt::SaltOf | Crypt::Seal(..) | Crypt::Open(..), _) => false,
+    };
+    must(ok, LEAKS)
 }
 
 /// Whether a secret lies inside `t`. `through` follows references.
@@ -61,6 +119,7 @@ fn secret_types(prog: &Program) -> Result<(), (&'static str, Pos)> {
         let ok = match inner(prog, &t) {
             Some(x) => {
                 !d.copy
+                    && (key(prog, &t).is_none() || *x == Ty::String)
                     && matches!(&d.kind, DefKind::Record { fields, invariant: None } if fields.len() == 1)
                     && match x {
                         Ty::String => true,
@@ -251,8 +310,9 @@ fn borders(prog: &Program) -> Result<(), (&'static str, Pos)> {
                                     let need = match c {
                                         IoOp::Write => Some("console.write"),
                                         IoOp::ReadLine | IoOp::ReadSecret => Some("console.read"),
-                                        IoOp::Read => Some("storage.read"),
-                                        IoOp::Create | IoOp::Replace => Some("storage.write"),
+                                        IoOp::Read | IoOp::ReadBytes => Some("storage.read"),
+                                        IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => Some("storage.write"),
+                                        IoOp::Crypto(_) => Some("crypto.use"),
                                         IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => None,
                                     };
                                     if let Some(need) = need {
@@ -581,6 +641,7 @@ impl V<'_> {
             InstKind::Assign { src, .. } | InstKind::Return(src) => moved(src),
             InstKind::Make { dst, fields, .. } => {
                 fields.iter().try_for_each(moved)?;
+                must(key(prog, &self.ty(dst)?).is_none(), LEAKS)?;
                 if let Some(x) = inner(prog, &self.ty(dst)?) {
                     for o in fields {
                         if let Some(p) = o.place() {
@@ -594,14 +655,19 @@ impl V<'_> {
             InstKind::Cmp { op, a, b, .. } => {
                 let (x, y) = (self.op_ty(a)?, self.op_ty(b)?);
                 if sealed(prog, &x, true) || sealed(prog, &y, true) {
-                    must(x == y && inner(prog, &x).is_some(), LEAKS)?;
+                    must(x == y && inner(prog, &x).is_some() && key(prog, &x).is_none(), LEAKS)?;
                     must(matches!(op, Cmp::Eq | Cmp::Ne), LEAKS)?;
                 }
                 Ok(())
             }
             InstKind::Convert { a, .. } => must(!sealed(prog, &self.op_ty(a)?, true), LEAKS),
-            InstKind::Call { callee, args, .. } => {
+            InstKind::Call { dst, callee, args } => {
                 args.iter().try_for_each(moved)?;
+                if let Callee::Sys(Sys::Io(IoOp::Crypto(c), _)) = callee {
+                    let Ty::Result(a, _) = self.ty(dst)? else { return Err(BAD) };
+                    let ts = args.iter().map(|o| self.op_ty(o)).collect::<R<Vec<Ty>>>()?;
+                    return crypto_call(prog, *c, &ts, &a);
+                }
                 let out = matches!(
                     callee,
                     Callee::Sys(Sys::Io(..))
@@ -1039,8 +1105,9 @@ impl V<'_> {
                         let want = match op {
                             IoOp::Write => "console.write",
                             IoOp::ReadLine | IoOp::ReadSecret => "console.read",
-                            IoOp::Read => "storage.read",
-                            IoOp::Create | IoOp::Replace => "storage.write",
+                            IoOp::Read | IoOp::ReadBytes => "storage.read",
+                            IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => "storage.write",
+                            IoOp::Crypto(_) => "crypto.use",
                             IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => "",
                         };
                         let granted = if want.is_empty() {
@@ -1059,8 +1126,13 @@ impl V<'_> {
                             return Err(BAD);
                         };
                         let text = matches!(op, IoOp::ReadLine | IoOp::Read | IoOp::TestOutput);
-                        if *op == IoOp::ReadSecret {
-                            must(inner(self.prog, &a) == Some(&Ty::String), LEAKS)?;
+                        if let IoOp::Crypto(c) = op {
+                            let ts = args.iter().map(|o| self.op_ty(o)).collect::<R<Vec<Ty>>>()?;
+                            crypto_call(self.prog, *c, &ts, &a)?;
+                        } else if *op == IoOp::ReadBytes {
+                            must(octets(&a), BAD)?;
+                        } else if *op == IoOp::ReadSecret {
+                            must(hidden_text(self.prog, &a), LEAKS)?;
                         } else {
                             must(*a == if text { Ty::String } else { Ty::Unit }, BAD)?;
                         }

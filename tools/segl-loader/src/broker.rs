@@ -38,6 +38,8 @@ const READ: u8 = 3;
 const CREATE: u8 = 4;
 const REPLACE: u8 = 5;
 const SECRET: u8 = 6;
+/// Operations 16 to 18 are 3 to 5 for bytes.
+const BYTES: u8 = 13;
 
 /// One permission of a verified manifest. An argument that is not text is `None`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -58,6 +60,7 @@ pub fn area_ok(n: &str) -> bool {
 pub struct Rights {
     pub show: bool,
     pub line: bool,
+    pub crypto: bool,
     /// Area to (read, write).
     pub areas: BTreeMap<String, (bool, bool)>,
 }
@@ -69,6 +72,7 @@ pub fn rights(g: &[Grant]) -> Option<Rights> {
         let slot = match (x.id.as_str(), &x.args[..]) {
             ("console.write", []) => &mut r.show,
             ("console.read", []) => &mut r.line,
+            ("crypto.use", []) => &mut r.crypto,
             ("storage.read" | "storage.write", [(k, Some(a))]) if k == "area" && area_ok(a) => {
                 let e = r.areas.entry(a.clone()).or_default();
                 if x.id == "storage.read" {
@@ -96,6 +100,8 @@ pub struct Area {
 pub struct Plan {
     pub show: bool,
     pub line: bool,
+    /// The checked bytes of the crypto broker (`J74`).
+    pub crypto: Option<Vec<u8>>,
     pub areas: Vec<Area>,
 }
 
@@ -132,6 +138,7 @@ pub fn connect(g: &[Grant], given: &[(String, PathBuf)]) -> Result<Option<Plan>,
     Ok(Some(Plan {
         show: r.show,
         line: r.line,
+        crypto: r.crypto.then(Vec::new),
         areas,
     }))
 }
@@ -139,6 +146,7 @@ pub fn connect(g: &[Grant], given: &[(String, PathBuf)]) -> Result<Option<Plan>,
 #[derive(Clone, Copy, Debug)]
 pub struct Head {
     op: u8,
+    bytes: bool,
     area: usize,
     name: usize,
     data: usize,
@@ -154,7 +162,8 @@ impl Head {
         let mut t = [0u8; 8];
         t.copy_from_slice(&b[24..32]);
         let h = Head {
-            op: b[4],
+            op: if (16..=18).contains(&b[4]) { b[4] - BYTES } else { b[4] },
+            bytes: (16..=18).contains(&b[4]),
             area: u16_at(8),
             name: u16_at(10),
             data: u32_at(12),
@@ -356,7 +365,7 @@ impl Broker {
         if matches!(h.op, READ | CREATE | REPLACE) && !name_ok(name) {
             return Err(INVALID_NAME);
         }
-        if std::str::from_utf8(data).is_err() {
+        if !h.bytes && std::str::from_utf8(data).is_err() {
             return Err(INVALID_TEXT);
         }
         let name = std::str::from_utf8(name).unwrap_or("");
@@ -365,7 +374,7 @@ impl Broker {
             SHOW => self.show(data, deadline(h.timeout)),
             LINE => self.line(h.limit, deadline(h.timeout)),
             SECRET => self.secret(h.limit, deadline(h.timeout)),
-            READ => self.read(dir, name, h.limit),
+            READ => self.read(dir, name, h.limit, h.bytes),
             _ => {
                 self.used.writes += 1;
                 self.write(dir, name, data, h.op == REPLACE)
@@ -522,7 +531,7 @@ impl Broker {
         Ok((fd, st))
     }
 
-    fn read(&mut self, dir: i32, name: &str, limit: usize) -> Answer {
+    fn read(&mut self, dir: i32, name: &str, limit: usize, bytes: bool) -> Answer {
         let (seen, st) = Self::look(dir, name)?;
         if st.size > limit as u64 {
             return Err(TOO_LARGE);
@@ -549,6 +558,10 @@ impl Broker {
             if v.len() > limit {
                 return Err(TOO_LARGE);
             }
+        }
+        if bytes {
+            self.charge(v.len())?;
+            return Ok(v);
         }
         self.text(v, limit)
     }

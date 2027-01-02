@@ -35,6 +35,7 @@ fn build(out: &str, cfg: &[&str]) {
         "-o",
     ]);
     c.arg(dir.join(out));
+    c.args(["--cfg", "runtime"]);
     for cfg in cfg {
         c.args(["--cfg", cfg]);
     }
@@ -75,4 +76,11 @@ fn main() {
     build("segl_rt_secret_broker_count.o", &["secret", "io", "count"]);
     build("segl_rt_secret_io.o", &["secret", "tasks", "io"]);
     build("segl_rt_secret_io_count.o", &["secret", "tasks", "io", "count"]);
+    // For `Crypto` and bytes in `Storage` (`J79`).
+    if env::var_os("CARGO_FEATURE_TEST_SIGNING").is_some() {
+        build("segl_rt_crypt.o", &["secret", "io", "crypt"]);
+        build("segl_rt_crypt_count.o", &["secret", "io", "crypt", "count"]);
+        build("segl_rt_crypt_tasks.o", &["secret", "tasks", "io", "crypt"]);
+        build("segl_rt_crypt_tasks_count.o", &["secret", "tasks", "io", "crypt", "count"]);
+    }
 }

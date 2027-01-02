@@ -489,6 +489,7 @@ pub fn permissions_ok(ps: &[Grant]) -> bool {
             !ps[..i].contains(p)
                 && match (p.id.as_str(), &p.area) {
                     ("console.write" | "console.read", None) => true,
+                    ("crypto.use", None) => CRYPTO,
                     ("storage.read" | "storage.write", Some(a)) => area_ok(a),
                     _ => false,
                 }
@@ -524,10 +525,130 @@ pub enum IoOp {
     TestOutput,
     TestFile,
     ReadSecret,
+    ReadBytes,
+    CreateBytes,
+    ReplaceBytes,
+    Crypto(Crypt),
+}
+
+/// Whether this build knows `Crypto` (`T52`).
+pub const CRYPTO: bool = cfg!(feature = "test-signing");
+
+/// Variants of `Crypto_Error`. The status of `J76` is the index plus one.
+pub const CRYPTO_ERRORS: [&str; 6] = ["Refused", "Invalid_Input", "Too_Large", "Limit", "Unavailable", "Failed"];
+
+/// The kind of content in sealed data (`K32`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Content {
+    Text,
+    Bytes,
+    Secret,
+    Key,
+}
+
+/// A call of `Crypto`. `true` means that the key is a `Password_Key`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Crypt {
+    NewKey,
+    FromPassword,
+    Random,
+    SaltOf,
+    Seal(bool, Content),
+    Open(bool, Content),
+}
+
+/// What an argument or the result of a `Crypto` call is.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Shape {
+    Text,
+    Count,
+    Bytes,
+    BytesRef,
+    Secret,
+    SecretRef,
+    Key(bool),
+    KeyRef(bool),
+}
+
+pub fn bytes_ty() -> Ty {
+    Ty::Vec(Box::new(Ty::Int(IntK::U8)))
+}
+
+impl Content {
+    fn shape(self) -> Shape {
+        match self {
+            Content::Text => Shape::Text,
+            Content::Bytes => Shape::Bytes,
+            Content::Secret => Shape::Secret,
+            Content::Key => Shape::Key(false),
+        }
+    }
+}
+
+impl Crypt {
+    pub fn name(self) -> &'static str {
+        match self {
+            Crypt::NewKey => "new_key",
+            Crypt::FromPassword => "key_from_password",
+            Crypt::Random => "random_bytes",
+            Crypt::SaltOf => "salt_of",
+            Crypt::Seal(_, Content::Text | Content::Bytes) => "seal",
+            Crypt::Seal(_, Content::Secret) => "seal_secret",
+            Crypt::Seal(_, Content::Key) => "seal_key",
+            Crypt::Open(_, Content::Text) => "open",
+            Crypt::Open(_, Content::Bytes) => "open_bytes",
+            Crypt::Open(_, Content::Secret) => "open_secret",
+            Crypt::Open(_, Content::Key) => "open_key",
+        }
+    }
+    /// Operation, kind of key and kind of content for the runtime.
+    pub fn code(self) -> usize {
+        let (op, k, w) = match self {
+            Crypt::NewKey => (1, 0, 0),
+            Crypt::FromPassword => (2, 0, 0),
+            Crypt::Random => (3, 0, 0),
+            Crypt::Seal(k, w) => (4, 1 + k as usize, 1 + w as usize),
+            Crypt::Open(k, w) => (5, 1 + k as usize, 1 + w as usize),
+            Crypt::SaltOf => (6, 0, 0),
+        };
+        op | k << 4 | w << 8
+    }
+    pub fn params(self) -> Vec<Shape> {
+        use Shape::*;
+        match self {
+            Crypt::NewKey => vec![],
+            Crypt::FromPassword => vec![SecretRef, BytesRef],
+            Crypt::Random => vec![Count],
+            Crypt::SaltOf => vec![BytesRef],
+            Crypt::Seal(k, w) => {
+                let x = match w {
+                    Content::Text => Text,
+                    Content::Bytes => BytesRef,
+                    Content::Secret => SecretRef,
+                    Content::Key => KeyRef(false),
+                };
+                vec![KeyRef(k), x, Text]
+            }
+            Crypt::Open(k, _) => vec![KeyRef(k), BytesRef, Text],
+        }
+    }
+    pub fn result(self) -> Shape {
+        match self {
+            Crypt::NewKey => Shape::Key(false),
+            Crypt::FromPassword => Shape::Key(true),
+            // `Shape::Text` as a result is a `String`.
+            Crypt::Open(_, w) => w.shape(),
+            _ => Shape::Bytes,
+        }
+    }
+}
+
+pub fn key_name(password: bool) -> &'static str {
+    if password { "Password_Key" } else { "Seal_Key" }
 }
 
 impl IoOp {
-    pub const ALL: [IoOp; 9] = [
+    pub const ALL: [IoOp; 12] = [
         IoOp::Write,
         IoOp::ReadLine,
         IoOp::Read,
@@ -537,9 +658,19 @@ impl IoOp {
         IoOp::TestOutput,
         IoOp::TestFile,
         IoOp::ReadSecret,
+        IoOp::ReadBytes,
+        IoOp::CreateBytes,
+        IoOp::ReplaceBytes,
     ];
     /// Module and function.
     pub fn name(self) -> (&'static str, &'static str) {
+        let i = match self {
+            IoOp::Crypto(c) => return ("Crypto", c.name()),
+            IoOp::ReadBytes => return ("Storage", "read_bytes"),
+            IoOp::CreateBytes => return ("Storage", "create_bytes"),
+            IoOp::ReplaceBytes => return ("Storage", "replace_bytes"),
+            o => o.index(),
+        };
         [
             ("Console", "write"),
             ("Console", "read_line"),
@@ -550,14 +681,24 @@ impl IoOp {
             ("Console", "test_output"),
             ("Storage", "test_file"),
             ("Console", "read_secret"),
-        ][self as usize]
+        ][i]
+    }
+    fn index(self) -> usize {
+        IoOp::ALL.iter().position(|o| *o == self).unwrap_or(0)
+    }
+    /// Whether the call needs the runtime of `J79`.
+    pub fn extended(self) -> bool {
+        matches!(self, IoOp::ReadBytes | IoOp::CreateBytes | IoOp::ReplaceBytes | IoOp::Crypto(_))
     }
     /// The operation number of `J42`. Test calls follow after 6.
     pub fn code(self) -> u8 {
         match self {
             IoOp::ReadSecret => 6,
-            IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => self as u8 + 2,
-            _ => self as u8 + 1,
+            IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => self.index() as u8 + 2,
+            IoOp::ReadBytes => 16,
+            IoOp::CreateBytes => 17,
+            IoOp::ReplaceBytes => 18,
+            _ => self.index() as u8 + 1,
         }
     }
     /// The permission needed, or `None` for a test call.
@@ -565,8 +706,9 @@ impl IoOp {
         match self {
             IoOp::Write => Some("console.write"),
             IoOp::ReadLine | IoOp::ReadSecret => Some("console.read"),
-            IoOp::Read => Some("storage.read"),
-            IoOp::Create | IoOp::Replace => Some("storage.write"),
+            IoOp::Read | IoOp::ReadBytes => Some("storage.read"),
+            IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => Some("storage.write"),
+            IoOp::Crypto(_) => Some("crypto.use"),
             _ => None,
         }
     }
@@ -579,7 +721,10 @@ impl IoOp {
         match self {
             IoOp::Write => vec![t, d],
             IoOp::ReadLine | IoOp::ReadSecret => vec![n, d],
-            IoOp::Read => vec![t, n, d],
+            IoOp::Read | IoOp::ReadBytes => vec![t, n, d],
+            IoOp::CreateBytes | IoOp::ReplaceBytes => vec![t, Ty::Ref(false, Box::new(bytes_ty())), d],
+            // `Program::io_params` knows the types of keys.
+            IoOp::Crypto(_) => vec![],
             IoOp::Create | IoOp::Replace => vec![t.clone(), t, d],
             IoOp::TestInput => vec![t],
             IoOp::TestOutput => vec![],
@@ -591,7 +736,9 @@ impl IoOp {
     }
     /// The result as the runtime gives it. `Program::io_result` wraps a secret.
     pub fn result(self) -> Ty {
-        if self.gives_text() {
+        if self == IoOp::ReadBytes {
+            bytes_ty()
+        } else if self.gives_text() {
             Ty::String
         } else {
             Ty::Unit
@@ -609,12 +756,59 @@ impl Program {
         let d = self.defs.get(*d)?;
         match &d.kind {
             DefKind::Record { fields, .. }
-                if fields.len() == 1 && fields[0].0 == SECRET && d.name.starts_with("Secret<") =>
+                if fields.len() == 1
+                    && fields[0].0 == SECRET
+                    && (d.name.starts_with("Secret<") || d.name == key_name(false) || d.name == key_name(true)) =>
             {
                 Some(&fields[0].1)
             }
             _ => None,
         }
+    }
+    /// Whether `t` is a key type, and then whether it is a `Password_Key` (`T53`).
+    pub fn key(&self, t: &Ty) -> Option<bool> {
+        self.secret(t)?;
+        let Ty::Def(d) = t else { return None };
+        [false, true].into_iter().find(|&k| self.defs[*d].name == key_name(k))
+    }
+    fn plain_secret(&self, t: &Ty) -> bool {
+        self.secret(t) == Some(&Ty::String) && self.key(t).is_none()
+    }
+    fn fits(&self, s: Shape, t: &Ty) -> bool {
+        match (s, t) {
+            (Shape::Text, Ty::Str) | (Shape::Count, Ty::Int(IntK::Usize)) => true,
+            (Shape::Bytes, t) => *t == bytes_ty(),
+            (Shape::BytesRef, Ty::Ref(false, x)) => **x == bytes_ty(),
+            (Shape::Secret, t) => self.plain_secret(t),
+            (Shape::SecretRef, Ty::Ref(false, x)) => self.plain_secret(x),
+            (Shape::Key(k), t) => self.key(t) == Some(k),
+            (Shape::KeyRef(k), Ty::Ref(false, x)) => self.key(x) == Some(k),
+            _ => false,
+        }
+    }
+    /// Whether `ts` are the right arguments for `op`.
+    pub fn io_params(&self, op: IoOp, ts: &[Ty]) -> bool {
+        match op {
+            IoOp::Crypto(c) => {
+                let ps = c.params();
+                ps.len() == ts.len() && ps.iter().zip(ts).all(|(s, t)| self.fits(*s, t))
+            }
+            _ => ts == op.params(),
+        }
+    }
+    pub fn io_error_fits(&self, op: IoOp, t: &Ty) -> bool {
+        if !matches!(op, IoOp::Crypto(_)) {
+            return self.is_io_error(t);
+        }
+        matches!(t, Ty::Def(d) if self.defs.get(*d).is_some_and(|d| d.name == "Crypto_Error" && d.copy))
+            && self.variants(t).is_some_and(|v| {
+                v.len() == CRYPTO_ERRORS.len()
+                    && v.iter().zip(CRYPTO_ERRORS).all(|(v, n)| v.0 == n && v.1.is_empty())
+            })
+    }
+    /// Whether the program needs the runtime of `J79`.
+    pub fn needs_crypt(&self) -> bool {
+        self.calls(|c| matches!(c, Callee::Sys(Sys::Io(op, _)) if op.extended()))
     }
     /// Whether a value of this type is, holds or points to a secret.
     pub fn holds_secret(&self, t: &Ty) -> bool {
@@ -653,6 +847,7 @@ impl Program {
                 Some(x) => {
                     d.copy
                         || !self.secret_ok(x)
+                        || self.key(&t).is_some() && (!CRYPTO || *x != Ty::String)
                         || matches!(d.kind, DefKind::Record { invariant: Some(_), .. })
                 }
                 None => d.copy && self.holds_secret(&t),
@@ -673,7 +868,12 @@ impl Program {
     /// Whether `t` is the right result for `op`.
     pub fn io_result(&self, op: IoOp, t: &Ty) -> bool {
         if op == IoOp::ReadSecret {
-            self.secret(t) == Some(&Ty::String)
+            self.plain_secret(t)
+        } else if let IoOp::Crypto(c) = op {
+            match c.result() {
+                Shape::Text => *t == Ty::String,
+                s => self.fits(s, t),
+            }
         } else {
             *t == op.result()
         }
@@ -691,7 +891,7 @@ impl Program {
         if !matches!(self.kind, Kind::Program | Kind::Library) || area_ok(area) != op.has_area() {
             return false;
         }
-        if !op.has_area() && !area.is_empty() {
+        if !op.has_area() && !area.is_empty() || op.extended() && !CRYPTO {
             return false;
         }
         match op.permission() {
@@ -734,6 +934,9 @@ impl Program {
         }
         match k {
             InstKind::Make { dst, fields, .. } => {
+                if self.place_ty(f, dst).is_some_and(|t| self.key(&t).is_some()) {
+                    return Err("a key made by hand");
+                }
                 if let Some(x) = self.place_ty(f, dst).as_ref().and_then(|t| self.secret(t)) {
                     let named = |o: &Op| o.place().is_some_and(|p| !f.slots[p.slot].temp);
                     if self.is_copy(x) && fields.iter().any(named) {
@@ -745,7 +948,7 @@ impl Program {
                 let (x, y) = (ty(a), ty(b));
                 let any = [&x, &y].iter().any(|t| t.as_ref().is_some_and(|t| self.holds_secret(t)));
                 let ok = x == y
-                    && x.as_ref().is_some_and(|t| self.secret(t).is_some())
+                    && x.as_ref().is_some_and(|t| self.secret(t).is_some() && self.key(t).is_none())
                     && matches!(op, Cmp::Eq | Cmp::Ne);
                 if any && !ok {
                     return Err("bad comparison of a secret");
@@ -753,6 +956,20 @@ impl Program {
             }
             InstKind::Call { dst, callee, args } => {
                 let shown = match callee {
+                    Callee::Sys(Sys::Io(op @ IoOp::Crypto(_), _)) => {
+                        let ts: Vec<Ty> = args
+                            .iter()
+                            .map(|o| match o {
+                                Op::Const(Const::Str(_)) => Ty::Str,
+                                Op::Const(Const::Int(_, t)) => t.clone(),
+                                o => ty(o).unwrap_or(Ty::Unknown),
+                            })
+                            .collect();
+                        if !self.io_params(*op, &ts) {
+                            return Err("bad argument of a crypto call");
+                        }
+                        &[][..]
+                    }
                     Callee::Sys(Sys::Io(..)) => &args[..],
                     Callee::Builtin(Builtin::StrPush | Builtin::StrPushInt | Builtin::StrByte) => &args[..],
                     _ => &[][..],

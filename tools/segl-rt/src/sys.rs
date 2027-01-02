@@ -137,6 +137,11 @@ unsafe extern "C" fn segl_boot(sp: *const usize, image: usize, dynamic: *const u
             if crate::compare(bytes(arg, n), b"segl-broker") == 0 {
                 link::OPEN.store(1, Ordering::Relaxed);
             }
+            #[cfg(crypt)]
+            if crate::compare(bytes(arg, n), b"segl-crypto") == 0 {
+                link::OPEN.store(1, Ordering::Relaxed);
+                crypt::OPEN.store(1, Ordering::Relaxed);
+            }
         }
     }
     // SAFETY: as above.
@@ -1033,6 +1038,11 @@ mod link {
                 timeout: a.timeout,
             }
         };
+        #[cfg(crypt)]
+        if io::is_bytes(r.op) {
+            // SAFETY: generated code passes a `Vec<u8>` here.
+            return unsafe { super::crypt::storage(r, out) };
+        }
         let bad = r.check();
         if bad != 0 {
             return bad as usize;
@@ -1047,7 +1057,7 @@ mod link {
     }
 
     #[cfg(count)]
-    fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
+    pub fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
         #[cfg(tasks)]
         static LOCK: crate::sync::Mutex = crate::sync::Mutex::new();
         static STATE: AtomicUsize = AtomicUsize::new(0);
@@ -1120,7 +1130,7 @@ mod link {
         }
         // SAFETY: `p` holds `len` bytes that only this function uses, and it is freed once.
         unsafe {
-            let ok = all(0, p, len) && io::utf8(bytes(p as *const u8, len));
+            let ok = all(0, p, len) && (cfg!(crypt) && io::is_bytes(r.op) || io::utf8(bytes(p as *const u8, len)));
             if ok {
                 give(bytes(p as *const u8, len));
             }
@@ -1131,8 +1141,8 @@ mod link {
 
     /// Without tasks nothing waits for a turn, and the broker keeps the time (`J53`).
     #[cfg(not(any(count, tasks)))]
-    fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
-        if r.op > io::SECRET || OPEN.load(Ordering::Relaxed) == 0 {
+    pub fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
+        if r.op > io::SECRET && !(cfg!(crypt) && io::is_bytes(r.op)) || OPEN.load(Ordering::Relaxed) == 0 {
             return io::UNAVAILABLE;
         }
         exchange(r, r.timeout, give).unwrap_or_else(|| {
@@ -1142,10 +1152,10 @@ mod link {
     }
 
     #[cfg(all(tasks, not(count)))]
-    fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
+    pub fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
         use core::sync::atomic::AtomicU32;
         static BUSY: AtomicU32 = AtomicU32::new(0);
-        if r.op > io::SECRET || OPEN.load(Ordering::Relaxed) == 0 {
+        if r.op > io::SECRET && !(cfg!(crypt) && io::is_bytes(r.op)) || OPEN.load(Ordering::Relaxed) == 0 {
             return io::UNAVAILABLE;
         }
         let end = now().saturating_add(r.timeout);
@@ -1170,5 +1180,207 @@ mod link {
         BUSY.store(0, Ordering::Release);
         wake(&BUSY, 1);
         s
+    }
+}
+
+/// `Crypto` and bytes in `Storage` (`J75` to `J79`).
+#[cfg(crypt)]
+mod crypt {
+    use super::*;
+    use crate::crypt::{self as c, Call};
+    use crate::io::{self, Request};
+
+    /// Three byte strings and a count, as generated code lays them out.
+    #[repr(C)]
+    struct Args {
+        s: [[usize; 2]; 3],
+        count: u64,
+    }
+
+    fn room(n: usize) -> usize {
+        let p = alloc(n.max(1));
+        if p == 0 {
+            crate::fault(b"F-POOL\n");
+        }
+        p
+    }
+
+    /// # Safety
+    /// `p` must hold `n` elements of a `Vec<u8>`, each stored in 8 bytes.
+    unsafe fn pack(p: usize, n: usize) -> usize {
+        let q = room(n);
+        for i in 0..n {
+            // SAFETY: the caller vouches for `p` and `q` holds `n` bytes.
+            unsafe { *((q + i) as *mut u8) = *((p + 8 * i) as *const u64) as u8 };
+        }
+        q
+    }
+
+    /// # Safety
+    /// `out` must be an empty `Vec<u8>`.
+    unsafe fn unpack(out: *mut Buf, x: &[u8]) {
+        if x.is_empty() {
+            return;
+        }
+        // SAFETY: `segl_rt_reserve` makes room for every element.
+        unsafe {
+            if segl_rt_reserve(out, x.len(), 8) == 0 {
+                crate::fault(b"F-POOL\n");
+            }
+            let w = (*out).ptr as *mut u64;
+            for (i, &b) in x.iter().enumerate() {
+                *w.add(i) = b as u64;
+            }
+            (*out).len = x.len();
+        }
+    }
+
+    /// # Safety
+    /// As for `segl_rt_io`, with `Vec<u8>` for the content.
+    pub unsafe fn storage(mut r: Request, out: *mut Buf) -> usize {
+        let bad = r.check();
+        if bad != 0 {
+            return bad as usize;
+        }
+        // SAFETY: the caller vouches for both.
+        unsafe {
+            let mut give = |x: &[u8]| unpack(out, x);
+            if r.op == io::READ_BYTES {
+                return link::serve(&r, &mut give) as usize;
+            }
+            let n = r.data.len();
+            let q = pack(r.data.as_ptr() as usize, n);
+            r.data = bytes(q as *const u8, n);
+            let s = link::serve(&r, &mut give);
+            free(q, n.max(1));
+            s as usize
+        }
+    }
+
+    /// # Safety
+    /// `a` must describe valid strings or `Vec<u8>` as `code` says, and `out`
+    /// must be an empty `String` or `Vec<u8>`.
+    #[no_mangle]
+    unsafe extern "C" fn segl_rt_crypt(code: usize, a: *const Args, out: *mut Buf) -> usize {
+        let (op, kind, what) = Call::decode(code);
+        let wide_in = matches!(op, c::PASSWORD | c::OPEN | c::SALT) || op == c::SEAL && what == 2;
+        let wide_out = matches!(op, c::RANDOM | c::SEAL | c::SALT) || op == c::OPEN && what == 2;
+        // SAFETY: generated code passes valid arguments.
+        unsafe {
+            let a = &*a;
+            let s = |i: usize| bytes(a.s[i][0] as *const u8, a.s[i][1]);
+            let mut call = Call { op, kind, what, key: s(0), ctx: s(1), data: s(2), count: a.count };
+            let bad = call.check();
+            if bad != 0 {
+                return bad as usize;
+            }
+            let n = call.data.len();
+            let q = if wide_in { pack(a.s[2][0], n) } else { 0 };
+            if wide_in {
+                call.data = bytes(q as *const u8, n);
+            }
+            let mut give = |x: &[u8]| {
+                if wide_out {
+                    unpack(out, x);
+                } else if !append(out, x) {
+                    crate::fault(b"F-POOL\n");
+                }
+            };
+            let st = serve(&call, &mut give);
+            if wide_in {
+                free(q, n.max(1));
+            }
+            st as usize
+        }
+    }
+
+    fn serve(call: &Call, give: &mut dyn FnMut(&[u8])) -> u32 {
+        #[cfg(tasks)]
+        static LOCK: crate::sync::Mutex = crate::sync::Mutex::new();
+        #[cfg(tasks)]
+        LOCK.lock();
+        let s = alone(call, give);
+        #[cfg(tasks)]
+        LOCK.unlock();
+        s
+    }
+
+    #[cfg(count)]
+    fn alone(call: &Call, give: &mut dyn FnMut(&[u8])) -> u32 {
+        static STATE: AtomicUsize = AtomicUsize::new(0);
+        const HEAD: usize = (size_of::<c::Fake>() + 4095) / 4096 * 4096;
+        let mut at = STATE.load(Ordering::Relaxed);
+        if at == 0 {
+            at = map(HEAD + c::MEMORY);
+            if at == 0 {
+                crate::fault(b"F-POOL\n");
+            }
+            STATE.store(at, Ordering::Relaxed);
+        }
+        // SAFETY: only one thread is here at a time. Zero bytes are a valid `Fake`.
+        unsafe {
+            let state = &mut *(at as *mut c::Fake);
+            let mem = core::slice::from_raw_parts_mut((at + HEAD) as *mut u8, c::MEMORY);
+            state.serve(mem, call, give)
+        }
+    }
+
+    #[cfg(not(count))]
+    pub static OPEN: AtomicUsize = AtomicUsize::new(0);
+
+    #[cfg(not(count))]
+    fn all(call: usize, mut p: usize, mut n: usize) -> bool {
+        while n > 0 {
+            // SAFETY: the callers pass a live range of `n` bytes for this direction.
+            let r = unsafe { syscall(call, 5, p, n, 0, 0, 0) } as isize;
+            if r == -4 {
+                continue;
+            }
+            if r <= 0 {
+                return false;
+            }
+            p += r as usize;
+            n -= r as usize;
+        }
+        true
+    }
+
+    #[cfg(not(count))]
+    fn exchange(call: &Call, give: &mut dyn FnMut(&[u8])) -> Option<u32> {
+        let head = call.head();
+        for part in [&head[..], call.key, call.ctx, call.data] {
+            if !all(1, part.as_ptr() as usize, part.len()) {
+                return None;
+            }
+        }
+        let mut h = [0u8; 12];
+        if !all(0, h.as_mut_ptr() as usize, 12) {
+            return None;
+        }
+        let (status, len) = call.answer(&h)?;
+        if len == 0 {
+            return Some(status);
+        }
+        let p = room(len);
+        // SAFETY: `p` holds `len` bytes that only this function uses. `free` overwrites them.
+        unsafe {
+            let ok = all(0, p, len) && call.content_ok(bytes(p as *const u8, len));
+            if ok {
+                give(bytes(p as *const u8, len));
+            }
+            free(p, len);
+            ok.then_some(status)
+        }
+    }
+
+    #[cfg(not(count))]
+    fn alone(call: &Call, give: &mut dyn FnMut(&[u8])) -> u32 {
+        if OPEN.load(Ordering::Relaxed) == 0 {
+            return c::UNAVAILABLE;
+        }
+        exchange(call, give).unwrap_or_else(|| {
+            OPEN.store(0, Ordering::Relaxed);
+            c::UNAVAILABLE
+        })
     }
 }

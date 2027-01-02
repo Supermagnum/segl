@@ -382,7 +382,7 @@ fn names_io_permission(spec: &str) -> bool {
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .filter(|w| !w.is_empty())
         .collect();
-    words.windows(2).any(|w| w[0] == "requires" && matches!(w[1], "console" | "storage"))
+    words.windows(2).any(|w| w[0] == "requires" && matches!(w[1], "console" | "storage" | "crypto"))
 }
 
 fn area_ok(n: &str) -> bool {
@@ -395,7 +395,7 @@ fn area_ok(n: &str) -> bool {
 fn permission_line(line: &str) -> Option<crate::manifest::PermissionEntry> {
     let rest = line.strip_prefix("requires ")?;
     let (id, area) = match rest {
-        "console.write" | "console.read" => (rest, None),
+        "console.write" | "console.read" | "crypto.use" => (rest, None),
         _ => {
             let (id, arg) = rest.split_once("(area => \"")?;
             let area = arg.strip_suffix("\")")?;
@@ -518,7 +518,9 @@ fn source_of(tree: crate::build_record::Tree, stem: &str, kind: &str) -> Result<
         return Err(refusal("E1104", "bridges are not supported yet"));
     }
     let granted = permissions(spec, count("requires"))?;
-    let deps = locked(spec, count("use"), tree.get("segl.lock"))?;
+    // Each accepted `crypto.use` holds one `use` that is no clause.
+    let uses = count("use").saturating_sub(granted.iter().filter(|g| g.id == "crypto.use").count());
+    let deps = locked(spec, uses, tree.get("segl.lock"))?;
     Ok(Source { tree, targets, name, version, profile, granted, deps })
 }
 

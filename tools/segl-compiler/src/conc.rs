@@ -12,6 +12,7 @@ pub struct Conc {
     pub error: Option<usize>,
     /// The definition of `Io_Error`, made when first used.
     pub io_error: Option<usize>,
+    pub crypto_error: Option<usize>,
     channel_bytes: u64,
     decls: Vec<ProtectedDecl>,
     tasks: Vec<TaskDecl>,
@@ -37,11 +38,55 @@ impl Cx {
         d
     }
 
+    pub fn crypto_error(&mut self, pos: Pos) -> usize {
+        if let Some(d) = self.conc.crypto_error {
+            return d;
+        }
+        let d = self.prog.defs.len();
+        self.prog.defs.push(Def {
+            name: "Crypto_Error".into(),
+            kind: DefKind::Enum {
+                variants: CRYPTO_ERRORS.iter().map(|n| (n.to_string(), vec![])).collect(),
+            },
+            copy: true,
+            pos,
+        });
+        self.conc.crypto_error = Some(d);
+        d
+    }
+
+    /// The type of an argument of a `Crypto` call. A key is held like a secret.
+    pub fn shape(&mut self, s: Shape, pos: Pos) -> R<Ty> {
+        let r = |t| Ty::Ref(false, Box::new(t));
+        Ok(match s {
+            Shape::Text => Ty::Str,
+            Shape::Count => Ty::Int(IntK::Usize),
+            Shape::Bytes => bytes_ty(),
+            Shape::BytesRef => r(bytes_ty()),
+            Shape::Secret => self.secret_of(Ty::String, pos)?,
+            Shape::SecretRef => r(self.secret_of(Ty::String, pos)?),
+            Shape::KeyRef(k) => r(self.shape(Shape::Key(k), pos)?),
+            Shape::Key(k) => {
+                if let Some(d) = (0..self.prog.defs.len()).map(Ty::Def).find(|d| self.prog.key(d) == Some(k)) {
+                    return Ok(d);
+                }
+                self.prog.defs.push(Def {
+                    name: key_name(k).into(),
+                    kind: DefKind::Record { fields: vec![(SECRET.into(), Ty::String)], invariant: None },
+                    copy: false,
+                    pos,
+                });
+                Ty::Def(self.prog.defs.len() - 1)
+            }
+        })
+    }
+
     /// `A8` to `A12`.
     pub fn add_permission(&mut self, p: &Permission, pos: Pos) -> R<()> {
         let id = p.parts.join(".");
         let storage = match id.as_str() {
             "console.write" | "console.read" => false,
+            "crypto.use" if CRYPTO => false,
             "storage.read" | "storage.write" => true,
             _ => return unsupported("permissions", pos),
         };
@@ -300,6 +345,7 @@ impl Cx {
         matches!(n, "Some" | "None" | "Ok" | "Err")
             || CHANNEL_ERRORS.contains(&n)
             || IO_ERRORS.contains(&n)
+            || CRYPTO && CRYPTO_ERRORS.contains(&n)
             || self.variants.contains_key(n)
             || self.gen.variants.contains_key(n)
     }
@@ -346,6 +392,7 @@ impl Cx {
                 if owner(base).is_none_or(|o| {
                     !(o == "Channel_Error"
                         || o == "Io_Error"
+                        || CRYPTO && o == "Crypto_Error"
                         || self.types.contains_key(&o)
                         || self.gen.types.contains_key(&o))
                 }) {

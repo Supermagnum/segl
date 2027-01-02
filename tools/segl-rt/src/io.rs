@@ -7,6 +7,7 @@
 
 pub const TIMEOUT: u32 = 2;
 pub const TOO_LARGE: u32 = 3;
+pub const INVALID_TEXT: u32 = 4;
 pub const INVALID_NAME: u32 = 5;
 pub const NOT_FOUND: u32 = 6;
 pub const EXISTS: u32 = 7;
@@ -25,17 +26,31 @@ pub const TEST_INPUT: u8 = 7;
 pub const TEST_OUTPUT: u8 = 8;
 pub const TEST_FILE: u8 = 9;
 
+/// Operations 16 to 18 are 3 to 5 for bytes (`J42`).
+pub const READ_BYTES: u8 = 16;
+pub const CREATE_BYTES: u8 = 17;
+pub const REPLACE_BYTES: u8 = 18;
+
+pub fn is_bytes(op: u8) -> bool {
+    matches!(op, READ_BYTES | CREATE_BYTES | REPLACE_BYTES)
+}
+
+/// The operation for text that `op` follows.
+fn base(op: u8) -> u8 {
+    if cfg!(any(crypt, not(runtime))) && is_bytes(op) { op - 13 } else { op }
+}
+
 const MAX_FILE: usize = 1 << 20;
 const MAX_LINE: usize = 1 << 16;
 const MAX_NAME: usize = 1024;
 
-fn part(b: &[u8], at: usize, len: usize) -> &[u8] {
+pub fn part(b: &[u8], at: usize, len: usize) -> &[u8] {
     b.get(at..at + len).unwrap_or(&[])
 }
-fn byte(b: &[u8], i: usize) -> u8 {
+pub fn byte(b: &[u8], i: usize) -> u8 {
     b.get(i).copied().unwrap_or(0)
 }
-fn put(b: &mut [u8], at: usize, x: &[u8]) {
+pub fn put(b: &mut [u8], at: usize, x: &[u8]) {
     if let Some(d) = b.get_mut(at..at + x.len()) {
         d.copy_from_slice(x);
     }
@@ -51,7 +66,7 @@ fn down(b: &mut [u8], from: usize, to: usize, len: usize) {
         i += n;
     }
 }
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && crate::compare(a, b) == 0
 }
 fn find(b: &[u8], x: u8) -> Option<usize> {
@@ -114,14 +129,14 @@ pub struct Request<'a> {
     pub timeout: u64,
 }
 
-fn word(b: &[u8], i: usize) -> u32 {
+pub fn word(b: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([byte(b, i), byte(b, i + 1), byte(b, i + 2), byte(b, i + 3)])
 }
 
 impl Request<'_> {
     /// `T45`. Zero when the request may be sent.
     pub fn check(&self) -> u32 {
-        let big = match self.op {
+        let big = match base(self.op) {
             SHOW => self.data.len() > MAX_LINE,
             LINE | SECRET => self.limit > MAX_LINE as u64,
             READ => self.limit > MAX_FILE as u64,
@@ -153,7 +168,7 @@ impl Request<'_> {
     /// Status and length of an answer header (`J43`), or `None` when it is malformed.
     pub fn answer(&self, h: &[u8; 12]) -> Option<(u32, usize)> {
         let (status, len) = (word(h, 4), word(h, 8) as u64);
-        let most = if status == 0 && matches!(self.op, LINE | SECRET | READ) {
+        let most = if status == 0 && matches!(base(self.op), LINE | SECRET | READ) {
             self.limit
         } else {
             0
@@ -275,7 +290,7 @@ impl Imitation {
         if mem.len() < MEMORY {
             return FAILED;
         }
-        match r.op {
+        match base(r.op) {
             SHOW => {
                 if self.output + clean(r.data, &mut [], 0) > MOST {
                     return LIMIT;
@@ -360,18 +375,21 @@ impl Imitation {
             Some(f) => (f.at, f.len),
             None => (0, 0),
         };
-        if r.op == READ {
+        if base(r.op) == READ {
             if found.is_none() {
                 return NOT_FOUND;
             }
             if old as u64 > r.limit {
                 return TOO_LARGE;
             }
+            if cfg!(any(crypt, not(runtime))) && r.op == READ && !utf8(part(mem, at, old)) {
+                return INVALID_TEXT;
+            }
             give(part(mem, at, old));
             return 0;
         }
         match found {
-            Some(_) if r.op == CREATE => return EXISTS,
+            Some(_) if base(r.op) == CREATE => return EXISTS,
             None if self.count >= FILES => return LIMIT,
             _ => {}
         }

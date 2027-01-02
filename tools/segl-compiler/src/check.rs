@@ -202,8 +202,12 @@ const BUILTINS: &[&str] = &[
     "Instant",
 ];
 
+pub fn is_builtin(n: &str) -> bool {
+    BUILTINS.contains(&n) || CRYPTO && matches!(n, "Crypto" | "Seal_Key" | "Password_Key" | "Crypto_Error")
+}
+
 pub fn check_name(n: &str, pos: Pos) -> R<()> {
-    if BUILTINS.contains(&n) {
+    if is_builtin(n) {
         return err("E0102", format!("{n} is a reserved or built-in name"), pos);
     }
     Ok(())
@@ -834,6 +838,7 @@ impl Cx {
                     };
                     if self.conc.error == Some(id)
                         || self.conc.io_error == Some(id)
+                        || self.conc.crypto_error == Some(id)
                         || self.prog.secret(&Ty::Def(id)).is_some()
                     {
                         return err(
@@ -1057,7 +1062,7 @@ impl Cx {
         }
         let found = (0..self.prog.defs.len())
             .map(Ty::Def)
-            .find(|d| self.prog.secret(d) == Some(&t));
+            .find(|d| self.prog.secret(d) == Some(&t) && self.prog.key(d).is_none());
         if let Some(d) = found {
             return Ok(d);
         }
@@ -1480,7 +1485,7 @@ impl Cx {
             "Result" => 2,
             _ => 0,
         };
-        let known = BUILTINS.contains(&n) || self.types.contains_key(n);
+        let known = is_builtin(n) || self.types.contains_key(n);
         if known && args.len() != want {
             return err("E0201", format!("{n} takes {want} type arguments"), pos);
         }
@@ -1506,6 +1511,9 @@ impl Cx {
             "Secret" => self.secret_of(*a.remove(0), pos)?,
             "Channel_Error" => Ty::Def(self.channel_error(pos)),
             "Io_Error" => Ty::Def(self.io_error(pos)),
+            "Seal_Key" | "Password_Key" if CRYPTO => self.shape(Shape::Key(n == "Password_Key"), pos)?,
+            "Crypto_Error" if CRYPTO => Ty::Def(self.crypto_error(pos)),
+            "Crypto" if CRYPTO => return err("E0201", "Crypto is a module and not a type", pos),
             "Console" | "Storage" => {
                 return err("E0201", format!("{n} is a module and not a type"), pos)
             }

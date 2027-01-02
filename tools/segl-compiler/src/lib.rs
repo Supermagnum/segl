@@ -12,7 +12,11 @@ pub mod deps;
 mod error;
 mod interp;
 #[path = "../../segl-rt/src/io.rs"]
+#[allow(unexpected_cfgs)]
 mod io;
+#[path = "../../segl-rt/src/crypt.rs"]
+#[allow(unexpected_cfgs)]
+mod crypt;
 
 /// Used by `io`, which is shared with the runtime.
 fn compare(a: &[u8], b: &[u8]) -> i64 {

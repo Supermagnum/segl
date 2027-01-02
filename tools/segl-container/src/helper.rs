@@ -57,6 +57,11 @@ fn read_pinned(path: &Path, digest: &Id) -> Result<Vec<u8>, HelperError> {
     Ok(b)
 }
 
+/// The bytes of the crypto broker, when they are those this program was built with (`J74`).
+pub fn crypto_broker() -> Option<Vec<u8>> {
+    read_pinned(&locate("segl-crypto-broker"), &BROKER_DIGEST).ok()
+}
+
 pub struct Helper {
     _file: Option<std::fs::File>,
     path: String,

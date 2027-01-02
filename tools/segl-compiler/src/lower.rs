@@ -1499,7 +1499,7 @@ impl<'a> L<'a> {
                 let qualified = parts.len() > 1;
                 if qualified || args.is_some() || vs.iter().any(|v| v.0 == *name) {
                     self.cx.open_def(t, pos)?;
-                    if !qualified && matches!(t, Ty::Def(d) if self.cx.owner(self.cx.def_name(*d)) != self.cx.units.here) {
+                    if !qualified && matches!(t, Ty::Def(d) if self.cx.conc.crypto_error != Some(*d) && self.cx.owner(self.cx.def_name(*d)) != self.cx.units.here) {
                         return err("E0201", format!("write the full name of variant {name} of {}", self.tn(t)), pos);
                     }
                 }
@@ -2350,6 +2350,7 @@ impl<'a> L<'a> {
 
     fn can_eq(&self, t: &Ty) -> bool {
         match t {
+            _ if self.cx.prog.key(t).is_some() => false,
             _ if self.cx.prog.secret(t).is_some() => true,
             _ if self.cx.prog.holds_secret(t) => false,
             Ty::Def(d) if self.cx.is_opaque(*d) => false,
@@ -2433,7 +2434,7 @@ impl<'a> L<'a> {
                 if let Some((d, v)) = self.find_variant(n, want, pos)? {
                     return self.variant(d, v, &[], pos);
                 }
-                if n == "Console" || n == "Storage" {
+                if n == "Console" || n == "Storage" || CRYPTO && n == "Crypto" {
                     return err("E0201", format!("{n} is a module and not a value"), pos);
                 }
                 if self.cx.conc.channels.contains_key(n) {
@@ -2454,6 +2455,9 @@ impl<'a> L<'a> {
                 }
                 if tn == "Io_Error" {
                     self.cx.io_error(pos);
+                }
+                if CRYPTO && tn == "Crypto_Error" {
+                    self.cx.crypto_error(pos);
                 }
                 if let Some(v) = self.generic_qualified(&tn, name) {
                     return self.generic_make(&tn, Some(v), &[], want, pos);
@@ -2666,6 +2670,8 @@ impl<'a> L<'a> {
             self.cx.conc.error?
         } else if tn == "Io_Error" {
             self.cx.conc.io_error?
+        } else if CRYPTO && tn == "Crypto_Error" {
+            self.cx.conc.crypto_error?
         } else {
             *self.cx.types.get(tn)?
         };
@@ -3065,6 +3071,12 @@ impl<'a> L<'a> {
         let key = self.cx.bare(n);
         let own = self.cx.variants.contains_key(&key) || self.cx.gen.variants.contains_key(&key);
         let n = n.split_once("..").map_or(n, |x| x.1);
+        if let Some(v) = CRYPTO_ERRORS.iter().position(|x| CRYPTO && *x == n) {
+            let wanted = self.cx.conc.crypto_error.is_some_and(|d| want == Some(&Ty::Def(d)));
+            if wanted || !own && n == "Invalid_Input" {
+                return Some((self.cx.crypto_error(pos), v));
+            }
+        }
         if let Some(v) = IO_ERRORS.iter().position(|x| *x == n) {
             let wanted = self
                 .cx
@@ -3089,7 +3101,7 @@ impl<'a> L<'a> {
 
     /// A call of `Console` or `Storage` (`T42` to `T49`).
     fn io_call(&mut self, tn: &str, name: &str, args: &[Arg], pos: Pos) -> R<V> {
-        let Some(op) = IoOp::ALL.into_iter().find(|o| o.name() == (tn, name)) else {
+        let Some(op) = IoOp::ALL.into_iter().find(|o| o.name() == (tn, name) && (CRYPTO || !o.extended())) else {
             return err("E0101", format!("{tn} has no function {name}"), pos);
         };
         if matches!(self.ctx, Ctx::Pre | Ctx::Post) {
@@ -3150,6 +3162,71 @@ impl<'a> L<'a> {
         self.sys(Sys::Io(op, area), ops, t, pos)
     }
 
+    /// A call of `Crypto` (`T52` to `T55`).
+    fn crypto_call(&mut self, name: &str, args: &[Arg], pos: Pos) -> R<V> {
+        use Content::*;
+        let make = |k: bool, w: Content| match name {
+            "new_key" => Some(Crypt::NewKey),
+            "key_from_password" => Some(Crypt::FromPassword),
+            "random_bytes" => Some(Crypt::Random),
+            "salt_of" => Some(Crypt::SaltOf),
+            "seal" => Some(Crypt::Seal(k, w)),
+            "seal_secret" => Some(Crypt::Seal(k, Secret)),
+            "seal_key" => Some(Crypt::Seal(k, Key)),
+            "open" => Some(Crypt::Open(k, Text)),
+            "open_bytes" => Some(Crypt::Open(k, Bytes)),
+            "open_secret" => Some(Crypt::Open(k, Secret)),
+            "open_key" => Some(Crypt::Open(k, Key)),
+            _ => None,
+        };
+        let Some(mut c) = make(false, Text) else {
+            return err("E0101", format!("Crypto has no function {name}"), pos);
+        };
+        if matches!(self.ctx, Ctx::Pre | Ctx::Post) {
+            return err("E0401", "a contract cannot use Crypto", pos);
+        }
+        let n = c.params().len();
+        if n != args.len() {
+            return err("E0201", format!("Crypto.{name} takes {n} arguments"), pos);
+        }
+        if !self.cx.io_here(IoOp::Crypto(c), "", self.f.kind) {
+            return err("E0601", format!("Crypto.{name} needs requires crypto.use in the specification file"), pos);
+        }
+        if matches!(c, Crypt::Seal(..) | Crypt::Open(..)) {
+            let a = &args[0].value;
+            let t = self.probe(a)?;
+            let k = match &t {
+                Ty::Ref(false, x) => self.cx.prog.key(x),
+                _ => None,
+            };
+            let Some(k) = k else {
+                return err("E0201", format!("expected &Seal_Key or &Password_Key, found {}", self.tn(&t)), root_pos(a));
+            };
+            let mut w = Text;
+            if name == "seal" {
+                self.no_secret(&args[1].value)?;
+                if matches!(self.probe(&args[1].value), Ok(Ty::Ref(false, x)) if *x == bytes_ty()) {
+                    w = Bytes;
+                }
+            }
+            c = make(k, w).unwrap_or(c);
+        }
+        let mut ts = vec![];
+        for (a, s) in args.iter().zip(c.params()) {
+            if matches!(s, Shape::Text | Shape::Count | Shape::BytesRef) {
+                self.no_secret(&a.value)?;
+            }
+            ts.push(self.cx.shape(s, pos)?);
+        }
+        let ops = self.args(args, &ts)?;
+        let r = match c.result() {
+            Shape::Text => Ty::String,
+            s => self.cx.shape(s, pos)?,
+        };
+        let e = Ty::Def(self.cx.crypto_error(pos));
+        self.sys(Sys::Io(IoOp::Crypto(c), String::new()), ops, Ty::Result(Box::new(r), Box::new(e)), pos)
+    }
+
     /// `M21` and `M39`.
     fn no_secret(&mut self, e: &Expr) -> R<()> {
         if matches!(e.kind, ExprKind::Literal(_)) {
@@ -3195,7 +3272,7 @@ impl<'a> L<'a> {
             return err("E0201", "Secret.new takes one argument", pos);
         }
         let x = &args[0].value;
-        let inner = want.and_then(|w| self.cx.prog.secret(w)).cloned();
+        let inner = want.filter(|w| self.cx.prog.key(w).is_none()).and_then(|w| self.cx.prog.secret(w)).cloned();
         let v = match &inner {
             Some(t) => self.expr_as(x, t)?,
             None => self.known(x)?,
@@ -3746,6 +3823,7 @@ impl<'a> L<'a> {
             ("Secret", "new") => return self.secret_new(args, want, pos),
             ("Secret", _) => return err("E0101", format!("Secret has no function {name}"), pos),
             ("Console" | "Storage", _) => return self.io_call(tn, name, args, pos),
+            ("Crypto", _) if CRYPTO => return self.crypto_call(name, args, pos),
             ("String", "from") => {
                 if args.len() != 1 {
                     return err("E0201", "String.from takes one argument", pos);

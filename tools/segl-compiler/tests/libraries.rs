@@ -1292,3 +1292,18 @@ fn rb10_rb11_manifest_and_refusal() {
     let with = encode_manifest_tools(&man, &[], &[], man.source_hash, &toolchain(m).unwrap());
     assert_eq!(parse_manifest(&with, BuildKind::Test).unwrap_err(), segl_container::Error::Manifest);
 }
+
+#[test]
+fn crypto_in_a_library() {
+    let r = "requires crypto.use\n";
+    let l = lib(
+        "Vault",
+        &format!("{r}fn make() -> Result<Seal_Key, Crypto_Error>\nfn why(e: Crypto_Error) -> bool"),
+        "fn make() -> Result<Seal_Key, Crypto_Error> is\nreturn Crypto.new_key()\nend\nfn why(e: Crypto_Error) -> bool is\nmatch e is\nwhen Refused => return true\nwhen _ => return e == Crypto_Error.Invalid_Input\nend\nend",
+    )
+    .sign("test-b");
+    let u = uses("Vault", "1.0", "test-b");
+    let body = "fn main() is\nassert(Vault.make().is_ok())\nassert(Vault.why(Refused))\nassert(Vault.why(Invalid_Input))\nend";
+    case(&u, body, &[&l]).no("E0603");
+    agree(&case(&format!("{r}{u}"), body, &[&l]));
+}

@@ -121,9 +121,20 @@ pub fn load_areas(
     areas: &[(String, PathBuf)],
     ready: &dyn Fn(),
 ) -> Result<Outcome, Refusal> {
+    load_crypto(container, verify, areas, ready, &|| None)
+}
+
+/// Like `load_areas`. `crypto` gives the checked bytes of the crypto broker (`J74`).
+pub fn load_crypto(
+    container: &[u8],
+    verify: impl FnOnce(&[u8]) -> Result<Admitted, Refusal>,
+    areas: &[(String, PathBuf)],
+    ready: &dyn Fn(),
+    crypto: &dyn Fn() -> Option<Vec<u8>>,
+) -> Result<Outcome, Refusal> {
     let a = verify(container)?;
     admit(&a)?;
-    start_with(&a, areas, ready)
+    start_with(&a, areas, ready, crypto)
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -131,8 +142,12 @@ fn start_with(
     a: &Admitted,
     areas: &[(String, PathBuf)],
     ready: &dyn Fn(),
+    crypto: &dyn Fn() -> Option<Vec<u8>>,
 ) -> Result<Outcome, Refusal> {
-    let plan = connect(&a.grants, areas)?;
+    let mut plan = connect(&a.grants, areas)?;
+    if let Some(c) = plan.as_mut().and_then(|p| p.crypto.as_mut()) {
+        *c = crypto().ok_or(Refusal::Sandbox("the crypto broker is missing or replaced".into()))?;
+    }
     ready();
     match plan {
         None => start(&a.program),
@@ -141,7 +156,7 @@ fn start_with(
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-fn start_with(a: &Admitted, _: &[(String, PathBuf)], ready: &dyn Fn()) -> Result<Outcome, Refusal> {
+fn start_with(a: &Admitted, _: &[(String, PathBuf)], ready: &dyn Fn(), _: &dyn Fn() -> Option<Vec<u8>>) -> Result<Outcome, Refusal> {
     ready();
     start(&a.program)
 }
@@ -281,6 +296,36 @@ mod helper {
         sys::confine().map_err(|l| Refusal::Sandbox(l.name().into()))
     }
 
+    /// Confines this process as the crypto broker (`J75`). The process that
+    /// waits ends it when one request takes longer than `seconds`.
+    pub fn confine_crypto(seconds: u64) -> Result<Busy, Refusal> {
+        sys::confine_crypto(seconds)
+            .map(Busy)
+            .map_err(|l| Refusal::Sandbox(l.name().into()))
+    }
+
+    /// Tells the waiting process whether a request is being served.
+    pub struct Busy(&'static std::sync::atomic::AtomicU64);
+
+    impl Busy {
+        pub fn begin(&self) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+        pub fn end(&self) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    /// Fills `b` from the operating system. `false` when that fails.
+    pub fn os_random(b: &mut [u8]) -> bool {
+        sys::random(b)
+    }
+
+    /// Overwrites `b` in a way the compiler keeps.
+    pub fn wipe(b: &mut [u8]) {
+        sys::wipe(b)
+    }
+
     /// Ends this process without running exit handlers.
     pub fn end_helper(code: u8) -> ! {
         sys::end(code)
@@ -331,6 +376,20 @@ mod helper {
 
     pub fn confine_helper() -> Result<(), Refusal> {
         Err(Refusal::Sandbox("only linux-x86_64 has a sandbox".into()))
+    }
+    pub struct Busy;
+    impl Busy {
+        pub fn begin(&self) {}
+        pub fn end(&self) {}
+    }
+    pub fn confine_crypto(_: u64) -> Result<Busy, Refusal> {
+        confine_helper().map(|_| Busy)
+    }
+    pub fn os_random(_: &mut [u8]) -> bool {
+        false
+    }
+    pub fn wipe(b: &mut [u8]) {
+        b.fill(0);
     }
     pub fn end_helper(code: u8) -> ! {
         std::process::exit(code.into())

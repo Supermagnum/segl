@@ -60,6 +60,8 @@ pub struct Sched {
     waiting: Option<Sys>,
     /// The imitation of the broker (`T48`), made at the first call.
     io: Option<Box<(crate::io::Imitation, Vec<u8>)>>,
+    /// The stand-in for `Crypto` (`T56`).
+    fake: Option<Box<(crate::crypt::Fake, Vec<u8>)>>,
 }
 
 fn text(v: &Val) -> R<&[u8]> {
@@ -229,7 +231,66 @@ impl M<'_> {
         }
     }
 
+    /// The bytes behind a reference or inside a text.
+    fn octets(&self, v: &Val) -> R<Vec<u8>> {
+        match v {
+            Val::Ref(a) => self.octets(self.get(a)?),
+            Val::Secret(x) => self.octets(x),
+            Val::Str(s) => Ok(s.to_vec()),
+            Val::List(l) => l.iter().map(|x| int(x).map(|i| i as u8)).collect(),
+            _ => bug("expected bytes"),
+        }
+    }
+
+    fn list(&mut self, b: Vec<u8>) -> Val {
+        let id = if b.is_empty() { 0 } else { self.alloc() };
+        Val::List(Buf { items: b.into_iter().map(|x| Val::Int(x as i128)).collect(), id })
+    }
+
+    fn crypto(&mut self, c: Crypt, vs: &[Val]) -> R<Val> {
+        use crate::crypt as k;
+        let (op, kind, what) = k::Call::decode(c.code());
+        let mut parts: [Vec<u8>; 3] = Default::default();
+        let mut count = 0;
+        match c {
+            Crypt::NewKey => {}
+            Crypt::Random => count = int(&vs[0])? as u64,
+            Crypt::SaltOf => parts[2] = self.octets(&vs[0])?,
+            Crypt::FromPassword => {
+                parts[0] = self.octets(&vs[0])?;
+                parts[2] = self.octets(&vs[1])?;
+            }
+            Crypt::Seal(..) | Crypt::Open(..) => {
+                parts = [self.octets(&vs[0])?, self.octets(&vs[2])?, self.octets(&vs[1])?];
+            }
+        }
+        let call = k::Call { op, kind, what, key: &parts[0], ctx: &parts[1], data: &parts[2], count };
+        let st = self.sched.fake.get_or_insert_with(|| Box::new((k::Fake::new(), vec![0; k::MEMORY])));
+        let mut got = Vec::new();
+        let status = st.0.serve(&mut st.1, &call, &mut |x| got = x.to_vec());
+        for p in &mut parts {
+            p.fill(0);
+            std::hint::black_box(p);
+        }
+        if status != 0 {
+            return Ok(Val::Enum(1, vec![Val::Enum(status as usize - 1, vec![])]));
+        }
+        let v = match c.result() {
+            Shape::Bytes => self.list(got),
+            s => {
+                let id = if got.is_empty() { 0 } else { self.alloc() };
+                let v = Val::Str(Buf { items: got, id });
+                if s == Shape::Text { v } else { Val::Secret(Box::new(v)) }
+            }
+        };
+        Ok(Val::Enum(0, vec![v]))
+    }
+
     fn io(&mut self, op: IoOp, area: &str, vs: &[Val]) -> R<Val> {
+        if let IoOp::Crypto(c) = op {
+            return self.crypto(c, vs);
+        }
+        let raw = if matches!(op, IoOp::CreateBytes | IoOp::ReplaceBytes) { self.octets(&vs[1])? } else { vec![] };
         let mut r = crate::io::Request {
             op: op.code(),
             area: area.as_bytes(),
@@ -241,7 +302,11 @@ impl M<'_> {
         match op {
             IoOp::Write | IoOp::TestInput => r.data = text(&vs[0])?,
             IoOp::ReadLine | IoOp::ReadSecret => r.limit = int(&vs[0])? as u64,
-            IoOp::Read => {
+            IoOp::CreateBytes | IoOp::ReplaceBytes => {
+                r.name = text(&vs[0])?;
+                r.data = &raw;
+            }
+            IoOp::Read | IoOp::ReadBytes => {
                 r.name = text(&vs[0])?;
                 r.limit = int(&vs[1])? as u64;
             }
@@ -249,7 +314,7 @@ impl M<'_> {
                 r.name = text(&vs[0])?;
                 r.data = text(&vs[1])?;
             }
-            IoOp::TestOutput => {}
+            IoOp::TestOutput | IoOp::Crypto(_) => {}
         }
         let st = self.sched.io.get_or_insert_with(|| {
             Box::new((crate::io::Imitation::new(), vec![0; crate::io::MEMORY]))
@@ -259,7 +324,9 @@ impl M<'_> {
         if status != 0 {
             return Ok(Val::Enum(1, vec![Val::Enum(status as usize - 1, vec![])]));
         }
-        let v = if op.gives_text() {
+        let v = if op == IoOp::ReadBytes {
+            self.list(got)
+        } else if op.gives_text() {
             let id = if got.is_empty() { 0 } else { self.alloc() };
             let s = Val::Str(Buf { items: got, id });
             if op == IoOp::ReadSecret {

@@ -22,6 +22,10 @@ path = "src/bin/seglc.rs"
 test-signing = ["dep:segl-container"]
 
 [[test]]
+name = "crypto"
+required-features = ["test-signing"]
+
+[[test]]
 name = "libraries"
 required-features = ["test-signing"]
 

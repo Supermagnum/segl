@@ -2,7 +2,7 @@
 
 use std::arch::asm;
 use std::ffi::CStr;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use crate::filter::{self, Insn, PROGRAM_FD};
 use crate::{Outcome, Refusal};
@@ -232,6 +232,7 @@ pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
     let to = high(to.as_raw_fd()).ok_or_else(d)?;
     let w = Watch {
         link: None,
+        crypto: None,
         out: raw(&to),
         give: std::cell::RefCell::new(vec![to]),
         from,
@@ -254,7 +255,9 @@ fn run_linked(
         *b = space(s.2).ok_or(no(s.0))?;
     }
     let tasks = crate::wants_tasks(program);
-    let f = if watch.link.is_some() {
+    let f = if watch.crypto.is_some() {
+        filter::with_crypto(tasks)
+    } else if watch.link.is_some() {
         filter::brokered(tasks)
     } else {
         filter::build(tasks)
@@ -598,6 +601,12 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
             return Layer::Descriptors;
         }
         last = LINK;
+        if let Some((c, _)) = plan.watch.crypto {
+            if call(33, c, CRYPTO, 0) != CRYPTO as isize {
+                return Layer::Descriptors;
+            }
+            last = CRYPTO;
+        }
     }
     // Keep a view of the open descriptors for the later check.
     let dir = open(c"/proc/self/fd", 0x10000);
@@ -631,7 +640,7 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
         call(436, dir + 1, u32::MAX as usize, 0);
     }
     if !(if plan.link.is_some() {
-        only_between(dir, 1, LINK)
+        only_between(dir, 1, last)
     } else {
         only_ours(dir)
     }) {
@@ -672,7 +681,8 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
     let none = [0usize; 1];
     let n = none.as_ptr() as usize;
     // `J54`: tells the runtime that descriptor 4 leads to a broker.
-    let marked = [p(c"segl-broker"), 0];
+    let name = if plan.watch.crypto.is_some() { c"segl-crypto" } else { c"segl-broker" };
+    let marked = [p(name), 0];
     let args = if plan.link.is_some() { marked.as_ptr() as usize } else { n };
     // SAFETY: the path is an empty C string and both lists end with null.
     unsafe { sc(322, FD, p(c""), args, n, 0x1000) };
@@ -744,13 +754,51 @@ pub fn confine() -> Result<(), Layer> {
     if !one_thread() || call(157, 1, 9, 0) != 0 {
         return Err(Layer::Start);
     }
-    let dir = isolate(None)?;
-    confine_with(None, &f, dir)
+    let dir = isolate(None, None)?;
+    confine_with(None, &f, dir, 1 << 30)
+}
+
+/// Like `confine`, with less memory and a limit of time for each request (`J77`).
+/// The returned counter is odd while a request is served.
+pub fn confine_crypto(seconds: u64) -> Result<&'static AtomicU64, Layer> {
+    let f = filter::helper();
+    if !one_thread() || call(157, 1, 9, 0) != 0 || limit(RLIMIT_CORE, Some(1)).is_none() {
+        return Err(Layer::Start);
+    }
+    // SAFETY: a fresh shared anonymous mapping.
+    let page = unsafe { sc(9, 0, 4096, 3, 0x21, usize::MAX) };
+    if page < 0 && page > -4096 {
+        return Err(Layer::Start);
+    }
+    // SAFETY: the page is zeroed, aligned and never unmapped.
+    let busy = unsafe { &*(page as *const AtomicU64) };
+    let dir = isolate(None, Some((busy, seconds)))?;
+    confine_with(None, &f, dir, 256 << 20)?;
+    Ok(busy)
+}
+
+/// Waits for the crypto broker and ends it when one request takes too long.
+fn supervise(pid: usize, busy: &AtomicU64, seconds: u64) -> u32 {
+    let mut seen = (0, std::time::Instant::now());
+    loop {
+        if let Some(st) = wait4(pid, 1) {
+            return st;
+        }
+        let now = busy.load(Ordering::SeqCst);
+        if now != seen.0 {
+            seen = (now, std::time::Instant::now());
+        } else if now % 2 == 1 && seen.1.elapsed().as_secs() >= seconds {
+            call(62, pid, 9, 0);
+            wait4(pid, 0);
+            return 9;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
 }
 
 /// Moves into new namespaces. Only the child inside them returns.
 /// The parent waits for it and ends with the same result.
-fn isolate(skip: Option<Layer>) -> Result<usize, Layer> {
+fn isolate(skip: Option<Layer>, guard: Option<(&AtomicU64, u64)>) -> Result<usize, Layer> {
     let skip = Skip(if cfg!(test) { skip } else { None });
     let uid = format!("0 {} 1", call(102, 0, 0, 0)).into_bytes();
     let gid = format!("0 {} 1", call(107, 0, 0, 0)).into_bytes();
@@ -779,7 +827,10 @@ fn isolate(skip: Option<Layer>) -> Result<usize, Layer> {
     if pid > 0 {
         close(0);
         close(1);
-        let st = wait4(pid as usize, 0).unwrap_or(0xffff);
+        let st = match guard {
+            Some((busy, s)) => supervise(pid as usize, busy, s),
+            None => wait4(pid as usize, 0).unwrap_or(0xffff),
+        };
         if cfg!(test) && st & 0x7f != 0 {
             end(200 + (st & 0x7f) as u8);
         }
@@ -826,14 +877,14 @@ fn one_thread() -> bool {
     get("Threads:") == Some("1") && get("Seccomp_filters:").is_some()
 }
 
-fn confine_with(skip: Option<Layer>, f: &[Insn], dir: usize) -> Result<(), Layer> {
+fn confine_with(skip: Option<Layer>, f: &[Insn], dir: usize, memory: u64) -> Result<(), Layer> {
     let skip = Skip(if cfg!(test) { skip } else { None });
     let on = |l| skip.on(l);
     // End with the caller.
     if call(157, 1, 9, 0) != 0 {
         return Err(Layer::Start);
     }
-    let limits = [(RLIMIT_AS, 1u64 << 30), (RLIMIT_NPROC, 0), (RLIMIT_CORE, 1)];
+    let limits = [(RLIMIT_AS, memory), (RLIMIT_NPROC, 0), (RLIMIT_CORE, 1)];
     for (w, v) in limits {
         if on(Layer::Limits) && limit(w, Some(v)).is_none() {
             return Err(Layer::Limits);
@@ -902,8 +953,8 @@ pub fn confined_try(skip: Option<Layer>, n: usize, a: [usize; 4]) -> u32 {
     // SAFETY: the child only sets up the sandbox and exits.
     let pid = unsafe { sc(57, 0, 0, 0, 0, 0) };
     if pid == 0 {
-        if isolate(skip)
-            .and_then(|d| confine_with(skip, &f, d))
+        if isolate(skip, None)
+            .and_then(|d| confine_with(skip, &f, d, 1 << 30))
             .is_err()
         {
             end(100);
@@ -927,6 +978,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 const LINK: usize = filter::LINK_FD as usize;
+const CRYPTO: usize = filter::CRYPTO_FD as usize;
 const O_CLOEXEC: u64 = 0x80000;
 const O_NOFOLLOW: u64 = 0x20000;
 const O_PATH: u64 = 0x200000;
@@ -1112,6 +1164,19 @@ pub fn seed() -> u64 {
     v
 }
 
+/// Fills `b` with random bytes of the kernel (`K37`).
+pub fn random(mut b: &mut [u8]) -> bool {
+    while !b.is_empty() {
+        // SAFETY: `b` is writable for its length.
+        match unsafe { sc(318, b.as_mut_ptr() as usize, b.len(), 0, 0, 0) } {
+            -4 => {}
+            n if n > 0 => b = &mut b[n as usize..],
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// Whether `fd` is ready before `end`. Looks at least once.
 pub fn ready(fd: i32, write: bool, end: std::time::Instant) -> bool {
     loop {
@@ -1234,6 +1299,7 @@ fn copy_or_none(fd: i32, want: bool) -> Option<OwnedFd> {
 /// What the loader looks after while a program runs.
 struct Watch<'a> {
     link: Option<usize>,
+    crypto: Option<(usize, usize)>,
     out: usize,
     /// The write end of the pipe and the connection, closed once the program has them.
     give: std::cell::RefCell<Vec<OwnedFd>>,
@@ -1299,6 +1365,7 @@ impl Watch<'_> {
         let mut b = [0u8; 4096];
         let mut open = true;
         let mut killed = false;
+        let mut crypto = self.crypto.map(|c| c.1);
         loop {
             if open {
                 let soon = std::time::Instant::now() + std::time::Duration::from_millis(5);
@@ -1322,6 +1389,12 @@ impl Watch<'_> {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
             if let Some((broker, sh)) = self.broker {
+                if let Some(st) = crypto.and_then(|c| wait4(c, 1)) {
+                    crypto = None;
+                    if st == 2 << 8 {
+                        sh.bad.store(1, Ordering::SeqCst);
+                    }
+                }
                 if !self.gone.get() && wait4(broker, 1).is_some() {
                     self.gone.set(true);
                     self.restore();
@@ -1448,7 +1521,7 @@ fn confine_broker(
 
 pub fn run_brokered(
     program: &[u8],
-    plan: crate::broker::Plan,
+    mut plan: crate::broker::Plan,
     o: Opts,
 ) -> Result<Outcome, Refusal> {
     let no = |l: Layer| Refusal::Sandbox(l.name().into());
@@ -1499,6 +1572,10 @@ pub fn run_brokered(
         None => None,
     };
     let f = filter::broker(tty.map(|_| input.as_raw_fd() as u32));
+    let crypto = match plan.crypto.take() {
+        Some(bytes) => Some(CryptoBroker::start(&bytes)?),
+        None => None,
+    };
     let mut b = crate::broker::Broker::new(plan, input.into(), output.into());
     b.own = None;
     let parent = call(39, 0, 0, 0);
@@ -1629,10 +1706,18 @@ pub fn run_brokered(
             }
             assert_eq!(sh.probe.load(Ordering::SeqCst), 1);
         }
+        let mut give = vec![theirs, to];
+        let mut second = None;
+        if let Some(c) = &crypto {
+            let l = c.link.take().ok_or_else(d)?;
+            second = Some((raw(&l), c.pid));
+            give.push(l);
+        }
         let w = Watch {
-            link: Some(raw(&theirs)),
-            out: raw(&to),
-            give: std::cell::RefCell::new(vec![theirs, to]),
+            link: Some(raw(&give[0])),
+            crypto: second,
+            out: raw(&give[1]),
+            give: std::cell::RefCell::new(give),
             from,
             broker: Some((pid, sh)),
             gone: Default::default(),
@@ -1656,6 +1741,9 @@ pub fn run_brokered(
             }
         }
         w.restore();
+        if crypto.is_some_and(|c| c.finish()) {
+            sh.bad.store(1, Ordering::SeqCst);
+        }
         match r {
             Ok(_) if sh.bad.load(Ordering::SeqCst) == 1 => Ok(Outcome::BadRequest),
             r => r,
@@ -1663,6 +1751,85 @@ pub fn run_brokered(
     })();
     call(11, page as usize, 4096, 0);
     r
+}
+
+/// The crypto broker of one run (section 14.12).
+struct CryptoBroker {
+    pid: usize,
+    link: std::cell::Cell<Option<OwnedFd>>,
+}
+
+impl CryptoBroker {
+    fn start(program: &[u8]) -> Result<CryptoBroker, Refusal> {
+        let no = |m: &str| Refusal::Sandbox(format!("crypto broker: {m}"));
+        let file = sealed_file(program).ok_or(no("sealed memfd"))?;
+        let (ours, theirs) = pair().ok_or(no("connection"))?;
+        let ours = high(ours.as_raw_fd()).ok_or(no("connection"))?;
+        let theirs = high(theirs.as_raw_fd()).ok_or(no("connection"))?;
+        let file = high(file.as_raw_fd()).ok_or(no("connection"))?;
+        let parent = call(39, 0, 0, 0);
+        // SAFETY: a fork. The child only makes system calls and never returns.
+        let pid = unsafe { sc(56, 17, 0, 0, 0, 0) };
+        if pid < 0 {
+            return Err(no("process start"));
+        }
+        if pid == 0 {
+            let t = raw(&theirs);
+            let ok = call(157, 1, 9, 0) == 0
+                && call(110, 0, 0, 0) == parent
+                && call(33, t, 0, 0) == 0
+                && call(33, t, 1, 0) == 1
+                && chdir(c"/");
+            if ok {
+                close(2);
+                let args = [p(c"segl-crypto-broker"), 0];
+                let env = [p(c"BOTAN_THREAD_POOL_SIZE=none"), 0];
+                // SAFETY: the path is an empty C string and both lists end with null.
+                unsafe { sc(322, raw(&file), p(c""), args.as_ptr() as usize, env.as_ptr() as usize, 0x1000) };
+            }
+            die();
+        }
+        drop(theirs);
+        
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let mut mark = [0u8; 8];
+        let mut got = 0;
+        while got < 8 && ready(ours.as_raw_fd(), false, end) {
+            match read_some(ours.as_raw_fd(), &mut mark[got..]) {
+                Ok(n @ 1..) => got += n,
+                _ => break,
+            }
+        }
+        let b = CryptoBroker { pid: pid as usize, link: Some(ours).into() };
+        if &mark != b"SEGLCRY!" || !is_filtered(b.pid as u32) {
+            return Err(no("it did not confine itself"));
+        }
+        Ok(b)
+    }
+
+    /// Ends the broker. Whether it refused a damaged request.
+    fn finish(self) -> bool {
+        self.link.take();
+        let mut st = wait4(self.pid, 1);
+        for _ in 0..500 {
+            if st.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            st = wait4(self.pid, 1);
+        }
+        st == Some(2 << 8)
+    }
+}
+
+impl Drop for CryptoBroker {
+    fn drop(&mut self) {
+        // `J81`. Only a child that was not collected yet is signalled.
+        if wait4(self.pid, 1).is_none() {
+            call(62, self.pid, 9, 0);
+            wait4(self.pid, 0);
+        }
+    }
 }
 
 #[cfg(test)]

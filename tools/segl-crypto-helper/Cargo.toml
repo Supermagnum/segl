@@ -10,3 +10,18 @@ license = "GPL-3.0-or-later"
 botan = { version = "=0.14.1", features = ["vendored"] }
 botan-sys = { version = "=1.20261104.0", features = ["vendored"] }
 segl-loader = { path = "../segl-loader" }
+
+[[bin]]
+name = "segl-crypto-broker"
+path = "src/bin/broker.rs"
+
+# Operations for official test vectors (J80). Never pinned or started by a tool.
+[[bin]]
+name = "segl-crypto-vectors"
+path = "src/bin/vectors.rs"
+
+[dev-dependencies]
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc"] }
+chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc"] }
+hkdf = "=0.13.0"
+sha3 = "=0.12.0"

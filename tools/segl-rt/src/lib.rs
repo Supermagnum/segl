@@ -10,6 +10,8 @@ compile_error!("segl-rt supports only linux-x86_64");
 
 #[cfg(io)]
 mod io;
+#[cfg(crypt)]
+mod crypt;
 #[cfg(tasks)]
 mod sync;
 mod sys;

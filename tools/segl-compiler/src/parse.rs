@@ -351,6 +351,11 @@ impl Parser {
         let mut parts = vec![self.eat_name()?];
         while self.check_sym(".") {
             self.bump();
+            // X9: `crypto.use`.
+            if cfg!(feature = "test-signing") && parts == ["crypto"] && self.check_kw("use") {
+                parts.push(self.eat_name_or_keyword()?);
+                continue;
+            }
             parts.push(self.eat_name()?);
         }
         let mut args = Vec::new();

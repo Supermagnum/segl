@@ -203,6 +203,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B93 | `V229` to `V255` are accepted. | `docs/decisions.md` | Used |
 | B94 | `verify` says what it checked about dependencies, an unknown library signer gives a warning, and `seglc lock` shows new libraries. | `L23`, `L27`, `J57` | Used in the draft |
 | B95 | `seglc rebuild` builds a program again and compares it with a container. The build record and manifest hold the version and hash of `ld`. | `N18`, `J16`, `J19`, `J64` to `J73` | Used in the draft |
+| B96 | Test builds have a `Crypto` module with its own broker. The format needs review by a cryptographer. | `A13`, `T51` to `T56`, `K31` to `K37`, `J74` to `J81` | Used in the draft |
 
 ## Open questions
 
@@ -225,6 +226,8 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
+| Q69 | Who reviews the `Crypto` format, and should it commit to one key? | Keep ChaCha20-Poly1305 as it is, or add a key commitment | Ask a cryptographer before any use with real data | `K31` to `K37` | Waiting for the owner |
+| Q70 | Should passwords be normalised before Argon2id? | Use the bytes as given, or apply one Unicode form | Decide with the review in `Q69` | `K34` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -275,6 +278,9 @@ Questions answered in 0.16.0: Q67 and Q68 (`B91`, `B92`).
 - The published test keys are copied by design, so `K21` and `K22` cannot hold for them. Each test process starts its own XMSS state and reuses numbers.
 - The release program has no helper, so `T-4` runs inside the test build.
 - The 0.15.0 request asks that growing buffers leave no old copies. Under `M20` the content of a secret cannot grow. `M38` therefore covers a `Vec` that holds secrets and every buffer that grows in a program with secrets.
+- Botan's C interface has no secret or associated data input for Argon2, which RFC 9106 section 5.3 needs. Only `segl-crypto-vectors` calls the C++ code. The broker's own path is compared with the `argon2` crate.
+- No official test vector for HKDF with SHA3-512 was found. It is compared with the `hkdf` crate, which is weaker evidence.
+- `argon2`, `chacha20poly1305`, `hkdf` and `sha3` are used only by the tests of `tools/segl-crypto-helper`.
 
 ## Owner's answers on test signing
 
@@ -561,6 +567,30 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V263 | Other tools excuse only a differing program or a failed build. Differences that do not depend on the tools stay `different` (`J69`). | Provisional |
 | V264 | A refused container and a source tree that changed during the check are `can't be compared` (`J70`). | Provisional |
 | V265 | The command prints the SHA3-512 of the program it built, so that two people can compare results (`J73`). | Provisional |
+| V266 | `Seal_Key` and `Password_Key` are two different key types. Only `Crypto` makes them and they cannot be compared (`T53`). | Provisional |
+| V267 | The names of the `Crypto` functions in section 5.5 (`T52`). | Provisional |
+| V268 | `Crypto` calls take no timeout. A fixed limit of 20 seconds applies (`T52`, `J77`). | Provisional |
+| V269 | The kind of content is stored and checked, so a sealed secret or key cannot be opened as plain text (`T54`). | Provisional |
+| V270 | `Crypto.open` gives text and `Crypto.open_bytes` gives bytes (`T54`). | Provisional |
+| V271 | `Crypto.seal_key` and `Crypto.open_key` store a `Seal_Key`. A `Password_Key` cannot be stored (`T54`). | Provisional |
+| V272 | `Crypto.salt_of` reads the salt from sealed data (`T54`). | Provisional |
+| V273 | The six variants of `Crypto_Error`, and `Refused` alone only where that type is expected (`T55`). | Provisional |
+| V274 | Limits: context 1 to 256 bytes, password 1 to 1024, random bytes 1 to 1024, content 1,048,488 (`T55`). | Provisional |
+| V275 | The stand-in marks its output `FAKE-NOT-ENCRYPTED`, uses a counter and remembers 256 outputs and 16 MiB (`T56`). | Provisional |
+| V276 | The 72-byte header with the mark `SEGLCRY1` (`K32`). | Provisional |
+| V277 | One key for each encryption from 32 fresh random bytes, a zero nonce, and header and context in both the derivation and the additional data (`K33`). | Provisional |
+| V278 | Only the exact Argon2id parameters 65,536 KiB, 3 passes and 4 lanes are accepted. The password is not normalised (`K34`). | Provisional |
+| V279 | The context is not stored (`K36`). | Provisional |
+| V280 | `use` may follow `crypto.` in a `requires` clause (`X9`). | Provisional |
+| V281 | `segl-crypto-broker` is a separate pinned program in the crate of the helper (`J74`). | Provisional |
+| V282 | The broker has 256 MiB of memory, descriptor 5 and the program name `segl-crypto`. The ordinary broker always runs beside it (`J75`). | Provisional |
+| V283 | The request and answer layout of the crypto broker (`J76`). | Provisional |
+| V284 | 100,000 requests, 100 Argon2id calls and 256 MiB of data in one run (`J77`). | Provisional |
+| V285 | The waiting process ends a broker whose request takes more than 20 seconds (`J77`). | Provisional |
+| V286 | A separate runtime for `Crypto` and bytes in `Storage` (`J79`). | Provisional |
+| V287 | Test vectors run in the separate program `segl-crypto-vectors`, which calls Botan's C++ code for RFC 9106 (`J80`). | Provisional |
+| V288 | `Storage.read_bytes`, `create_bytes` and `replace_bytes` with operations 16 to 18, in test builds only (`T51`, `J42`). | Provisional |
+| V289 | Libraries may use `Crypto` under the same rules as `Console` (`A13`). | Provisional |
 
 ## Crates used by the compiler
 
@@ -631,6 +661,10 @@ The `Cargo.lock` files of `tools/segl-container`, `tools/segl-crypto-helper` and
 
 | Crate | Version | Licence |
 |---|---|---|
+| `aead` | 0.6.1 | MIT OR Apache-2.0 |
+| `argon2` | 0.6.0 | MIT OR Apache-2.0 |
+| `base64ct` | 1.8.3 | Apache-2.0 OR MIT |
+| `blake2` | 0.11.0 | MIT OR Apache-2.0 |
 | `block-buffer` | 0.10.4 | MIT OR Apache-2.0 |
 | `block-buffer` | 0.12.3 | MIT OR Apache-2.0 |
 | `botan` | 0.14.1 | MIT |
@@ -639,6 +673,10 @@ The `Cargo.lock` files of `tools/segl-container`, `tools/segl-crypto-helper` and
 | `byteorder` | 1.5.1 | Unlicense OR MIT |
 | `cc` | 1.17.0 | MIT OR Apache-2.0 |
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |
+| `chacha20` | 0.10.2 | MIT OR Apache-2.0 |
+| `chacha20poly1305` | 0.11.0 | Apache-2.0 OR MIT |
+| `cipher` | 0.5.3 | MIT OR Apache-2.0 |
+| `cmov` | 0.5.4 | Apache-2.0 OR MIT |
 | `const-oid` | 0.10.3 | Apache-2.0 OR MIT |
 | `cpufeatures` | 0.2.17 | MIT OR Apache-2.0 |
 | `cpufeatures` | 0.3.2 | MIT OR Apache-2.0 |
@@ -646,15 +684,22 @@ The `Cargo.lock` files of `tools/segl-container`, `tools/segl-crypto-helper` and
 | `crc-catalog` | 2.5.0 | MIT OR Apache-2.0 |
 | `crypto-common` | 0.1.7 | MIT OR Apache-2.0 |
 | `crypto-common` | 0.2.2 | MIT OR Apache-2.0 |
+| `ctutils` | 0.4.9 | Apache-2.0 OR MIT |
 | `digest` | 0.10.7 | MIT OR Apache-2.0 |
 | `digest` | 0.11.3 | MIT OR Apache-2.0 |
 | `filetime` | 0.2.30 | MIT/Apache-2.0 |
 | `find-msvc-tools` | 0.1.19 | MIT OR Apache-2.0 |
 | `generic-array` | 0.14.7 | MIT |
+| `hkdf` | 0.13.0 | MIT OR Apache-2.0 |
+| `hmac` | 0.13.0 | MIT OR Apache-2.0 |
 | `hybrid-array` | 0.4.16 | MIT OR Apache-2.0 |
+| `inout` | 0.2.6 | MIT OR Apache-2.0 |
 | `keccak` | 0.2.4 | Apache-2.0 OR MIT |
 | `libc` | 0.2.192 | MIT OR Apache-2.0 |
 | `lzma-rs` | 0.3.0 | MIT |
+| `password-hash` | 0.6.1 | MIT OR Apache-2.0 |
+| `phc` | 0.6.1 | Apache-2.0 OR MIT |
+| `poly1305` | 0.9.1 | Apache-2.0 OR MIT |
 | `rand_core` | 0.10.1 | MIT OR Apache-2.0 |
 | `sha2` | 0.10.9 | MIT OR Apache-2.0 |
 | `sha2` | 0.11.3 | MIT OR Apache-2.0 |
@@ -663,6 +708,7 @@ The `Cargo.lock` files of `tools/segl-container`, `tools/segl-crypto-helper` and
 | `sponge-cursor` | 0.1.0 | MIT OR Apache-2.0 |
 | `tar` | 0.4.47 | MIT OR Apache-2.0 |
 | `typenum` | 1.20.1 | MIT OR Apache-2.0 |
+| `universal-hash` | 0.6.1 | MIT OR Apache-2.0 |
 | `version_check` | 0.9.5 | MIT/Apache-2.0 |
 
 ## Crates used by the library trial

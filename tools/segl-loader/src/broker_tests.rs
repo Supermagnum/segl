@@ -992,3 +992,59 @@ fn br19_only_terminal_settings() {
         assert_eq!(sys::broker_try_tty(200, [201, 0x5401, 0, 0]) & 0x7f, 31);
     });
 }
+
+#[test]
+fn cr13_bytes_follow_the_rules_of_text() {
+    let _one = one();
+    let mut d = Direct::new(&all(), b"");
+    let x = [0u8, 0xff, 0xfe, 10];
+    let q = |op, n: &str, v: &[u8], l| req(op, "a", n.as_bytes(), v, l);
+    assert_eq!(d.st(&q(17, "f", &x, 0)), OK);
+    assert_eq!(d.st(&q(17, "f", &x, 0)), EXISTS);
+    assert_eq!(d.ask(&q(16, "f", b"", 4)), (OK, x.to_vec()));
+    assert_eq!(d.st(&q(16, "f", b"", 3)), TOO_LARGE);
+    assert_eq!(d.st(&read("f", 4)), INVALID_TEXT);
+    assert_eq!(d.st(&replace("f", &x)), INVALID_TEXT);
+    assert_eq!(d.st(&q(18, "f", &[0x80], 0)), OK);
+    assert_eq!(d.ask(&q(16, "f", b"", 4)), (OK, vec![0x80]));
+    for op in 16..19 {
+        assert_eq!(d.st(&q(op, "../outside", b"", 0)), INVALID_NAME);
+        assert_eq!(d.st(&req(op, "b", b"f", b"", 0)), DENIED);
+    }
+    symlink("../outside", d.t.at("l")).unwrap();
+    assert_eq!(d.st(&q(16, "l", b"", 100)), NOT_A_FILE);
+    let mut big = q(18, "f", b"", 0);
+    big[12..16].copy_from_slice(&(MAX_FILE as u32 + 1).to_le_bytes());
+    for bad in [big, q(16, "f", b"", MAX_FILE as u32 + 1), q(16, "f", b"x", 1), q(17, "f", b"", 1), q(15, "f", b"", 0), q(19, "f", b"", 0)] {
+        assert!(Head::parse(bad[..32].try_into().unwrap()).is_none());
+    }
+    let mut r = Direct::new(&[grant("storage.read", Some("a"))], b"");
+    assert_eq!(r.st(&q(17, "f", &x, 0)), DENIED);
+    let mut w = Direct::new(&[grant("storage.write", Some("a"))], b"");
+    assert_eq!(w.st(&q(16, "f", b"", 1)), DENIED);
+}
+
+#[test]
+fn j74_crypto_needs_its_broker() {
+    let g = grant("crypto.use", None);
+    assert!(rights(&[g.clone()]).is_some());
+    assert!(rights(&[g.clone(), g.clone()]).is_none());
+    assert!(rights(&[grant("crypto.use", Some("a"))]).is_none());
+    let a = Admitted {
+        purpose: "test".into(),
+        kind: "program".into(),
+        profile: "server".into(),
+        permissions: 1,
+        grants: vec![g],
+        dependencies: 0,
+        bridges: 0,
+        hardening_off: 0,
+        builds: 1,
+        program: exits(0),
+    };
+    assert!(matches!(load_areas(b"", |_| Ok(a.clone()), &[], &|| ()), Err(Refusal::Sandbox(_))));
+    assert!(matches!(crate::load_crypto(b"", |_| Ok(a.clone()), &[], &|| (), &|| None), Err(Refusal::Sandbox(_))));
+    // A broker that cannot confine itself.
+    let not = exits(0);
+    assert!(matches!(crate::load_crypto(b"", |_| Ok(a.clone()), &[], &|| (), &|| Some(not.clone())), Err(Refusal::Sandbox(_))));
+}

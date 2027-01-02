@@ -109,7 +109,7 @@ MINVER    = INT "." INT ;
 - **X6.** The lexer uses the longest match. An underscore in `INT` is ignored and MUST NOT be the first or last character of that integer.
 - **X7.** `DURATION` is one token. At most one space may stand between the integer and the unit. `100ms` and `100 ms` are the same duration.
 - **X8.** Outside a `version` or `use` clause, `1.2` is `DECIMAL`. `1.2.3` is a syntax error.
-- **X9.** The keyword `new` may be used as a name only after `.` and only for the built-in functions `Vec.new`, `String.new` and `Secret.new`. A program cannot declare a function called `new`. Any other use as a name is `E0001`.
+- **X9.** The keyword `new` may be used as a name only after `.` and only for the built-in functions `Vec.new`, `String.new` and `Secret.new`. A program cannot declare a function called `new`. Any other use as a name is `E0001`, except that the keyword `use` may follow `crypto.` in a `requires` clause (`A13`).
 
 ### 3.2 Keywords
 
@@ -351,7 +351,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T39.** An `Instant` is a point on a monotonic clock, in nanoseconds from a start that is fixed for the whole run. `Instant.now()` reads the clock. `Instant + Duration` gives an `Instant`, also with `+=`. `Instant - Instant` gives a `Duration`. A result outside 0 to 2^64 - 1 nanoseconds is `F-OVERFLOW`. All comparison operators work. Any other operator, conversion, `for` bound, index and constant of this type is `E0201`. Reading the clock in a contract, directly or through other functions, is `E0401` (`C3`).
 - **T40.** `String.from(x)` makes a new `String` from an integer, a range type, a `new` type, a `bool` or a `str`. `s.push(x)` adds the same text to the end of `s`. Integers are written in decimal with a leading `-` when negative. A `bool` is `true` or `false`. Any other type is `E0201`.
 - **T41.** `t.byte(i)` on a `str` or `String` gives `Some` of the byte at index `i`, or `None` when `i` is negative or not less than the length.
-- **T42.** `Console` and `Storage` are built-in modules (section 5.5). They are neither values nor types (`E0201`). Each call returns `Result<T, Io_Error>` and takes a `timeout`. Files hold text. `limit` is the largest number of bytes accepted.
+- **T42.** `Console` and `Storage` are built-in modules (section 5.5). They are neither values nor types (`E0201`). Each call returns `Result<T, Io_Error>` and takes a `timeout`. Files hold text, or bytes with the calls of `T51`. `limit` is the largest number of bytes accepted.
 - **T43.** The `area` argument of a `Storage` call is a text literal (`E0201`). A call whose permission, with that area, is not listed by the container is `E0601` (`A3`). The broker checks the same permission at run time and answers `Denied`.
 - **T44.** `Io_Error` is `Copy` and has the variants `Denied`, `Timeout`, `Too_Large`, `Invalid_Text`, `Invalid_Name`, `Not_Found`, `Exists`, `Not_A_File`, `No_Space`, `Limit`, `End_Of_Input`, `Unavailable` and `Failed`, with the meanings of `J43` to `J52`. `P32` applies to its variant names. Without an expected type, a name shared with `Channel_Error` means the variant of `Channel_Error`, so programs written before `Io_Error` keep their meaning.
 - **T45.** A `limit` above 65,536 for `Console.read_line` or 1,048,576 for `Storage.read`, and text above 65,536 bytes for `Console.write` or 1,048,576 bytes for a file, give `Too_Large`. A file name longer than 1024 bytes gives `Invalid_Name`. These are checked before the request is sent.
@@ -360,6 +360,12 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T48.** `test` blocks, and every run in the interpreter, use an imitation in memory in place of the broker. Each run starts with empty areas, no input and no output. `Console.write` keeps the cleaned text (`J50`). `Console.read_line` reads the input given so far and gives `End_Of_Input` when none is left. Areas have no folders, so a name with `/` that passes `J47` gives `Not_Found`. The imitation holds at most 256 files and 16 MiB of files, input and output each, and gives `Limit` beyond that. It never waits. The interpreter and native code behave the same.
 - **T49.** Three calls exist only for tests: `Console.test_input(text)` adds input, `Console.test_output()` returns and clears the kept output, and `Storage.test_file(area, name, text)` puts a file into an area. They need no permission. A call outside a `test` block is `E0201`.
 - **T50.** `Console.read_secret(limit, timeout)` reads one line as `Console.read_line` does and returns it as `Secret<String>` (`R8`). It needs `console.read`. `T45` to `T48` apply as for `Console.read_line`. `J55` describes the broker.
+- **T51.** `Storage.read_bytes`, `Storage.create_bytes` and `Storage.replace_bytes` work like `read`, `create` and `replace`, with the same permissions, rules and limits (`T42` to `T48`). Content is `Vec<u8>` when read and `&Vec<u8>` when written. The content need not be UTF-8, so `Invalid_Text` does not occur. These calls exist in test builds of `seglc` only.
+- **T52.** `Crypto`, `Seal_Key`, `Password_Key` and `Crypto_Error` are built-in names in test builds of `seglc` only. A release build does not know them. `Crypto` is a module (`E0201` as a value or type). Every call needs `crypto.use` (`E0601`), returns `Result<T, Crypto_Error>` and counts as a call that waits (`T47`). Calls take no timeout. `J77` bounds each one.
+- **T53.** `Seal_Key` and `Password_Key` are two different types. Only `Crypto` calls make them. They follow `M16`, `M21`, `M35`, `M38`, `M39`, `M40` and `F5` as a `Secret<T>` does, and may be held in the same places. They cannot be compared (`E0201`), and `Secret<Seal_Key>` is `E0201`. In the table of section 5.5 `K` is `&Seal_Key` or `&Password_Key`. Any other type is `E0201`.
+- **T54.** `Crypto.seal` takes `str` or `&Vec<u8>`. Sealed text opens only with `open`, bytes only with `open_bytes`, a `Secret<String>` only with `open_secret` and a `Seal_Key` only with `open_key`. A `Password_Key` cannot be sealed. `Crypto.salt_of` returns the salt stored in data sealed with a `Password_Key`, without checking the data. `salt_of` and every `open` call give `Refused` for data above 1,048,576 bytes.
+- **T55.** `Crypto_Error` is `Copy` with the variants `Refused`, `Invalid_Input`, `Too_Large`, `Limit`, `Unavailable` and `Failed`. `Refused` is written alone only where `Crypto_Error` is expected, and otherwise as `Crypto_Error.Refused`. The other names follow `T44`. `Refused` is the single answer to every fault in sealed data: wrong key or password, changed, cut or added bytes, wrong context, another kind of key or content, and parameters that `K34` does not accept. `Invalid_Input` is an empty context or password, a salt that is not 16 bytes, or a count of 0. `Too_Large` is a context above 256 bytes, a password or count above 1024, or content above 1,048,488 bytes. `Limit` follows `J77`. `Unavailable` means that there is no broker, that it stopped or that it took too long. `Failed` means that the operating system gave no random bytes or that the library failed.
+- **T56.** `test` blocks and the interpreter use a stand-in for `Crypto` that encrypts nothing. Its output starts with the text `FAKE-NOT-ENCRYPTED` and holds the content unchanged. Its keys and random bytes come from a counter that starts at 1 in each run, or, for a password, from the order in which passwords were first seen. It keeps the checks of `T54` and `T55` and the limits of `J77`, and it refuses every change to its output. It remembers at most 256 outputs and 16 MiB and gives `Limit` beyond that. The interpreter and native code behave the same. The runtime of a built program does not contain the stand-in, and the broker refuses its output.
 
 ### 5.3 Small library example
 
@@ -501,6 +507,8 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `Secret<T>` | `Secret.new(x)` | Takes ownership of `x` and wipes on drop | `Secret.new` of a named `Copy` variable is `E0304`. No function returns the content | `M8`, `M20` |
 | `Channel_Error` | `Timeout` | Error of `send` and `receive` | None | `P5` |
 | `Io_Error` | `Denied`, `Timeout`, `Too_Large` and ten more | Error of `Console` and `Storage` | None | `T44` |
+| `Crypto_Error` | `Refused`, `Invalid_Input`, `Too_Large`, `Limit`, `Unavailable`, `Failed` | Error of `Crypto` in test builds | None | `T55` |
+| `Seal_Key`, `Password_Key` | Made only by `Crypto` | Keys in test builds | None | `T53` |
 
 `Some`, `None`, `Ok` and `Err` are constructors. `Some(x)` has type `Option<T>` when `x` has type `T`. `Ok(x)` and `Err(e)` need the other type argument from context. A missing context is `E0201`. There is no default error type.
 
@@ -542,6 +550,20 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `Console.test_input` | `fn test_input(text: str) -> Result<(), Io_Error>` | Adds input for a test | `E0201` outside a test | `T49` |
 | `Console.test_output` | `fn test_output() -> Result<String, Io_Error>` | Returns and clears the output of a test | `E0201` outside a test | `T49` |
 | `Storage.test_file` | `fn test_file(area: str, name: str, text: str) -> Result<(), Io_Error>` | Puts a file in place for a test | `E0201` outside a test | `T49` |
+| `Storage.read_bytes` | `fn read_bytes(area: str, name: str, limit: usize, timeout: Duration) -> Result<Vec<u8>, Io_Error>` | Reads a whole file as bytes. Needs `storage.read` | `Io_Error` | `T51` |
+| `Storage.create_bytes` | `fn create_bytes(area: str, name: str, data: &Vec<u8>, timeout: Duration) -> Result<(), Io_Error>` | Writes a new file. Needs `storage.write` | `Io_Error` | `T51` |
+| `Storage.replace_bytes` | `fn replace_bytes(area: str, name: str, data: &Vec<u8>, timeout: Duration) -> Result<(), Io_Error>` | Replaces a file or creates it. Needs `storage.write` | `Io_Error` | `T51` |
+| `Crypto.new_key` | `fn new_key() -> Result<Seal_Key, Crypto_Error>` | Makes a random key. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.key_from_password` | `fn key_from_password(password: &Secret<String>, salt: &Vec<u8>) -> Result<Password_Key, Crypto_Error>` | Derives a key with Argon2id. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.random_bytes` | `fn random_bytes(count: usize) -> Result<Vec<u8>, Crypto_Error>` | Random bytes that are not secret. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.salt_of` | `fn salt_of(data: &Vec<u8>) -> Result<Vec<u8>, Crypto_Error>` | The salt stored in sealed data. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.seal` | `fn seal(key: K, content: str or &Vec<u8>, context: str) -> Result<Vec<u8>, Crypto_Error>` | Encrypts text or bytes. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.open` | `fn open(key: K, data: &Vec<u8>, context: str) -> Result<String, Crypto_Error>` | Decrypts text. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.open_bytes` | `fn open_bytes(key: K, data: &Vec<u8>, context: str) -> Result<Vec<u8>, Crypto_Error>` | Decrypts bytes. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.seal_secret` | `fn seal_secret(key: K, secret: &Secret<String>, context: str) -> Result<Vec<u8>, Crypto_Error>` | Encrypts a secret. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.open_secret` | `fn open_secret(key: K, data: &Vec<u8>, context: str) -> Result<Secret<String>, Crypto_Error>` | Decrypts a secret. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.seal_key` | `fn seal_key(key: K, inner: &Seal_Key, context: str) -> Result<Vec<u8>, Crypto_Error>` | Encrypts a key. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
+| `Crypto.open_key` | `fn open_key(key: K, data: &Vec<u8>, context: str) -> Result<Seal_Key, Crypto_Error>` | Decrypts a key. Needs `crypto.use` | `Crypto_Error` | `T52` to `T55` |
 
 `I` in `get` is any integer type or a range type, as in `G14`. `get` and `as_str` return a reference derived from `self` (`M4`). A returned reference that would outlive the vector or string is `E0303`.
 
@@ -759,6 +781,7 @@ on_fault = "restart"
 | `gui.window` | None |
 | `console.write`, `console.read` | None (`A8`) |
 | `storage.read`, `storage.write` | `area`, required in this version (`A9`) |
+| `crypto.use` | None. Test builds only (`A13`) |
 | `token.use` | `kind` |
 | `boot.state` | None (read only) |
 | `service.call` | `name` |
@@ -774,8 +797,9 @@ on_fault = "restart"
 - **A8.** `console.write` lets a program show text on the console. `console.read` lets it read lines from the console. Neither takes arguments.
 - **A9.** `storage.read` and `storage.write` each need exactly the argument `area`, a text literal. An area name has 1 to 64 characters from `a` to `z`, `0` to `9` and `_`, and starts with a letter. It is a name and never a path. In this version an omitted `area` is refused and does not mean "any". `storage.write` gives no right to read. It can still show whether a name is taken, because creating a file fails when the name exists.
 - **A10.** The person who starts a program connects each area to a folder. A program may name at most 16 different areas. The same permission with the same arguments may be listed once.
-- **A11.** In this version only the test loader grants these four permissions, through a broker (section 14.9). Each further kind of access, such as network or USB, gets its own broker in its own process with its own sandbox. Console and storage share the one broker that exists. No other broker is defined yet.
+- **A11.** In this version only the test loader grants these four permissions, through a broker (section 14.9). Each further kind of access, such as network or USB, gets its own broker in its own process with its own sandbox. Console and storage share the one broker that exists. `crypto.use` has its own broker (`A13`, section 14.12).
 - **A12.** For the permissions of `A8` and `A9`, a missing, unknown or repeated argument and an invalid area name are `E0604`. A permission listed twice is `E0102`. More than 16 areas is `E1003`. A library may use them when the program that uses the library lists the same permission (`A4`). `D17` applies. `seglc` refuses them in services.
+- **A13.** `crypto.use` lets a program call `Crypto`. It takes no arguments and exists in test builds only. `A10` and `A12` apply to it. The loader starts a broker of its own for it (section 14.12). `J19` accepts the line `requires crypto.use` and `J38` accepts it with empty `args`. `D17` and `J63` apply to `Crypto` calls as to `Console` calls.
 
 ### 8.4 Program start and end
 
@@ -1137,7 +1161,7 @@ There is no choice of mode any more. `K13` replaces the modes and the RFC 9980 t
 
 ### 11.6 Fixed cipher set (draft)
 
-This is a draft (`Z3`). Only the container signatures and SHA3-512 are built, for test builds (`K28`).
+This is a draft (`Z3`). Only the container signatures, SHA3-512 and the algorithms of `K31` are built, for test builds (`K28`).
 
 - **K12.** Each version of this specification has one fixed set of algorithms. A container, a policy, a program or a command option can't choose other algorithms. "Fixed" does not mean secret. Every algorithm, parameter set and format is public.
 - **K13.** Every key agreement and every container signature combines one classical and one post-quantum algorithm. Both MUST succeed. There is no classical-only mode. `"crypto": "classical"` and `Q1` are withdrawn. A failure of either part refuses the whole operation. FrodoKEM answers a changed ciphertext with an unrelated secret, so the check that uses the combined key MUST fail in that case.
@@ -1229,6 +1253,29 @@ A maintainer must check that ISO/IEC 14888-4:2024 lists exactly this set.
 - [NIST, 30 December 2026](https://www.nist.gov/news-events/news/2026/12/accelerating-cryptographic-algorithm-transition-timelines): curves under 384 bits are deprecated now and disallowed after 31 December 2027. Larger curves are deprecated after 31 December 2028.
 
 All three put the move to post-quantum cryptography first. A [joint US statement](https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography) of the same day names prime-field curves other than P-384 and P-521 for faster migration. Read literally, that includes brainpoolP512r1.
+
+- **K31.** This rule and `K32` to `K37` are a draft for test builds. **The whole format needs review by a cryptographer.** It MUST NOT protect real data. It uses ChaCha20-Poly1305, HKDF with HMAC-SHA3-512 and Argon2id from `K16`. No program chooses an algorithm, a nonce or a parameter.
+- **K32.** Sealed data has this layout. Numbers are little-endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 8 | `SEGLCRY1` |
+| 8 | 1 | Kind of key: 1 `Seal_Key`, 2 `Password_Key` |
+| 9 | 1 | Kind of content: 1 text, 2 bytes, 3 `Secret<String>`, 4 `Seal_Key` |
+| 10 | 2 | Zero |
+| 12 | 4 | Argon2id memory in KiB |
+| 16 | 4 | Argon2id passes |
+| 20 | 4 | Argon2id lanes |
+| 24 | 16 | Argon2id salt |
+| 40 | 32 | Fresh salt |
+| 72 | n | Ciphertext |
+| 72 + n | 16 | Poly1305 tag |
+
+- **K33.** `header` is bytes 0 to 71. For each encryption the fresh salt is 32 new random bytes. `message_key = HKDF-SHA3-512(key, fresh salt, "segl-crypto-1 message" || 0 || header || context)` with 32 bytes of output. The content is encrypted with ChaCha20-Poly1305 under `message_key`, a nonce of 12 zero bytes and `header || context` as additional data. As in `E2`, a new key for each encryption keeps the pair of key and nonce unique. Nothing is counted or stored, so this holds after a restart and for several programs with one key, as long as the random bytes of the operating system do not repeat.
+- **K34.** Argon2id is version 0x13 with 65,536 KiB, 3 passes, 4 lanes, a 16-byte salt and 32 bytes of output, without secret or associated data. The password is used as given. For kind of key 1, bytes 12 to 39 are zero. For kind 2 they hold exactly these parameters and the salt of the key. Any other value is refused before memory for Argon2id or for the content is reserved.
+- **K35.** A reader checks length, mark, both kinds, the zero bytes, `K34` and that the salt equals the salt of the key. Then it derives `message_key` and decrypts. Content of kind 1 or 3 must be UTF-8 and content of kind 4 must be 32 bytes. Every failure is `Refused` and releases nothing.
+- **K36.** The context is 1 to 256 bytes of UTF-8 and is not stored. Data opens only with the same context.
+- **K37.** Keys, fresh salts and random bytes come from the operating system. When it fails, the call fails with `Failed` and nothing else is used. The format does not hide lengths, does not detect an older valid copy and does not name an author.
 
 ### 11.9 What must change for the fixed set (draft)
 
@@ -1638,7 +1685,7 @@ Each instruction names its result slot when it produces a value, and the source 
 | `send` | Move a value into a channel or wait. Gives `Result<(), Channel_Error>` and drops the value after a timeout |
 | `receive` | Take a value out of a channel or wait. Gives `Result<T, Channel_Error>` |
 | `select` | Wait until one of several channels holds a message, at most for a `Duration` from a given `Instant`. Gives its index, or their number after the timeout. A `receive` with timeout 0 follows, and `select` runs again when another task took the message |
-| `io` | One call of `Console` or `Storage` (`T42`). Gives `Result<T, Io_Error>` |
+| `io` | One call of `Console` or `Storage` (`T42`). Gives `Result<T, Io_Error>`. In test builds also one call of `Crypto`, which gives `Result<T, Crypto_Error>` and may borrow secrets only in the places that `T53` and `T54` name |
 | `move` | Move a value. The old place is unusable |
 | `borrow` | Make `&T` |
 | `borrow_mut` | Make `&mut T` |
@@ -1940,19 +1987,19 @@ This section is a draft for test builds only. It changes nothing in sections 9 t
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | `SGB1` |
-| 4 | 1 | Operation: 1 write text, 2 read line, 3 read file, 4 write new file, 5 replace file, 6 read secret line |
+| 4 | 1 | Operation: 1 write text, 2 read line, 3 read file, 4 write new file, 5 replace file, 6 read secret line, 16 read bytes, 17 write new file of bytes, 18 replace file with bytes |
 | 5 | 3 | Zero |
 | 8 | 2 | Length of the area, at most 64 |
 | 10 | 2 | Length of the name, at most 1024 |
-| 12 | 4 | Length of the data, at most 65,536 for operation 1 and 1,048,576 for 4 and 5 |
-| 16 | 4 | Limit for the answer, at most 65,536 for operations 2 and 6 and 1,048,576 for 3 |
+| 12 | 4 | Length of the data, at most 65,536 for operation 1 and 1,048,576 for 4, 5, 17 and 18 |
+| 16 | 4 | Limit for the answer, at most 65,536 for operations 2 and 6 and 1,048,576 for 3 and 16 |
 | 20 | 4 | Zero |
 | 24 | 8 | Timeout in nanoseconds |
 
-- **J43.** Fields that an operation does not use are zero. Operations 1, 2 and 6 have no area and no name. An answer is `SGR1`, a 4-byte status and a 4-byte length, followed by that many bytes of data. Only status 0 of operations 2, 3 and 6 carries data. The statuses are 0 success, 1 `Denied`, 2 `Timeout`, 3 `Too_Large`, 4 `Invalid_Text`, 5 `Invalid_Name`, 6 `Not_Found`, 7 `Exists`, 8 `Not_A_File`, 9 `No_Space`, 10 `Limit`, 11 `End_Of_Input`, 12 `Unavailable` and 13 `Failed`. The broker never sends 12. A runtime uses it when the connection is closed or the answer is malformed.
+- **J43.** Fields that an operation does not use are zero. Operations 1, 2 and 6 have no area and no name. An answer is `SGR1`, a 4-byte status and a 4-byte length, followed by that many bytes of data. Only status 0 of operations 2, 3, 6 and 16 carries data. The statuses are 0 success, 1 `Denied`, 2 `Timeout`, 3 `Too_Large`, 4 `Invalid_Text`, 5 `Invalid_Name`, 6 `Not_Found`, 7 `Exists`, 8 `Not_A_File`, 9 `No_Space`, 10 `Limit`, 11 `End_Of_Input`, 12 `Unavailable` and 13 `Failed`. The broker never sends 12. A runtime uses it when the connection is closed or the answer is malformed.
 - **J44.** A wrong mark, an unknown operation, a nonzero reserved field, a field that the operation does not use, a length or limit above `J42`, or a request cut off in the middle ends the program. The loader reports this on standard error and exits with 5. The broker checks the header before it reads the rest.
 - **J45.** The broker serves one request at a time and keeps no queue of its own. It holds one descriptor for each area and at most four more during a request. One run may carry at most 256 MiB of data in both directions together, 1,000,000 requests and 1,000 written files. A request beyond one of these limits gets `Limit`. Every request with a valid header counts toward the limit of requests, also one that is refused.
-- **J46.** The broker checks in this order: the limit of requests (`Limit`), permission (`Denied`), the other limits of `J45`, file name (`Invalid_Name`), whether the data is UTF-8 (`Invalid_Text`), and then does the operation. A file that is longer than the limit of the request gives `Too_Large`, and content that is not UTF-8 gives `Invalid_Text`. A full disk or quota gives `No_Space`.
+- **J46.** The broker checks in this order: the limit of requests (`Limit`), permission (`Denied`), the other limits of `J45`, file name (`Invalid_Name`), whether the data is UTF-8 (`Invalid_Text`), and then does the operation. A file that is longer than the limit of the request gives `Too_Large`, and content that is not UTF-8 gives `Invalid_Text`. A full disk or quota gives `No_Space`. Operations 16, 17 and 18 follow operations 3, 4 and 5 in every rule of this section, except that their content is not checked for UTF-8.
 - **J47.** A file name is UTF-8 with `/` between parts. It has 1 to 1024 bytes, and each part has 1 to 255 bytes. The parts `.` and `..`, control characters, and a last part that starts with `.segl-` are refused. A leading `/` gives an empty part and is refused.
 - **J48.** Every open below an area uses `openat2` with `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS`, `RESOLVE_NO_MAGICLINKS` and `RESOLVE_NO_XDEV`. If `openat2` is not available, the loader refuses with `L-SANDBOX`. Only ordinary files and folders are opened. A symbolic link, device, pipe or socket, a folder in place of a file, a file in place of a folder, a mount point, and a file with more than one hard link give `Not_A_File`. The broker checks the kind of a file before it opens that file for reading, and then opens the same file.
 - **J49.** To write, the broker creates a new temporary file with mode `0600` in the folder of the target, writes all data, flushes it and renames it to the target. Operation 4 never replaces an existing entry (`Exists`). Operation 5 replaces an ordinary file or creates one. A replaced file keeps the read, write and execute bits of the old file (mask `0777`) and never gets setuid, setgid or the sticky bit. A new file gets `0600`. The temporary file is named `.segl-` followed by two decimal numbers joined by `-`. It can remain when the broker or the computer stops during a write. After a failure the temporary file is removed and the old file stays. The broker does not create folders. No write operation returns file content.
@@ -1986,6 +2033,35 @@ This section is a draft for test builds only. It changes nothing in sections 9 t
 - **J71.** The program, the build record and the result do not depend on the name or place of the folder, the user name, the time or the language settings. `seglc` runs `ld` with fixed relative file names and an environment that holds only `PATH`.
 - **J72.** `identical` shows that this `seglc`, this runtime and this `ld` make exactly the content of the container from this source and these libraries. It finds a program, asset, permission or library list that was changed before signing. It does not show that the source or the libraries are harmless. It does not find a changed or faulty compiler, runtime, linker or operating system that is used for both builds, because that gives the same wrong result twice. It does not find an old container offered again. `toolchain` is written by the signer, so a signer who records other tools can turn `different` into `can't be compared`.
 - **J73.** The check is stronger when a second person repeats it on another computer, with tools that person obtained and built independently, and with source and libraries obtained separately. Both compare the SHA3-512 of the program that the command prints. Agreement then rules out a change that exists on only one of the two computers.
+
+### 14.12 Crypto broker (draft)
+
+This section is a draft for test builds only. `docs/proposals/crypto-module.md` explains it.
+
+- **J74.** `segl-crypto-broker` is a separate program that uses the same Botan library as `segl-crypto-helper`. `segl-crypto-helper` has no code for keys and never receives one. `J34` applies to the broker. When the verified manifest lists `crypto.use`, the loader starts the broker before the program. A missing or replaced broker, or one that cannot be confined, is `L-SANDBOX`.
+- **J75.** The broker confines itself as in `J33`, with a limit of 256 MiB of memory. It has no access to files or the network. Descriptors 0 and 1 are one end of a private Unix stream socket. The other end is descriptor 5 of the program, whose allowlist adds `read` and `write` on 5. The loader starts such a program with the name `segl-crypto`. The broker of section 14.9 also runs, with no rights when the manifest lists only `crypto.use`. Without `crypto.use` descriptor 5 is closed and forbidden.
+- **J76.** A request is a 24-byte header followed by key, context and data. Numbers are little-endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `SGC1` |
+| 4 | 1 | Operation: 1 new key, 2 key from password, 3 random bytes, 4 seal, 5 open, 6 salt of |
+| 5 | 1 | Kind of key for 4 and 5, otherwise 0 |
+| 6 | 1 | Kind of content for 4 and 5, otherwise 0 |
+| 7 | 1 | Zero |
+| 8 | 2 | Length of the key: 32 for kind 1, 48 (key and salt) for kind 2, 1 to 1024 for operation 2, otherwise 0 |
+| 10 | 2 | Length of the context: 1 to 256 for 4 and 5, otherwise 0 |
+| 12 | 4 | Length of the data: 16 for operation 2, at most 1,048,488 for 4, at most 1,048,576 for 5 and 6, otherwise 0 |
+| 16 | 4 | Count for operation 3, 1 to 1024, otherwise 0 |
+| 20 | 4 | Zero |
+
+The answer is `SGA1`, a 4-byte status and a 4-byte length, then the data. The statuses are 0 success, 1 `Refused`, 2 `Invalid_Input`, 3 `Too_Large`, 4 `Limit` and 6 `Failed`. The runtime checks `Invalid_Input` and `Too_Large` before it sends, so the broker does not send 2 or 3. Any other header, a request cut off, text that is not UTF-8 in a password, a context or sealed text, and a key to be sealed that is not 32 bytes end the program as in `J44`.
+
+- **J77.** One run has at most 100,000 requests, 100 calls of operation 2 and 256 MiB of data in both directions together. Beyond that the answer is `Limit`. The process that waits for the broker ends it when one request takes more than 20 seconds. That process sees only the time. When the broker stops or answers wrongly, this and every later call give `Unavailable`. Calls from several tasks are served one at a time.
+- **J78.** Keys and secrets travel only over the private socket. The runtime and the broker overwrite their copies after each request. Neither writes files or messages that hold them. Core dumps are off in both. `M41` applies.
+- **J79.** A program that calls `Crypto` or uses bytes in `Storage` gets a runtime of its own. Other programs keep the runtimes of `J53`.
+- **J80.** Only a separate test program, `segl-crypto-vectors`, built from the same code, accepts operations that choose a nonce or call the algorithms directly. No tool builds, pins or starts it. The pinned broker does not contain those operations and treats them as damaged requests.
+- **J81.** The loader ends the broker when the program ends.
 
 ---
 
@@ -2613,6 +2689,24 @@ These tests use `D10` to `D22` and section 14.10. `A4-1`, `D4-1` and `D-1` belon
 | RB-9 | Two folders with other user, time and language settings | Same program, record and result |
 | RB-10 | Permission added to the manifest, or a refused container | `different`, `can't be compared` |
 | RB-11 | Only some of the `N18` keys, or the keys in a library | `L-MANIFEST` |
+
+### 16.13 Crypto module
+
+| ID | Case | Expected |
+|---|---|---|
+| CR-1 | RFC 8439 section 2.8.2 and RFC 9106 section 5.3 | Same output |
+| CR-2 | HKDF-SHA3-512 and Argon2id compared with a second library | Same output |
+| CR-3 | Every bit changed, every shorter length, wrong key, password or context, swapped data | `Refused` |
+| CR-4 | The same text sealed twice | Different output |
+| CR-5 | Weak or very large Argon2id parameters | `Refused` |
+| CR-6 | A call without `crypto.use`, mixed key types, a key made or compared by hand | `E0601`, `E0201` |
+| CR-7 | Damaged requests from a hand-made program | Program ended, exit code 5 |
+| CR-8 | Broker stopped during a request, or too slow | `Unavailable` |
+| CR-9 | Search for secrets in messages, memory and files | Not found |
+| CR-10 | Stand-in in the interpreter and as native code | Same results |
+| CR-11 | Stand-in output given to the broker, and a built program searched for the stand-in | `Refused`, not found |
+| CR-12 | Random source fails | `Failed` |
+| CR-13 | Bytes written and read through `Storage` | Same bytes, same limits as text |
 
 ---
 

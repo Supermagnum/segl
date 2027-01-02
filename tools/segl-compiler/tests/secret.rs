@@ -761,3 +761,11 @@ fn m37_3_measure_comparison() {
         times[0][0], times[0][5], times[0][9], times[1][0], times[1][5], times[1][9]
     );
 }
+
+#[cfg(not(feature = "test-signing"))]
+#[test]
+fn t52_release_build_has_no_crypto() {
+    Tmp::new("requires crypto.use", "fn main() is\nend").refused("E0001");
+    Tmp::new("", "fn f(k: Seal_Key) is\nend\nfn main() is\nend").refused("E0101");
+    Tmp::new("", "type Seal_Key is range 0 .. 3\nfn main() is\nend").prog();
+}

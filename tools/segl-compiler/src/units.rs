@@ -32,6 +32,10 @@ struct Names {
     closed: BTreeSet<String>,
 }
 
+fn io_variant(n: &str) -> bool {
+    IO_ERRORS.contains(&n) || CRYPTO && CRYPTO_ERRORS.contains(&n)
+}
+
 fn names(src: &Source) -> Names {
     let mut n = Names::default();
     for (f, spec) in [(&src.spec, true), (&src.body, false)] {
@@ -187,7 +191,7 @@ impl W<'_> {
                         parts[0] = self.full(n);
                     } else if self.unit > 0 {
                         // Never reach a name of the container being built.
-                        if !BUILTINS.contains(&n.as_str()) {
+                        if !is_builtin(&n) {
                             return err("E0101", format!("unknown type {n}"), p);
                         }
                     }
@@ -218,7 +222,7 @@ impl W<'_> {
                     } else if self.unit > 0 && parts.len() == 2 {
                         if self.me.types.contains(&parts[0]) {
                             parts[0] = self.full(&parts[0]);
-                        } else if !BUILTINS.contains(&parts[0].as_str()) {
+                        } else if !is_builtin(&parts[0]) {
                             return err("E0101", format!("unknown variant {}", parts.join(".")), p);
                         }
                     }
@@ -228,10 +232,10 @@ impl W<'_> {
                         return unsupported("constants in patterns", p);
                     }
                     if !self.me.variants.contains(&n) && !matches!(n.as_str(), "Some" | "None" | "Ok" | "Err") {
-                        if self.unit > 0 && IO_ERRORS.contains(&n.as_str()) && self.me.all.contains(&n) {
+                        if self.unit > 0 && io_variant(&n) && self.me.all.contains(&n) {
                             return unsupported("a pattern named like an Io_Error variant and a declaration of the library", p);
                         }
-                        if !IO_ERRORS.contains(&n.as_str()) {
+                        if !io_variant(&n) {
                             self.local(&n, p)?;
                         } else {
                             self.fresh(&n, p)?;
@@ -258,10 +262,10 @@ impl W<'_> {
                 if self.unit > 0 && !self.scope.contains(n) {
                     if self.me.all.contains(n) {
                         parts[0] = self.full(n);
-                    } else if self.me.variants.contains(n) || IO_ERRORS.contains(&n.as_str()) && self.root.all.contains(n) {
+                    } else if self.me.variants.contains(n) || io_variant(&n) && self.root.all.contains(n) {
                         parts[0] = format!("{}..{n}", self.me.name);
-                    } else if !BUILTINS.contains(&n.as_str())
-                        && !IO_ERRORS.contains(&n.as_str())
+                    } else if !is_builtin(&n)
+                        && !io_variant(&n)
                         && !self.params.contains(n)
                     {
                         // Keep the name away from the container being built.
@@ -276,7 +280,7 @@ impl W<'_> {
                     } else if self.unit > 0 {
                         return err("E0101", format!("unknown type {name}"), p);
                     }
-                } else if self.unit > 0 && !BUILTINS.contains(&name.as_str()) {
+                } else if self.unit > 0 && !is_builtin(&name) {
                     *name = self.full(name);
                 }
                 for (_, x, at) in fields {
@@ -620,7 +624,7 @@ pub fn check_units(mut root: Source, mut libs: Vec<(Source, Unit)>) -> Result<Ch
             let Some(i) = all.iter().skip(1).position(|l| l.name == n).map(|i| i + 1) else {
                 return Err(fail(E { code: "E0701", msg: format!("library {n} was not given"), pos: p }, &src.spec_path));
             };
-            if BUILTINS.contains(&n.as_str()) || n == all[u].name {
+            if is_builtin(&n) || n == all[u].name {
                 let msg = format!("{n} cannot be the name of a used library");
                 return Err(fail(E { code: "E0102", msg, pos: p }, &src.spec_path));
             }
@@ -761,7 +765,7 @@ impl Cx {
         u == self.units.here || self.prog.shared.border.units[self.units.here].uses.contains(&u)
     }
     pub fn is_closed(&self, n: &str) -> bool {
-        self.many() && self.owner(n) != self.units.here && (self.units.closed.contains(n) || !self.sees(self.owner(n)))
+        self.many() && !(CRYPTO && n == "Crypto_Error") && self.owner(n) != self.units.here && (self.units.closed.contains(n) || !self.sees(self.owner(n)))
     }
     pub fn open_type(&self, n: &str, pos: Pos) -> R<()> {
         if !self.is_closed(n) {

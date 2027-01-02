@@ -516,9 +516,9 @@ impl C<'_> {
                                     self.prog.io_allowed(*op, area, self.f.kind),
                                     "io call without its permission",
                                 )?;
-                                ts == op.params()
+                                self.prog.io_params(*op, &ts)
                                     && matches!(&d, Ty::Result(a, e)
-                                        if self.prog.io_result(*op, a) && self.prog.is_io_error(e))
+                                        if self.prog.io_result(*op, a) && self.prog.io_error_fits(*op, e))
                             }
                             Sys::Tick => ts == [i.clone(), du] && d == i,
                             Sys::Send(c) => {
