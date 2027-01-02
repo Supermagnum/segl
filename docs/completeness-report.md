@@ -85,7 +85,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 5.5, 16.3 `STR-1` | `STR-1` needs `len` on `str`. | Define `len` on `str`. | closed | `B25` |
 | major | 6.1 `M4`, `M12` | Copying and lifetimes of `str` and slices are not defined. | Define both. | closed | `T15`, `M4`, `M12`, `M33`, `B26` |
 | major | 14.2 | Checks were placed after the operation. | Place them before. | closed | `B16` |
-| major | 14.1 | Choice of linker. | Owner decision. | waiting for a decision | `Q34`. `seglc` uses `ld` from `PATH`. The goal is that it writes the program itself. |
+| major | 14.1 | Choice of linker. | Owner decision. | closed | `B100`. `ld` stays. A linker of our own is postponed. |
 | minor | 14.5 `J2` | The output path of a build is not named. | Name the path. | open | `seglc` uses `V78`. |
 | minor | 5.5 | No limit on the size of a `Vec` or `String` outside the `embedded` profile. | Name a limit or leave it to the system. | open | `seglc` uses `V86`. |
 | minor | 13.3 `H3` | `seglc` output has no stack canaries and no enforced RELRO. | Add them before a release. | open | |
@@ -131,8 +131,8 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | minor | `M8`, `M41` | The timing of secret comparison was measured only briefly, which proves nothing, and copies can remain in registers and spill slots. | Human review. | open | `docs/ownership-review.md` |
 | minor | `D20` | Protected objects and traits do not cross the border between containers. | Owner decision. | closed | `B92` |
 | minor | `J60`, `J62` | Only a repeated build shows that a program holds the listed libraries. No tool does it in one step. | A command for repeated builds. | closed | `B95` |
-| major | `K31` to `K37` | The `Crypto` format has had no review by a cryptographer. ChaCha20-Poly1305 does not commit to one key. | Review by a cryptographer. | waiting for a decision | `Q69`, `docs/proposals/crypto-module.md` |
-| minor | `K34` | Passwords are used as given, without Unicode normalisation. | Decide with the review. | waiting for a decision | `Q70` |
+| major | `K31` to `K38` | The `Crypto` format has had no review by a cryptographer. | Review by a cryptographer. | open | `docs/proposals/crypto-module.md` |
+| minor | `K34` | Passwords are used as given, without Unicode normalisation. | Decide with the review. | closed | `B99` |
 | minor | `K33`, `CR-2` | No official test vector for HKDF with SHA3-512 was found. | Find one. Until then two libraries are compared. | open | `docs/compiler-results.md` |
 | minor | `K34`, `CR-1` | Botan's C interface cannot take the extra inputs of the RFC 9106 vector, so that vector runs through Botan's C++ code. | A C interface with those inputs. | open | `docs/compiler-results.md` |
 | minor | `J69`, `J72` | `seglc rebuild` was run on one computer only. Another `ld` build on a second computer often gives `can't be compared`. | Try it on two computers. | open | `docs/releasing.md` |
@@ -150,7 +150,7 @@ Section 16.3 tests that are not stored:
 - `P13-1`, `P14-1`, `P15-1`, `P34-2`: need services.
 - `A4-1`, `D4-1`, `D-1`, `LIB-1` to `LIB-16`, `LIB-18` to `LIB-21`: kept inside `tools/segl-compiler/tests/libraries.rs`. `LIB-17` is in `tests/suite.rs`.
 - `RB-1` to `RB-11`: kept inside `tools/segl-compiler/tests/libraries.rs`.
-- `CR-1` to `CR-13`: kept inside `tools/segl-crypto-helper`, `tools/segl-compiler/tests/crypto.rs` and `tools/segl-loader/src/broker_tests.rs`.
+- `CR-1` to `CR-15`: kept inside `tools/segl-crypto-helper`, `tools/segl-compiler/tests/crypto.rs` and `tools/segl-loader/src/broker_tests.rs`.
 - `A2-1`, `A3-1`: need other permissions or bridges.
 
 ## Owner decisions
@@ -169,7 +169,7 @@ Used in 0.9.0: exact specification and body files in `N8`, extra top-level `.seg
 
 Used in 0.10.0: `--previous` for `C6`, `len` on `str`, the rules for `str`, slices and references, assignment through `*`, `new`, removal of `V48`, acceptance of `V30` to `V90`, the `seglc` command names and one shared version (`B21` to `B31`), Rust 1.101.0 with Cranelift 0.139.1 (`B32`), programs in test containers (`B33`), `self` by value, floats, 128-bit integers, `Duration` and generics (`B34` to `B38`).
 
-Waiting from 0.9.0: the linker (`Q34`).
+The linker question from 0.9.0 (`Q34`) was answered in 0.17.0.
 
 Used in 0.11.0: acceptance of `V91` to `V128`, generic `impl` blocks, error codes for limits and refused packing, `seglc new`, a second SIR check, the test sandbox, declared channels, and tasks (`B40` to `B47`). `V129` to `V155` are accepted (`B49`).
 
@@ -182,6 +182,8 @@ Used in 0.14.0: `Q30` and `Q60` to `Q63`, the broker for console and storage in 
 Used in 0.15.0: `Q9` and `Q64` to `Q66`, `Secret<T>` and signed libraries in test builds (`B82` to `B90`). Waiting: `Q67` and `Q68`.
 
 Used in 0.16.0: `Q67`, `Q68`, the acceptance of `V229` to `V255`, `seglc rebuild` and the draft `Crypto` module (`B91` to `B97`). Waiting: `Q69` and `Q70`.
+
+Used in 0.17.0: `Q34`, `Q69`, `Q70` and the acceptance of `V256` to `V291` (`B98` to `B102`).
 
 ## Gaps found by the porting guides
 

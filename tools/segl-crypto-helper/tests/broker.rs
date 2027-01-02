@@ -48,7 +48,18 @@ fn plain() -> PathBuf {
 
 /// The separate build with the operations of `J80`.
 fn vectors() -> &'static Path {
-    Path::new(env!("CARGO_BIN_EXE_segl-crypto-vectors"))
+    static V: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        let v = plain()
+            .with_file_name("examples")
+            .join("segl-crypto-vectors");
+        assert!(
+            v.is_file(),
+            "run the whole `cargo test`, which builds {}",
+            v.display()
+        );
+        v
+    })
 }
 
 impl B {
@@ -171,23 +182,90 @@ fn cr2_hkdf_agrees_with_a_second_library() {
     }
 }
 
+fn derive(k: &[u8], d: &[u8], c: &[u8]) -> Vec<u8> {
+    let info = [b"segl-crypto-2 message\0", &d[..72], c].concat();
+    hkdf(&k[..32], &d[40..72], &info, 64)
+}
+
+fn cipher(k: &[u8]) -> chacha20poly1305::ChaCha20Poly1305 {
+    use chacha20poly1305::KeyInit;
+    chacha20poly1305::ChaCha20Poly1305::new_from_slice(k).unwrap()
+}
+
 /// Opens sealed data with other libraries, following `K32` and `K33`.
 fn outside(k: &[u8], d: &[u8], c: &[u8]) -> Vec<u8> {
     use chacha20poly1305::aead::{Aead, Payload};
-    use chacha20poly1305::KeyInit;
-    let info = [b"segl-crypto-1 message\0", &d[..72], c].concat();
-    let m = hkdf(&k[..32], &d[40..72], &info, 32);
-    let ad = [&d[..72], c].concat();
-    chacha20poly1305::ChaCha20Poly1305::new_from_slice(&m)
-        .unwrap()
+    let m = derive(k, d, c);
+    assert_eq!(d[72..104], m[32..]);
+    let ad = [&d[..104], c].concat();
+    cipher(&m[..32])
         .decrypt(
             &[0u8; 12].into(),
             Payload {
-                msg: &d[72..],
+                msg: &d[104..],
                 aad: &ad,
             },
         )
         .unwrap()
+}
+
+/// Seals with other libraries. The tag is valid for whatever `head` holds.
+fn forge(k: &[u8], head: &[u8], c: &[u8], text: &[u8]) -> Vec<u8> {
+    use chacha20poly1305::aead::{Aead, Payload};
+    let ad = [head, c].concat();
+    let body = cipher(k)
+        .encrypt(
+            &[0u8; 12].into(),
+            Payload {
+                msg: text,
+                aad: &ad,
+            },
+        )
+        .unwrap();
+    [head, &body].concat()
+}
+
+#[test]
+fn cr14_check_value_ties_data_to_one_key() {
+    let mut b = B::new();
+    let (k, k2) = (b.key(), b.key());
+    let d = b.seal(&k, 1, b"some text", b"c");
+    let m = derive(&k, &d, b"c");
+    assert_eq!(forge(&m[..32], &d[..104], b"c", b"some text"), d);
+    let other = derive(&k2, &d, b"c");
+    let mut changed = d[72..104].to_vec();
+    changed[31] ^= 0x80;
+    for check in [&changed[..], &other[32..], &[0; 32], &m[..32]] {
+        let head = [&d[..72], check].concat();
+        let x = forge(&m[..32], &head, b"c", b"some text");
+        assert_eq!(b.open(&k, 1, &x, b"c"), (REFUSED, vec![]));
+    }
+    // The check value of this key with content under another key.
+    let x = forge(&other[..32], &d[..104], b"c", b"some text");
+    assert_eq!(b.open(&k, 1, &x, b"c"), (REFUSED, vec![]));
+    assert_eq!(b.open(&k2, 1, &x, b"c"), (REFUSED, vec![]));
+}
+
+#[test]
+fn cr15_old_format_is_refused() {
+    let mut b = B::new();
+    let k = b.key();
+    let d = b.seal(&k, 1, b"some text", b"c");
+    let head = [b"SEGLCRY1", &d[8..72]].concat();
+    let info = [b"segl-crypto-1 message\0", &head[..], b"c"].concat();
+    let old = forge(
+        &hkdf(&k, &head[40..72], &info, 32),
+        &head,
+        b"c",
+        &[b'x'; 40],
+    );
+    assert_eq!(b.open(&k, 1, &old, b"c"), (REFUSED, vec![]));
+    let mut new = d[..104].to_vec();
+    new[..8].copy_from_slice(b"SEGLCRY1");
+    let m = derive(&k, &new, b"c");
+    new[72..].copy_from_slice(&m[32..]);
+    let x = forge(&m[..32], &new, b"c", b"some text");
+    assert_eq!(b.open(&k, 1, &x, b"c"), (REFUSED, vec![]));
 }
 
 #[test]
@@ -204,7 +282,7 @@ fn cr2_argon2_and_format_agree_with_other_libraries() {
         .unwrap();
     assert_eq!(k, [&want[..], &salt].concat());
     let d = b.seal(&k, 1, b"hello", b"ctx");
-    assert_eq!(&d[..12], b"SEGLCRY1\x02\x01\0\0");
+    assert_eq!(&d[..12], b"SEGLCRY2\x02\x01\0\0");
     let w = |i: usize| u32::from_le_bytes(d[i..i + 4].try_into().unwrap());
     assert_eq!((w(12), w(16), w(20)), (65536, 3, 4));
     assert_eq!(&d[24..40], &salt);
@@ -245,7 +323,7 @@ fn cr3_every_fault_is_refused() {
     let mut b = B::new();
     let (k, k2) = (b.key(), b.key());
     let d = b.seal(&k, 1, b"some text", b"file a");
-    assert_eq!(d.len(), 72 + 9 + 16);
+    assert_eq!(d.len(), 104 + 9 + 16);
     assert_eq!(&d[12..40], &[0; 28]);
     assert_eq!(outside(&k, &d, b"file a"), b"some text");
     for i in 0..d.len() * 8 {
@@ -281,12 +359,12 @@ fn cr3_every_fault_is_refused() {
     assert_eq!(b.open(&k, 4, &w, b"c"), (0, k2.clone()));
     let e = b.seal(&k, 2, b"", b"c");
     assert_eq!(b.open(&k, 2, &e, b"c"), (0, vec![]));
-    let big = vec![0xa5u8; 1_048_488];
+    let big = vec![0xa5u8; 1_048_456];
     let f = b.seal(&k, 2, &big, b"c");
     assert_eq!(f.len(), 1 << 20);
     assert_eq!(b.open(&k, 2, &f, b"c"), (0, big));
     // CR-11.
-    let fake = [b"FAKE-NOT-ENCRYPTED".to_vec(), vec![0; 100]].concat();
+    let fake = [b"FAKE-NOT-ENCRYPTED".to_vec(), vec![0; 140]].concat();
     assert_eq!(b.open(&k, 1, &fake, b"c").0, REFUSED);
 }
 
@@ -353,7 +431,7 @@ fn cr7_damaged_requests() {
     bad.push(req(4, 1, 1, &k, b"\xff", b"t", 0));
     bad.push(req(4, 1, 1, &k, b"c", b"\xff", 0));
     bad.push(req(4, 1, 4, &k, b"c", b"short", 0));
-    bad.push(req(4, 1, 2, &k, b"c", &vec![0; 1_048_489], 0));
+    bad.push(req(4, 1, 2, &k, b"c", &vec![0; 1_048_457], 0));
     bad.push(aead(100, &k, &[0; 12], b"", b"x"));
     for r in bad {
         ends(&mut B::new(), &r);
@@ -375,11 +453,27 @@ fn cr8_a_slow_request_ends_the_broker() {
     assert_ne!(b.child.wait().unwrap().code(), Some(2));
 }
 
+/// The full limit of the real broker, with a request that never ends.
+#[test]
+#[ignore = "takes 20 seconds"]
+fn cr8_full_limit_of_the_broker() {
+    let mut b = B::new();
+    let t = Instant::now();
+    b.s.write_all(b"S").unwrap();
+    let mut rest = vec![];
+    let _ = b.s.read_to_end(&mut rest);
+    let took = t.elapsed();
+    println!("the broker ended after {took:?}");
+    assert!(rest.is_empty());
+    assert!(took >= Duration::from_secs(19) && took < Duration::from_secs(30));
+    assert_ne!(b.child.wait().unwrap().code(), Some(2));
+}
+
 #[test]
 fn j77_data_limit() {
     let mut b = B::new();
     let k = b.key();
-    let big = vec![1u8; 1_048_488];
+    let big = vec![1u8; 1_048_456];
     let r = req(4, 1, 2, &k, b"c", &big, 0);
     let mut n = 0;
     while b.raw(&r).0 != LIMIT {

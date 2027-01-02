@@ -57,6 +57,7 @@ container body Locked_Notes
    end
 
    -- The context "locked notes 1" ties the sealed bytes to this one use.
+   -- The check value in the SEGLCRY2 header ties them to this one key.
    fn lock() -> Result<(), Note_Error> is
       say("Note: ")?
       let note := line(Console.read_line(1000, 60s))?

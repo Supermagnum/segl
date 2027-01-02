@@ -116,7 +116,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 | `Secret<T>` | Partly built | Secrets can be held, compared and given to `Crypto`. `Console.read_secret` reads one without echo. See [docs/compiler-results.md](docs/compiler-results.md) |
 | Signed libraries | Partly built | Test builds and test containers only. See [docs/manual/libraries.md](docs/manual/libraries.md) |
 | Rebuild check | Partly built | `seglc rebuild` in test builds (section 14.11). See [docs/first-program.md](docs/first-program.md) |
-| `Crypto` module | Draft, test builds only | Encryption with a key or a password (`K31` to `K37`). The format needs review by a cryptographer and must not protect real data. See [docs/manual/secrets.md](docs/manual/secrets.md) |
+| `Crypto` module | Draft, test builds only | Encryption with a key or a password (`K31` to `K38`). The format needs review by a cryptographer and must not protect real data. See [docs/manual/secrets.md](docs/manual/secrets.md) |
 | Licence | Chosen | [LICENSE](LICENSE) |
 
 ## The compiler today

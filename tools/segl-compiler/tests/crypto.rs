@@ -571,7 +571,7 @@ fn built_program_uses_the_real_broker() {
         assert!(out.contains("| finished"));
         assert!(fs::read(t.0.join("data/note"))
             .unwrap()
-            .starts_with(b"SEGLCRY1"));
+            .starts_with(b"SEGLCRY2"));
     }
     let t = Tmp::new("requires crypto.use", "channel C: i32 capacity 2\ntask A is\nfor i in 1 .. 20 loop\nassert(Crypto.new_key().is_ok())\nend\nlet _ := C.send(1, 20s)\nend\ntask B is\nfor i in 1 .. 20 loop\nassert(Crypto.random_bytes(9).is_ok())\nend\nlet _ := C.send(1, 20s)\nend\nfn main() is\nassert(C.receive(20s).is_ok())\nassert(C.receive(20s).is_ok())\nend");
     t.build();
@@ -895,7 +895,7 @@ let _ := Console.write("gone", 20s)"#,
     assert!(has(&cr_request(&mut cr), SECRET));
     answer(&mut cr, b"SGA1", &[&key[..], &[3; 16]].concat());
     assert!(has(&cr_request(&mut cr), &key));
-    answer(&mut cr, b"SGA1", &vec![5; 88 + SECRET.len()]);
+    answer(&mut cr, b"SGA1", &vec![5; 120 + SECRET.len()]);
     cr_request(&mut cr);
     answer(&mut cr, b"SGA1", SECRET);
     io_request(&mut io);
@@ -941,7 +941,7 @@ fn locked_notes_example() {
         assert!(out.contains("meet at noon"), "{out}");
         assert!(fs::read(t.0.join("data/note.locked"))
             .unwrap()
-            .starts_with(b"SEGLCRY1"));
+            .starts_with(b"SEGLCRY2"));
     }
     if let Some((c, out)) = t.run(g, b"meet at noon\nexample\nother\n") {
         assert_eq!(c, 1, "{out}");

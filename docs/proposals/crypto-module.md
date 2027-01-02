@@ -2,7 +2,7 @@
 
 **The whole format needs review by a cryptographer.** Nobody has reviewed it. It must not protect real data.
 
-This proposal was written before the code for 0.16.0. The rules that came out of it are `A13`, `T51` to `T56`, `K31` to `K37` and `J74` to `J81` in `SPECIFICATION.md`. Those rules decide where this text differs. Every choice below is provisional and listed in `docs/decisions.md`.
+This proposal was written before the code for 0.16.0 and updated for the key commitment in 0.17.0. The rules that came out of it are `A13`, `T51` to `T56`, `K31` to `K38` and `J74` to `J81` in `SPECIFICATION.md`. Those rules decide where this text differs. Every choice below is provisional and listed in `docs/decisions.md`.
 
 ## Algorithms
 
@@ -57,7 +57,7 @@ Numbers are little-endian.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 8 | `SEGLCRY1`, the version mark |
+| 0 | 8 | `SEGLCRY2`, the version mark |
 | 8 | 1 | Kind of key: 1 `Seal_Key`, 2 `Password_Key` |
 | 9 | 1 | Kind of content: 1 text, 2 bytes, 3 secret text, 4 `Seal_Key` |
 | 10 | 2 | Zero |
@@ -66,14 +66,17 @@ Numbers are little-endian.
 | 20 | 4 | Argon2id lanes |
 | 24 | 16 | Argon2id salt |
 | 40 | 32 | Fresh random salt for this encryption |
-| 72 | n | Ciphertext |
-| 72 + n | 16 | Poly1305 tag |
+| 72 | 32 | Check value |
+| 104 | n | Ciphertext |
+| 104 + n | 16 | Poly1305 tag |
 
 ```text
-header  = bytes 0 to 71
-message = HKDF-SHA3-512(secret = key, salt = fresh salt,
-                        info = "segl-crypto-1 message" || 0 || header || context,
-                        length = 32)
+header  = bytes 0 to 103
+bound   = bytes 0 to 71
+out     = HKDF-SHA3-512(secret = key, salt = fresh salt,
+                        info = "segl-crypto-2 message" || 0 || bound || context,
+                        length = 64)
+message = out[0..32], check value = out[32..64]
 output  = header || ChaCha20-Poly1305(message, nonce = 12 zero bytes,
                                       additional data = header || context, content)
 ```
@@ -93,9 +96,17 @@ Section 12.4 derives a new key with HKDF for each encryption and then uses a fix
 
 `E1` in section 12.4 leaves the additional data empty. Here the header and the context go into both the derivation and the additional data.
 
+### Key commitment
+
+ChaCha20-Poly1305 alone does not commit to one key. Someone who makes data on purpose may be able to make it open under two keys.
+
+HKDF gives 64 bytes for each message. The first 32 are the encryption key and the last 32 are a check value stored in the header. A reader derives both again and compares the check value with Botan's constant-time comparison before it decrypts. A mismatch is `Refused`, like every other failure. Data that opens under two keys would need the same 32-byte check value for both. The header fields and the context go into the derivation, so the check value covers them too. The check value itself cannot be an input of its own derivation. It is part of the additional data.
+
+The method follows the UtC transform in [M. Bellare and V. T. Hoang, "Efficient Schemes for Committing Authenticated Encryption", EUROCRYPT 2022, Cryptology ePrint Archive 2022/268](https://eprint.iacr.org/2022/268). [RFC 9771](https://www.rfc-editor.org/rfc/rfc9771) section 4.3.3 describes key commitment. That paper proves its own construction. This use of the idea with HKDF-SHA3-512 needs review by a cryptographer.
+
 ### Passwords
 
-Argon2id uses 3 passes, 4 lanes, 64 MiB, a 16-byte salt and a 32-byte result. The password has 1 to 1024 bytes. It is used as given, without Unicode normalisation.
+Argon2id uses 3 passes, 4 lanes, 64 MiB, a 16-byte salt and a 32-byte result. The password has 1 to 1024 bytes. It is used exactly as typed, without Unicode normalisation. This is taken up again before a second operating system is supported.
 
 ## Errors
 
@@ -109,7 +120,7 @@ Argon2id uses 3 passes, 4 lanes, 64 MiB, a 16-byte salt and a 32-byte result. Th
 |---|---|
 | Memory of the broker | 256 MiB |
 | Time for one request | 20 seconds |
-| Content | 1,048,488 bytes, so that the result fits in a 1 MiB file |
+| Content | 1,048,456 bytes, so that the result fits in a 1 MiB file |
 | Context | 1 to 256 bytes |
 | Random bytes in one call | 1 to 1024 |
 | Requests in one run | 100,000 |
@@ -122,7 +133,7 @@ Argon2id uses 3 passes, 4 lanes, 64 MiB, a 16-byte salt and a 32-byte result. Th
 
 ## Test vectors
 
-- RFC 8439 section 2.8.2 for ChaCha20-Poly1305. The nonce of that vector is not zero, so a separate test program built from the same code, `segl-crypto-vectors`, accepts a chosen nonce. The pinned broker has no such operation.
+- RFC 8439 section 2.8.2 for ChaCha20-Poly1305. The nonce of that vector is not zero, so a separate test program built from the same code, `segl-crypto-vectors`, accepts a chosen nonce. Only `cargo test` builds it. The pinned broker has no such operation.
 - RFC 9106 section 5.3 for Argon2id. That vector needs the secret and associated data inputs of Argon2. Botan's C interface does not offer them. That test program calls Botan's C++ code directly. The broker's own path is compared with the RustCrypto `argon2` crate.
 - RFC 5869 has no vectors for HKDF with SHA3-512. No official vector was found. The result is compared with the RustCrypto `hkdf` crate. Agreement between two libraries is weaker evidence than an official vector.
 
@@ -132,4 +143,3 @@ Argon2id uses 3 passes, 4 lanes, 64 MiB, a 16-byte salt and a 32-byte result. Th
 - It does not notice an older valid file put back in place of a newer one.
 - It does not say who made the data. Everyone with the key can make it.
 - A weak password can still be guessed.
-- ChaCha20-Poly1305 does not commit to one key. Someone who makes data on purpose may be able to make it open under two keys.

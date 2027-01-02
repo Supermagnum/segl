@@ -24,6 +24,8 @@ A password is usually much easier to guess than a random key. `Crypto.key_from_p
 
 The call also needs a **salt**, 16 random bytes from `Crypto.random_bytes(16)`. The salt is not secret. It makes sure that two people with the same password get different keys. The salt is stored inside the locked data, and `Crypto.salt_of` reads it back later.
 
+Segl uses a password exactly as it was typed. Some letters can be stored in two ways that look the same. "å" can be one character, or the letter "a" followed by a separate ring. The two forms give different keys, so a password that looks right may be refused. This can happen when you type the same password on another device or copy it from another program. Using only plain letters, digits and common signs avoids the problem.
+
 ## Keys
 
 A key is 32 bytes that lock and unlock data. Segl has two kinds, and the compiler keeps them apart:
@@ -86,7 +88,7 @@ The work happens in a separate process, the crypto broker. It has no access to f
 - **The running computer.** Whoever controls the computer while the program runs can read the password and the keys.
 - **Leftover copies.** Copies can remain in processor registers, in the operating system or in swap space.
 - **Copied virtual machines.** Each locking uses fresh random bytes. A virtual machine copied while it runs can repeat them.
-- **Prepared data.** Someone who prepares data on purpose may be able to make it open under two different keys.
+- **Who prepared the data.** A check value inside the file is meant to tie it to one key. That method also waits for review.
 
 ## Tests
 
@@ -94,10 +96,10 @@ The work happens in a separate process, the crypto broker. It has no access to f
 
 ## Limits
 
-- Content can be up to 1,048,488 bytes, a little under 1 MiB.
+- Content can be up to 1,048,456 bytes, a little under 1 MiB.
 - A password has 1 to 1024 bytes and a context 1 to 256 bytes.
 - One run can make 100 keys from passwords and 100,000 calls in total.
 - A call that takes more than 20 seconds stops the broker. Later calls in that run give `Unavailable`.
 - A program started directly, without `segl-test run`, gets `Unavailable`.
 
-The rules are `M20`, `M35` to `M41`, `T50` to `T56`, `A13`, `K31` to `K37` and `J74` to `J81` in the [specification](../../SPECIFICATION.md). [The proposal](../proposals/crypto-module.md) explains the choices.
+The rules are `M20`, `M35` to `M41`, `T50` to `T56`, `A13`, `K31` to `K38` and `J74` to `J81` in the [specification](../../SPECIFICATION.md). [The proposal](../proposals/crypto-module.md) explains the choices.

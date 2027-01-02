@@ -364,7 +364,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T52.** `Crypto`, `Seal_Key`, `Password_Key` and `Crypto_Error` are built-in names in test builds of `seglc` only. A release build does not know them. `Crypto` is a module (`E0201` as a value or type). Every call needs `crypto.use` (`E0601`), returns `Result<T, Crypto_Error>` and counts as a call that waits (`T47`). Calls take no timeout. `J77` bounds each one.
 - **T53.** `Seal_Key` and `Password_Key` are two different types. Only `Crypto` calls make them. They follow `M16`, `M21`, `M35`, `M38`, `M39`, `M40` and `F5` as a `Secret<T>` does, and may be held in the same places. They cannot be compared (`E0201`), and `Secret<Seal_Key>` is `E0201`. In the table of section 5.5 `K` is `&Seal_Key` or `&Password_Key`. Any other type is `E0201`.
 - **T54.** `Crypto.seal` takes `str` or `&Vec<u8>`. Sealed text opens only with `open`, bytes only with `open_bytes`, a `Secret<String>` only with `open_secret` and a `Seal_Key` only with `open_key`. A `Password_Key` cannot be sealed. `Crypto.salt_of` returns the salt stored in data sealed with a `Password_Key`, without checking the data. `salt_of` and every `open` call give `Refused` for data above 1,048,576 bytes.
-- **T55.** `Crypto_Error` is `Copy` with the variants `Refused`, `Invalid_Input`, `Too_Large`, `Limit`, `Unavailable` and `Failed`. `Refused` is written alone only where `Crypto_Error` is expected, and otherwise as `Crypto_Error.Refused`. The other names follow `T44`. `Refused` is the single answer to every fault in sealed data: wrong key or password, changed, cut or added bytes, wrong context, another kind of key or content, and parameters that `K34` does not accept. `Invalid_Input` is an empty context or password, a salt that is not 16 bytes, or a count of 0. `Too_Large` is a context above 256 bytes, a password or count above 1024, or content above 1,048,488 bytes. `Limit` follows `J77`. `Unavailable` means that there is no broker, that it stopped or that it took too long. `Failed` means that the operating system gave no random bytes or that the library failed.
+- **T55.** `Crypto_Error` is `Copy` with the variants `Refused`, `Invalid_Input`, `Too_Large`, `Limit`, `Unavailable` and `Failed`. `Refused` is written alone only where `Crypto_Error` is expected, and otherwise as `Crypto_Error.Refused`. The other names follow `T44`. `Refused` is the single answer to every fault in sealed data: wrong key or password, changed, cut or added bytes, wrong context, another kind of key or content, and parameters that `K34` does not accept. `Invalid_Input` is an empty context or password, a salt that is not 16 bytes, or a count of 0. `Too_Large` is a context above 256 bytes, a password or count above 1024, or content above 1,048,456 bytes. `Limit` follows `J77`. `Unavailable` means that there is no broker, that it stopped or that it took too long. `Failed` means that the operating system gave no random bytes or that the library failed.
 - **T56.** `test` blocks and the interpreter use a stand-in for `Crypto` that encrypts nothing. Its output starts with the text `FAKE-NOT-ENCRYPTED` and holds the content unchanged. Its keys and random bytes come from a counter that starts at 1 in each run, or, for a password, from the order in which passwords were first seen. It keeps the checks of `T54` and `T55` and the limits of `J77`, and it refuses every change to its output. It remembers at most 256 outputs and 16 MiB and gives `Limit` beyond that. The interpreter and native code behave the same. The runtime of a built program does not contain the stand-in, and the broker refuses its output.
 
 ### 5.3 Small library example
@@ -1254,12 +1254,12 @@ A maintainer must check that ISO/IEC 14888-4:2024 lists exactly this set.
 
 All three put the move to post-quantum cryptography first. A [joint US statement](https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography) of the same day names prime-field curves other than P-384 and P-521 for faster migration. Read literally, that includes brainpoolP512r1.
 
-- **K31.** This rule and `K32` to `K37` are a draft for test builds. **The whole format needs review by a cryptographer.** It MUST NOT protect real data. It uses ChaCha20-Poly1305, HKDF with HMAC-SHA3-512 and Argon2id from `K16`. No program chooses an algorithm, a nonce or a parameter.
+- **K31.** This rule and `K32` to `K38` are a draft for test builds. **The whole format needs review by a cryptographer.** It MUST NOT protect real data. It uses ChaCha20-Poly1305, HKDF with HMAC-SHA3-512 and Argon2id from `K16`. No program chooses an algorithm, a nonce or a parameter.
 - **K32.** Sealed data has this layout. Numbers are little-endian.
 
 | Offset | Size | Field |
 |---|---|---|
-| 0 | 8 | `SEGLCRY1` |
+| 0 | 8 | `SEGLCRY2` |
 | 8 | 1 | Kind of key: 1 `Seal_Key`, 2 `Password_Key` |
 | 9 | 1 | Kind of content: 1 text, 2 bytes, 3 `Secret<String>`, 4 `Seal_Key` |
 | 10 | 2 | Zero |
@@ -1268,14 +1268,16 @@ All three put the move to post-quantum cryptography first. A [joint US statement
 | 20 | 4 | Argon2id lanes |
 | 24 | 16 | Argon2id salt |
 | 40 | 32 | Fresh salt |
-| 72 | n | Ciphertext |
-| 72 + n | 16 | Poly1305 tag |
+| 72 | 32 | Check value |
+| 104 | n | Ciphertext |
+| 104 + n | 16 | Poly1305 tag |
 
-- **K33.** `header` is bytes 0 to 71. For each encryption the fresh salt is 32 new random bytes. `message_key = HKDF-SHA3-512(key, fresh salt, "segl-crypto-1 message" || 0 || header || context)` with 32 bytes of output. The content is encrypted with ChaCha20-Poly1305 under `message_key`, a nonce of 12 zero bytes and `header || context` as additional data. As in `E2`, a new key for each encryption keeps the pair of key and nonce unique. Nothing is counted or stored, so this holds after a restart and for several programs with one key, as long as the random bytes of the operating system do not repeat.
-- **K34.** Argon2id is version 0x13 with 65,536 KiB, 3 passes, 4 lanes, a 16-byte salt and 32 bytes of output, without secret or associated data. The password is used as given. For kind of key 1, bytes 12 to 39 are zero. For kind 2 they hold exactly these parameters and the salt of the key. Any other value is refused before memory for Argon2id or for the content is reserved.
-- **K35.** A reader checks length, mark, both kinds, the zero bytes, `K34` and that the salt equals the salt of the key. Then it derives `message_key` and decrypts. Content of kind 1 or 3 must be UTF-8 and content of kind 4 must be 32 bytes. Every failure is `Refused` and releases nothing.
+- **K33.** `header` is bytes 0 to 103 and `bound` is its first 72 bytes. For each encryption the fresh salt is 32 new random bytes. `out = HKDF-SHA3-512(key, fresh salt, "segl-crypto-2 message" || 0 || bound || context)` with 64 bytes of output. `message_key` is bytes 0 to 31 of `out` and the check value is bytes 32 to 63. The content is encrypted with ChaCha20-Poly1305 under `message_key`, a nonce of 12 zero bytes and `header || context` as additional data. As in `E2`, a new key for each encryption keeps the pair of key and nonce unique. Nothing is counted or stored, so this holds after a restart and for several programs with one key, as long as the random bytes of the operating system do not repeat.
+- **K34.** Argon2id is version 0x13 with 65,536 KiB, 3 passes, 4 lanes, a 16-byte salt and 32 bytes of output, without secret or associated data. The password is used exactly as typed, without Unicode normalisation. This is taken up again before a second operating system is supported. For kind of key 1, bytes 12 to 39 are zero. For kind 2 they hold exactly these parameters and the salt of the key. Any other value is refused before memory for Argon2id or for the content is reserved.
+- **K35.** A reader checks length, mark, both kinds, the zero bytes, `K34` and that the salt equals the salt of the key. Then it derives `out` and compares the stored check value with the derived one, using the constant-time comparison of the library. Only when they are equal does it decrypt. Content of kind 1 or 3 must be UTF-8 and content of kind 4 must be 32 bytes. Every failure is `Refused` and releases nothing.
 - **K36.** The context is 1 to 256 bytes of UTF-8 and is not stored. Data opens only with the same context.
 - **K37.** Keys, fresh salts and random bytes come from the operating system. When it fails, the call fails with `Failed` and nothing else is used. The format does not hide lengths, does not detect an older valid copy and does not name an author.
+- **K38.** The check value ties sealed data to one key. ChaCha20-Poly1305 alone allows data made on purpose to open under more than one key. Here the check value comes from the same derivation as `message_key`, so data that opens under two keys would need two keys with the same 32-byte output of HKDF-SHA3-512. The derivation also covers the header fields and the context. The method follows the UtC transform in M. Bellare and V. T. Hoang, "Efficient Schemes for Committing Authenticated Encryption", EUROCRYPT 2022, Cryptology ePrint Archive 2022/268. RFC 9771 section 4.3.3 describes key commitment. This use of it needs review by a cryptographer.
 
 ### 11.9 What must change for the fixed set (draft)
 
@@ -1941,7 +1943,7 @@ ld_sha3_512 = "<128 hex digits>"
 ```
 
 - **J15.** `seglc build` writes the program as `<stem>` in the project folder and a build record as `<stem>.build` next to it. `<stem>` is the name `T17` gives. Neither file is part of the source tree (`N8`). An existing file at either path is replaced only when it looks like an earlier output.
-- **J16.** A build record is ASCII text of at most 4096 bytes, or 16384 bytes with the lines of `J59`. It has exactly the eleven lines above, in that order, followed only by the lines of `J59`. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-3`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`), `program_sha3_512`, `runtime_sha3_512` and `ld_sha3_512` are SHA3-512 digests written as 128 lowercase hex digits. `ld` follows `N18`. `seglc` finds `ld` through `PATH`, hashes that file and runs the same path. It refuses to build when `ld --version` gives no usable line or when the file changed while it ran.
+- **J16.** A build record is ASCII text of at most 4096 bytes, or 16384 bytes with the lines of `J59`. It has exactly the eleven lines above, in that order, followed only by the lines of `J59`. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-3`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`), `program_sha3_512`, `runtime_sha3_512` and `ld_sha3_512` are SHA3-512 digests written as 128 lowercase hex digits. `ld` follows `N18`. `seglc` finds `ld` through `PATH`, hashes that file and runs the same path. It refuses to build when `ld --version` gives no usable line or when the file changed while it ran. A linker of Segl's own is postponed until the recorded `ld` proves too hard to match on other computers.
 - **J17.** `seglc` refuses to build when a file it compiled differs from the source tree it hashes, or when that tree holds a symbolic link, a device or a path that breaks `N4`.
 - **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2, a code from `E1101` to `E1105` and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha3_512` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
 - **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `runtime_sha3_512`, `ld` and `ld_sha3_512` are copied into `toolchain` (`N18`). `permissions` holds the `requires` clauses of the specification file, sorted by `id` and then `area`. Each such clause stands alone on one line in the form `requires console.write` or `requires storage.read(area => "name")`, with single spaces. `dependencies` follows `J59`. `unsafe_bridges` and `hardening_off` are empty. A program with any other `requires`, `bridge`, files under `bridges/` or a profile other than `server` is refused.
@@ -2051,7 +2053,7 @@ This section is a draft for test builds only. `docs/proposals/crypto-module.md` 
 | 7 | 1 | Zero |
 | 8 | 2 | Length of the key: 32 for kind 1, 48 (key and salt) for kind 2, 1 to 1024 for operation 2, otherwise 0 |
 | 10 | 2 | Length of the context: 1 to 256 for 4 and 5, otherwise 0 |
-| 12 | 4 | Length of the data: 16 for operation 2, at most 1,048,488 for 4, at most 1,048,576 for 5 and 6, otherwise 0 |
+| 12 | 4 | Length of the data: 16 for operation 2, at most 1,048,456 for 4, at most 1,048,576 for 5 and 6, otherwise 0 |
 | 16 | 4 | Count for operation 3, 1 to 1024, otherwise 0 |
 | 20 | 4 | Zero |
 
@@ -2060,7 +2062,7 @@ The answer is `SGA1`, a 4-byte status and a 4-byte length, then the data. The st
 - **J77.** One run has at most 100,000 requests, 100 calls of operation 2 and 256 MiB of data in both directions together. Beyond that the answer is `Limit`. The process that waits for the broker ends it when one request takes more than 20 seconds. That process sees only the time. When the broker stops or answers wrongly, this and every later call give `Unavailable`. Calls from several tasks are served one at a time.
 - **J78.** Keys and secrets travel only over the private socket. The runtime and the broker overwrite their copies after each request. Neither writes files or messages that hold them. Core dumps are off in both. `M41` applies.
 - **J79.** A program that calls `Crypto` or uses bytes in `Storage` gets a runtime of its own. Other programs keep the runtimes of `J53`.
-- **J80.** Only a separate test program, `segl-crypto-vectors`, built from the same code, accepts operations that choose a nonce or call the algorithms directly. No tool builds, pins or starts it. The pinned broker does not contain those operations and treats them as damaged requests.
+- **J80.** Only a separate test program, `segl-crypto-vectors`, built from the same code, accepts operations that choose a nonce or call the algorithms directly. `cargo test` builds it and a plain `cargo build` does not. No tool builds, pins or starts it. The pinned broker does not contain those operations and treats them as damaged requests.
 - **J81.** The loader ends the broker when the program ends.
 
 ---
@@ -2707,6 +2709,8 @@ These tests use `D10` to `D22` and section 14.10. `A4-1`, `D4-1` and `D-1` belon
 | CR-11 | Stand-in output given to the broker, and a built program searched for the stand-in | `Refused`, not found |
 | CR-12 | Random source fails | `Failed` |
 | CR-13 | Bytes written and read through `Storage` | Same bytes, same limits as text |
+| CR-14 | A changed check value, or the check value of another key, with ciphertext made to fit | `Refused` |
+| CR-15 | Data in the earlier format `SEGLCRY1`, or that mark on current data | `Refused` |
 
 ---
 

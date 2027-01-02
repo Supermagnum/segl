@@ -10,14 +10,16 @@ pub const LIMIT: u32 = 4;
 pub const FAILED: u32 = 6;
 
 const MAX_FILE: usize = 1 << 20;
-const HEAD: usize = 72;
+/// The part of the header that the derivation covers (`K33`).
+const BOUND: usize = 72;
+const HEAD: usize = 104;
 const TAG: usize = 16;
 const MAX_CONTENT: usize = MAX_FILE - HEAD - TAG;
 const MAX_REQUESTS: u64 = 100_000;
 const MAX_PASSWORDS: u64 = 100;
 const MAX_TOTAL: u64 = 256 << 20;
-const MARK: &[u8; 8] = b"SEGLCRY1";
-const LABEL: &[u8] = b"segl-crypto-1 message\0";
+const MARK: &[u8; 8] = b"SEGLCRY2";
+const LABEL: &[u8] = b"segl-crypto-2 message\0";
 /// `K34`: KiB, passes, lanes.
 const ARGON: [u32; 3] = [65536, 3, 4];
 
@@ -225,11 +227,25 @@ fn prefix(kind: u8, what: u8, salt: &[u8]) -> [u8; 40] {
     h
 }
 
-fn message_key(key: &[u8], head: &[u8], ctx: &[u8]) -> Result<(Wiped, Vec<u8>), u32> {
-    let info = [LABEL, head, ctx].concat();
-    let mut k = Wiped::new(32);
-    hkdf(key, &head[40..HEAD], &info, &mut k.0)?;
-    Ok((k, info[LABEL.len()..].to_vec()))
+/// `K33`: the message key, then the check value.
+fn derive(key: &[u8], head: &[u8], ctx: &[u8]) -> Result<Wiped, u32> {
+    let info = [LABEL, &head[..BOUND], ctx].concat();
+    let mut k = Wiped::new(64);
+    hkdf(key, &head[40..BOUND], &info, &mut k.0)?;
+    Ok(k)
+}
+
+fn seal(key: &[u8], head: &mut [u8], ctx: &[u8], data: &[u8], out: &mut [u8]) -> Result<(), u32> {
+    let k = derive(key, head, ctx)?;
+    head[BOUND..].copy_from_slice(&k.0[32..]);
+    aead(
+        true,
+        &k.0[..32],
+        &[0; 12],
+        &[&*head, ctx].concat(),
+        data,
+        out,
+    )
 }
 
 pub struct Broker {
@@ -305,9 +321,8 @@ impl Broker {
                 let mut o = Wiped::new(HEAD + data.len() + TAG);
                 let (head, out) = o.0.split_at_mut(HEAD);
                 head[..40].copy_from_slice(&prefix(h.kind, h.what, &key[32..]));
-                self.fill(&mut head[40..])?;
-                let (k, ad) = message_key(&key[..32], head, ctx)?;
-                aead(true, &k.0, &[0; 12], &ad, data, out)?;
+                self.fill(&mut head[40..BOUND])?;
+                seal(&key[..32], head, ctx, data, out)?;
                 Ok(o)
             }
             5 => {
@@ -316,9 +331,14 @@ impl Broker {
                     return Err(REFUSED);
                 }
                 let (head, sealed) = data.split_at(HEAD);
-                let (k, ad) = message_key(&key[..32], head, ctx)?;
+                let k = derive(&key[..32], head, ctx)?;
+                // `K35`: compared before anything is decrypted.
+                if !botan::const_time_compare(&head[BOUND..], &k.0[32..]) {
+                    return Err(REFUSED);
+                }
+                let ad = [head, ctx].concat();
                 let mut o = Wiped::new(sealed.len() - TAG);
-                aead(false, &k.0, &[0; 12], &ad, sealed, &mut o.0)?;
+                aead(false, &k.0[..32], &[0; 12], &ad, sealed, &mut o.0)?;
                 if !fits(h.what, &o.0) {
                     return Err(REFUSED);
                 }
@@ -359,6 +379,9 @@ fn warm() -> Result<(), u32> {
     let mut o = [0u8; 32];
     argon([32, 1, 4], b"warm", &[0; 16], &mut o)?;
     hkdf(&[0; 32], &[0; 32], b"warm", &mut o)?;
+    if !botan::const_time_compare(&o, &o) {
+        return Err(FAILED);
+    }
     let mut s = [0u8; 17];
     aead(true, &[0; 32], &[0; 12], b"a", b"b", &mut s)?;
     aead(false, &[0; 32], &[0; 12], b"a", &s, &mut o[..1])?;
@@ -489,8 +512,7 @@ mod tests {
             let mut d = vec![0u8; HEAD + 1 + TAG];
             d[..40].copy_from_slice(&prefix(1, what, b""));
             let (head, out) = d.split_at_mut(HEAD);
-            let (k, ad) = message_key(&[1; 32], head, b"c").unwrap();
-            aead(true, &k.0, &[0; 12], &ad, &[0xff], out).unwrap();
+            seal(&[1; 32], head, b"c", &[0xff], out).unwrap();
             assert_eq!(
                 ask(&mut b, (5, 1, what), &[1; 32], b"c", &d, 0),
                 Err(REFUSED)

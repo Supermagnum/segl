@@ -244,10 +244,12 @@ The same file packs `examples/text_tools`, signs it with `test-b`, builds `examp
 | CR-11 | Stand-in output given to the broker, and a built program searched for the stand-in | `Refused`, not found | `Refused`, not found |
 | CR-12 | Random source fails | `Failed` | `Failed` |
 | CR-13 | Bytes written and read through `Storage` | Same bytes, same limits as text | Same bytes, same limits as text |
+| CR-14 | A changed check value, or the check value of another key, with ciphertext made to fit | `Refused` | `Refused` |
+| CR-15 | Data in the earlier format `SEGLCRY1`, or that mark on current data | `Refused` | `Refused` |
 
-- `CR-1` runs in `segl-crypto-vectors`, which is built from the broker's code and accepts a chosen nonce (`J80`). Botan's C interface has no secret or associated data input for Argon2, so the RFC 9106 vector calls Botan's C++ code directly.
+- `CR-1` runs in `segl-crypto-vectors`, which is built from the broker's code and accepts a chosen nonce (`J80`). Only a full `cargo test` builds it, so `cargo test --test broker` alone needs `cargo build --example segl-crypto-vectors` first. Botan's C interface has no secret or associated data input for Argon2, so the RFC 9106 vector calls Botan's C++ code directly.
 - `CR-2`: RFC 5869 has no vectors for HKDF with SHA3-512 and no other official vector was found. The result is compared with the RustCrypto `hkdf` crate. Agreement between two libraries is weaker evidence than an official vector. Argon2id through the broker's own path is compared with the `argon2` crate, and the RustCrypto crates open data sealed by the broker.
-- `CR-8` uses a stand-in broker that closes the connection, a real broker that is paused and then killed while a request waits, and a one-second limit in `segl-crypto-vectors`. The full 20 seconds were not waited for.
+- `CR-8` uses a stand-in broker that closes the connection, a real broker that is paused and then killed while a request waits, and a one-second limit in `segl-crypto-vectors`. The full limit was measured once with an unfinished request to the real broker, which ended after 20.0 seconds. That test is marked `#[ignore]` and runs with `cargo test --test broker -- --ignored`.
 - `CR-9` searches messages, files and the memory of the program. For core dumps it checks that the limit is set. The memory of the broker was not searched.
 - `CR-12` and the limits on requests and Argon2id calls are unit tests.
 - `tests/secret.rs` checks that a normal build of `seglc` does not know `Crypto`. Clippy checks the `unsafe` blocks of the `Crypto` runtimes and the broker.

@@ -309,7 +309,7 @@ printf 'meet at noon\nexample\nexample\n' | "$segltest" run "$locked/locked_note
 head -c 8 "$work/locked/note.locked"; echo
 ```
 
-The last line from the program is `| meet at noon`. The file starts with `SEGLCRY1` and does not show the note. Now give another password the second time:
+The last line from the program is `| meet at noon`. The file starts with `SEGLCRY2` and does not show the note. Now give another password the second time:
 
 ```sh
 printf 'meet at noon\nexample\nother\n' | "$segltest" run "$locked/locked_notes.sbx" \

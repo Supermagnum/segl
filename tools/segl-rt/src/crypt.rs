@@ -20,7 +20,7 @@ pub const OPEN: u8 = 5;
 pub const SALT: u8 = 6;
 
 pub const MAX_FILE: usize = 1 << 20;
-const EXTRA: usize = 88;
+const EXTRA: usize = 120;
 const MAX_CONTENT: usize = MAX_FILE - EXTRA;
 
 pub struct Call<'a> {

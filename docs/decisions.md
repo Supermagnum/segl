@@ -91,7 +91,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B16 | Section 14.2 said that a check follows the operation it guards. A check now comes before the operation. `T2` forbids storing a value outside its range, and an access outside an array or a division by zero cannot be undone afterwards. | 14.2 | Smallest correction |
 | B17 | `tools/segl-compiler` uses Cranelift 0.134.4, because newer versions need a newer `rustc` than 1.94.0. | 14.1 | Replaced by `B32` |
 | B18 | `unsafe` is allowed in bridge crates and in the runtime library `tools/segl-rt`. | 13.1 `R4` | Used in the draft |
-| B19 | `seglc build` links with the `ld` found in `PATH`. It was tested with GNU ld 2.42. | 14.1 | Used. `Q34` stays open |
+| B19 | `seglc build` links with the `ld` found in `PATH`. It was tested with GNU ld 2.42. | 14.1 | Used. `Q34` answered in `B100` |
 | B20 | The specification is 0.9.0 (draft). `seglc` and `segl-rt` use the same number. The container tool keeps 0.7.0, because it did not change. | 15.2 `Z6` | Replaced for the container tool by `B31`. |
 
 ## Decisions applied in 0.10.0
@@ -206,6 +206,16 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B96 | Test builds have a `Crypto` module with its own broker. The format needs review by a cryptographer. | `A13`, `T51` to `T56`, `K31` to `K37`, `J74` to `J81` | Used in the draft |
 | B97 | The specification and the tools are 0.16.0 (draft). | 15.2 `Z6` | Used |
 
+## Decisions applied in 0.17.0
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| B98 | Each sealed file is tied to one key by a check value. The format is `SEGLCRY2` and `SEGLCRY1` is removed. Answers `Q69`. The review by a cryptographer is still needed. | `K32` to `K35`, `K38` | Used in the draft |
+| B99 | Passwords are used exactly as typed. This is taken up again before a second operating system is supported. Answers `Q70`. | `K34` | Used in the draft |
+| B100 | `seglc` keeps `ld` and records its version and hash. A linker of our own is postponed. Answers `Q34`. | `J16`, `N18` | Used |
+| B101 | `V256` to `V291` are accepted, except that the header of `V276` changes with `B98`. | `docs/decisions.md` | Used |
+| B102 | `segl-crypto-vectors` is built only for tests. | `J80` | Used in the draft |
+
 ## Open questions
 
 | ID | Question | Options | Recommendation | Sections | Status |
@@ -223,12 +233,9 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q29 | How a process finds a running service | Socket path or Xous name | Define one lookup rule per target | 7, 8.2 | Waiting for the owner |
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
-| Q34 | Own linker or included linker | Use a linker already on the computer, ship a linker, or let `seglc` write the program itself | Keep `ld` from `PATH` for now. The goal is that `seglc` later writes the finished program itself (`B21`) | 14.1 | Waiting for the owner |
 | Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
-| Q69 | Who reviews the `Crypto` format, and should it commit to one key? | Keep ChaCha20-Poly1305 as it is, or add a key commitment | Ask a cryptographer before any use with real data | `K31` to `K37` | Waiting for the owner |
-| Q70 | Should passwords be normalised before Argon2id? | Use the bytes as given, or apply one Unicode form | Decide with the review in `Q69` | `K34` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -245,6 +252,8 @@ Questions answered in 0.14.0: Q30 and Q60 to Q63 (`B75` to `B79`) and Q9 in part
 Questions answered in 0.15.0: Q9 and Q64 to Q66 (`B82` to `B85`).
 
 Questions answered in 0.16.0: Q67 and Q68 (`B91`, `B92`).
+
+Questions answered in 0.17.0: Q34, Q69 and Q70 (`B98` to `B100`).
 
 ## Conflicts and notes
 
@@ -558,42 +567,46 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V253 | A revoked signer of a listed library is `L-POLICY`. `verify` and `segl-test run` list the libraries (`L26`, `J60`, `J61`). | Accepted |
 | V254 | Both ownership checks also guard calls, private types and permissions across the border (`J63`). | Accepted |
 | V255 | The stored test policy allows `test-b` to sign `Text_Tools`. `examples/notes/segl.lock` holds the hash of that library packed by the current tool, so it changes with the tool version. `tests/containers/base.sbx` was made again. | Accepted |
-| V256 | The warning for an unknown library signer also appears in `verify-source`. Only membership in the `keys` of the policy counts, and not whether a rule allows that key for the library (`L27`). | Provisional |
-| V257 | `seglc lock` prints new libraries after `wrote` on standard output. A library whose signer or version changed with an extra option is not shown again (`J57`). | Provisional |
-| V258 | The command is `seglc rebuild`. `different` is exit code 6 and `can't be compared` is 7, so that they stay apart from the older codes (`J64`, `J66`). | Provisional |
-| V259 | The build record is `segl-build-3`. Besides `ld` it holds the SHA3-512 of the runtime object, because the runtime has no version of its own (`J16`). | Provisional |
-| V260 | The three new `toolchain` keys are optional in the format and always written for a program. A manifest without them counts as built with unknown tools (`N18`). | Provisional |
-| V261 | The `ld` version is the first line of `ld --version`, limited to 200 printable ASCII characters (`N18`). | Provisional |
-| V262 | A differing `source_hash` is `different`, and the check goes on to name other parts. A verified library that does not fit `segl.lock` is `different` (`J68`). | Provisional |
-| V263 | Other tools excuse only a differing program or a failed build. Differences that do not depend on the tools stay `different` (`J69`). | Provisional |
-| V264 | A refused container and a source tree that changed during the check are `can't be compared` (`J70`). | Provisional |
-| V265 | The command prints the SHA3-512 of the program it built, so that two people can compare results (`J73`). | Provisional |
-| V266 | `Seal_Key` and `Password_Key` are two different key types. Only `Crypto` makes them and they cannot be compared (`T53`). | Provisional |
-| V267 | The names of the `Crypto` functions in section 5.5 (`T52`). | Provisional |
-| V268 | `Crypto` calls take no timeout. A fixed limit of 20 seconds applies (`T52`, `J77`). | Provisional |
-| V269 | The kind of content is stored and checked, so a sealed secret or key cannot be opened as plain text (`T54`). | Provisional |
-| V270 | `Crypto.open` gives text and `Crypto.open_bytes` gives bytes (`T54`). | Provisional |
-| V271 | `Crypto.seal_key` and `Crypto.open_key` store a `Seal_Key`. A `Password_Key` cannot be stored (`T54`). | Provisional |
-| V272 | `Crypto.salt_of` reads the salt from sealed data (`T54`). | Provisional |
-| V273 | The six variants of `Crypto_Error`, and `Refused` alone only where that type is expected (`T55`). | Provisional |
-| V274 | Limits: context 1 to 256 bytes, password 1 to 1024, random bytes 1 to 1024, content 1,048,488 (`T55`). | Provisional |
-| V275 | The stand-in marks its output `FAKE-NOT-ENCRYPTED`, uses a counter and remembers 256 outputs and 16 MiB (`T56`). | Provisional |
-| V276 | The 72-byte header with the mark `SEGLCRY1` (`K32`). | Provisional |
-| V277 | One key for each encryption from 32 fresh random bytes, a zero nonce, and header and context in both the derivation and the additional data (`K33`). | Provisional |
-| V278 | Only the exact Argon2id parameters 65,536 KiB, 3 passes and 4 lanes are accepted. The password is not normalised (`K34`). | Provisional |
-| V279 | The context is not stored (`K36`). | Provisional |
-| V280 | `use` may follow `crypto.` in a `requires` clause (`X9`). | Provisional |
-| V281 | `segl-crypto-broker` is a separate pinned program in the crate of the helper (`J74`). | Provisional |
-| V282 | The broker has 256 MiB of memory, descriptor 5 and the program name `segl-crypto`. The ordinary broker always runs beside it (`J75`). | Provisional |
-| V283 | The request and answer layout of the crypto broker (`J76`). | Provisional |
-| V284 | 100,000 requests, 100 Argon2id calls and 256 MiB of data in one run (`J77`). | Provisional |
-| V285 | The waiting process ends a broker whose request takes more than 20 seconds (`J77`). | Provisional |
-| V286 | A separate runtime for `Crypto` and bytes in `Storage` (`J79`). | Provisional |
-| V287 | Test vectors run in the separate program `segl-crypto-vectors`, which calls Botan's C++ code for RFC 9106 (`J80`). | Provisional |
-| V288 | `Storage.read_bytes`, `create_bytes` and `replace_bytes` with operations 16 to 18, in test builds only (`T51`, `J42`). | Provisional |
-| V289 | Libraries may use `Crypto` under the same rules as `Console` (`A13`). | Provisional |
-| V290 | `segl-crypto-broker` and `segl-crypto-vectors` may use `unsafe` to call Botan, because the safe wrapper keeps an unwiped copy of the password and refuses zero bytes in it (`R4`). | Provisional |
-| V291 | The stored test policy allows `test-a` to sign `Locked_Notes`. `tests/containers/base.sbx` and `examples/notes/segl.lock` were made again. | Provisional |
+| V256 | The warning for an unknown library signer also appears in `verify-source`. Only membership in the `keys` of the policy counts, and not whether a rule allows that key for the library (`L27`). | Accepted |
+| V257 | `seglc lock` prints new libraries after `wrote` on standard output. A library whose signer or version changed with an extra option is not shown again (`J57`). | Accepted |
+| V258 | The command is `seglc rebuild`. `different` is exit code 6 and `can't be compared` is 7, so that they stay apart from the older codes (`J64`, `J66`). | Accepted |
+| V259 | The build record is `segl-build-3`. Besides `ld` it holds the SHA3-512 of the runtime object, because the runtime has no version of its own (`J16`). | Accepted |
+| V260 | The three new `toolchain` keys are optional in the format and always written for a program. A manifest without them counts as built with unknown tools (`N18`). | Accepted |
+| V261 | The `ld` version is the first line of `ld --version`, limited to 200 printable ASCII characters (`N18`). | Accepted |
+| V262 | A differing `source_hash` is `different`, and the check goes on to name other parts. A verified library that does not fit `segl.lock` is `different` (`J68`). | Accepted |
+| V263 | Other tools excuse only a differing program or a failed build. Differences that do not depend on the tools stay `different` (`J69`). | Accepted |
+| V264 | A refused container and a source tree that changed during the check are `can't be compared` (`J70`). | Accepted |
+| V265 | The command prints the SHA3-512 of the program it built, so that two people can compare results (`J73`). | Accepted |
+| V266 | `Seal_Key` and `Password_Key` are two different key types. Only `Crypto` makes them and they cannot be compared (`T53`). | Accepted |
+| V267 | The names of the `Crypto` functions in section 5.5 (`T52`). | Accepted |
+| V268 | `Crypto` calls take no timeout. A fixed limit of 20 seconds applies (`T52`, `J77`). | Accepted |
+| V269 | The kind of content is stored and checked, so a sealed secret or key cannot be opened as plain text (`T54`). | Accepted |
+| V270 | `Crypto.open` gives text and `Crypto.open_bytes` gives bytes (`T54`). | Accepted |
+| V271 | `Crypto.seal_key` and `Crypto.open_key` store a `Seal_Key`. A `Password_Key` cannot be stored (`T54`). | Accepted |
+| V272 | `Crypto.salt_of` reads the salt from sealed data (`T54`). | Accepted |
+| V273 | The six variants of `Crypto_Error`, and `Refused` alone only where that type is expected (`T55`). | Accepted |
+| V274 | Limits: context 1 to 256 bytes, password 1 to 1024, random bytes 1 to 1024, content 1,048,488 (`T55`). | Accepted |
+| V275 | The stand-in marks its output `FAKE-NOT-ENCRYPTED`, uses a counter and remembers 256 outputs and 16 MiB (`T56`). | Accepted |
+| V276 | The 72-byte header with the mark `SEGLCRY1` (`K32`). | Replaced by `V292` |
+| V277 | One key for each encryption from 32 fresh random bytes, a zero nonce, and header and context in both the derivation and the additional data (`K33`). | Accepted |
+| V278 | Only the exact Argon2id parameters 65,536 KiB, 3 passes and 4 lanes are accepted. The password is not normalised (`K34`). | Accepted |
+| V279 | The context is not stored (`K36`). | Accepted |
+| V280 | `use` may follow `crypto.` in a `requires` clause (`X9`). | Accepted |
+| V281 | `segl-crypto-broker` is a separate pinned program in the crate of the helper (`J74`). | Accepted |
+| V282 | The broker has 256 MiB of memory, descriptor 5 and the program name `segl-crypto`. The ordinary broker always runs beside it (`J75`). | Accepted |
+| V283 | The request and answer layout of the crypto broker (`J76`). | Accepted |
+| V284 | 100,000 requests, 100 Argon2id calls and 256 MiB of data in one run (`J77`). | Accepted |
+| V285 | The waiting process ends a broker whose request takes more than 20 seconds (`J77`). | Accepted |
+| V286 | A separate runtime for `Crypto` and bytes in `Storage` (`J79`). | Accepted |
+| V287 | Test vectors run in the separate program `segl-crypto-vectors`, which calls Botan's C++ code for RFC 9106 (`J80`). | Accepted |
+| V288 | `Storage.read_bytes`, `create_bytes` and `replace_bytes` with operations 16 to 18, in test builds only (`T51`, `J42`). | Accepted |
+| V289 | Libraries may use `Crypto` under the same rules as `Console` (`A13`). | Accepted |
+| V290 | `segl-crypto-broker` and `segl-crypto-vectors` may use `unsafe` to call Botan, because the safe wrapper keeps an unwiped copy of the password and refuses zero bytes in it (`R4`). | Accepted |
+| V291 | The stored test policy allows `test-a` to sign `Locked_Notes`. `tests/containers/base.sbx` and `examples/notes/segl.lock` were made again. | Accepted |
+| V292 | The header has 104 bytes with the mark `SEGLCRY2` and the check value at the end. Content is at most 1,048,456 bytes (`K32`, `T55`). | Provisional |
+| V293 | The label is `segl-crypto-2 message`. The derivation covers the first 72 bytes and the context, and the additional data covers the whole header and the context (`K33`). | Provisional |
+| V294 | `segl-crypto-vectors` is a Cargo example, which `cargo test` builds and `cargo build` skips (`J80`). | Provisional |
+| V295 | A linker of our own is taken up again when the recorded `ld` proves too hard to match on other computers (`J16`). | Provisional |
 
 ## Crates used by the compiler
 

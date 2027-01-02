@@ -16,9 +16,11 @@ name = "segl-crypto-broker"
 path = "src/bin/broker.rs"
 
 # Operations for official test vectors (J80). Never pinned or started by a tool.
-[[bin]]
+# As an example it is built by `cargo test` and skipped by `cargo build`.
+[[example]]
 name = "segl-crypto-vectors"
 path = "src/bin/vectors.rs"
+crate-type = ["bin"]
 
 [dev-dependencies]
 argon2 = { version = "=0.6.0", default-features = false, features = ["alloc"] }
