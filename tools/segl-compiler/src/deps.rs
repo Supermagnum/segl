@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use segl_container::format::{upper, MAX_ENTRY, PAIR_FILE};
 use segl_container::manifest::{self, DepEntry};
-use segl_container::verify::{read_file, read_limited, verify_library, VerifyInput};
+use segl_container::verify::{read_file_during, read_limited, verify_library, VerifyInput};
 use segl_container::{BuildKind, Registry};
 
 use crate::ast::*;
@@ -305,7 +305,7 @@ fn read_lock(dir: &Path) -> R<Option<(Vec<u8>, Vec<Dep>)>> {
 }
 
 /// Verifies every library and puts them in order.
-fn resolve(src: &Source, g: &Given, between: &dyn Fn()) -> R<Graph> {
+fn resolve(src: &Source, g: &Given, during: Option<&dyn Fn()>, between: &dyn Fn()) -> R<Graph> {
     let uses = clauses(src)?;
     let here = src.spec_path.as_str();
     if uses.is_empty() {
@@ -320,7 +320,7 @@ fn resolve(src: &Source, g: &Given, between: &dyn Fn()) -> R<Graph> {
     // Each file is read once. Everything after this uses these bytes.
     let mut bytes = Vec::new();
     for f in &g.libraries {
-        bytes.push(read_file(f).or_else(|e| no(format!("cannot read the library: {e}"), &f.display().to_string()))?);
+        bytes.push(read_file_during(f, during).or_else(|e| no(format!("cannot read the library: {e}"), &f.display().to_string()))?);
     }
     between();
     let reg = Registry::embedded().or_else(|e| no(e.to_string(), here))?;
@@ -378,8 +378,17 @@ pub fn compile(path: &Path, g: &Given) -> R<Checked> {
 
 /// `between` runs after the library files were read.
 pub fn compile_between(path: &Path, g: &Given, between: &dyn Fn()) -> R<Checked> {
+    compile_hooked(path, g, None, between)
+}
+
+/// `during` runs in the middle of reading each library file.
+pub fn compile_during(path: &Path, g: &Given, during: &dyn Fn()) -> R<Checked> {
+    compile_hooked(path, g, Some(during), &|| ())
+}
+
+fn compile_hooked(path: &Path, g: &Given, during: Option<&dyn Fn()>, between: &dyn Fn()) -> R<Checked> {
     let mut src = load(path)?;
-    let graph = resolve(&src, g, between)?;
+    let graph = resolve(&src, g, during, between)?;
     let file = src.dir.join("segl.lock").display().to_string();
     let Some((bytes, locked)) = read_lock(&src.dir)? else {
         return no("segl.lock is missing; run seglc lock", &file);
@@ -401,12 +410,17 @@ pub fn compile_between(path: &Path, g: &Given, between: &dyn Fn()) -> R<Checked>
 
 /// `seglc lock` (`J57`).
 pub fn lock(path: &Path, g: &Given, allow: &Relock) -> R<PathBuf> {
+    lock_showing(path, g, allow).map(|x| x.0)
+}
+
+/// Like `lock`. Also returns one line for each library added for the first time.
+pub fn lock_showing(path: &Path, g: &Given, allow: &Relock) -> R<(PathBuf, String)> {
     let src = load(path)?;
     let dir = src.dir.clone();
     let out = dir.join("segl.lock");
     let file = out.display().to_string();
     let old = read_lock(&dir)?.map(|x| x.1).unwrap_or_default();
-    let graph = resolve(&src, g, &|| ())?;
+    let graph = resolve(&src, g, None, &|| ())?;
     let new = sorted(&graph);
     for n in allow.new_signer.iter().chain(&allow.downgrade) {
         if !new.iter().any(|d| d.name == *n) {
@@ -426,8 +440,12 @@ pub fn lock(path: &Path, g: &Given, allow: &Relock) -> R<PathBuf> {
             return no(format!("{n} {} has another manifest hash than before", d.version), &file);
         }
     }
+    let mut shown = String::new();
+    for d in new.iter().filter(|d| !old.iter().any(|o| o.name == d.name)) {
+        shown += &format!("new library: {} {} signer {}\n", d.name, d.version, d.signer);
+    }
     let text = br::lock_text(&new).or_else(|e| no(e, &file))?;
     build(src, graph)?;
     crate::native::put(&dir, &out, text.as_bytes(), 0o644)?;
-    Ok(out)
+    Ok((out, shown))
 }

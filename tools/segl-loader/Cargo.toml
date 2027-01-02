@@ -9,3 +9,7 @@ license = "GPL-3.0-or-later"
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"
 missing_safety_doc = "deny"
+
+[features]
+# A pseudo terminal for the tests of the compiler.
+test-terminal = []

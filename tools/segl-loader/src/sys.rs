@@ -1139,7 +1139,7 @@ impl Terminal {
         t.0[3] &= !(ISIG | ECHO);
         t
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-terminal"))]
     pub fn echo(&self) -> bool {
         self.0[3] & 0x8 != 0
     }
@@ -1167,7 +1167,7 @@ pub fn wipe(b: &mut [u8]) {
 }
 
 /// Both ends of a new pseudo terminal.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-terminal"))]
 pub fn pty() -> Option<(OwnedFd, OwnedFd)> {
     let m = owned(open(c"/dev/ptmx", 2 | O_NOCTTY as usize)).ok()?;
     let (mut off, mut n) = (0i32, 0u32);

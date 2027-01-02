@@ -337,7 +337,9 @@ impl Drop for Live {
 }
 impl Live {
     fn start(t: &Tmp) -> Live {
-        let exe = t.build();
+        Live::from(&t.build())
+    }
+    fn from(exe: &std::path::Path) -> Live {
         let (ours, theirs) = UnixStream::pair().unwrap();
         ours.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
         let child = Command::new("bash")
@@ -558,4 +560,204 @@ end
         let o = common::start(&mut Command::new(&exe)).unwrap();
         assert_eq!(o.status.code(), Some(code), "{}", String::from_utf8_lossy(&o.stderr));
     }
+}
+
+/// Only does something when `on_terminal` started it.
+#[test]
+fn terminal_child() {
+    let Some(top) = std::env::var_os("SEGL_TTY_CHILD").map(PathBuf::from) else { return };
+    let grant = |id: &str| segl_loader::Grant { id: id.into(), args: vec![] };
+    let a = segl_loader::Admitted {
+        purpose: "test".into(),
+        kind: "program".into(),
+        profile: "server".into(),
+        permissions: 2,
+        grants: vec![grant("console.read"), grant("console.write")],
+        dependencies: 0,
+        bridges: 0,
+        hardening_off: 0,
+        builds: 1,
+        program: fs::read(top.join("vault/vault")).unwrap(),
+    };
+    let code = match segl_loader::load(b"", |_| Ok(a)) {
+        Ok(o) => o.report().0.to_string(),
+        Err(segl_loader::Refusal::Sandbox(w)) => format!("NOT RUN: {w}"),
+        Err(e) => panic!("{e}"),
+    };
+    fs::write(top.join("code"), code).unwrap();
+}
+
+fn nap(ms: u64) {
+    std::thread::sleep(std::time::Duration::from_millis(ms));
+}
+
+fn children(pid: u32) -> Vec<u32> {
+    let mut v = vec![];
+    for t in fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten() {
+        let s = fs::read_to_string(t.path().join("children")).unwrap_or_default();
+        v.extend(s.split_whitespace().map(|x| x.parse::<u32>().unwrap()));
+    }
+    v.sort();
+    v
+}
+
+/// Runs the program behind the real broker on a pseudo terminal. `act` gets
+/// the terminal and the processes of broker and program once echo is off.
+fn on_terminal(t: &Tmp, act: &dyn Fn(&mut segl_loader::TestTerminal, &[u32])) -> Option<(String, String)> {
+    t.build();
+    let mut tty = segl_loader::TestTerminal::new().unwrap();
+    let before = tty.modes();
+    assert!(tty.echo());
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "terminal_child", "--nocapture"])
+        .env("SEGL_TTY_CHILD", &t.0)
+        .stdin(tty.end())
+        .stdout(tty.end())
+        .stderr(tty.end())
+        .spawn()
+        .unwrap();
+    let mut shown = vec![];
+    let mut waited = 0;
+    while tty.echo() && child.try_wait().unwrap().is_none() {
+        shown.extend(tty.shown());
+        nap(5);
+        waited += 1;
+        assert!(waited < 4000, "echo stayed on");
+    }
+    if !tty.echo() {
+        let kids = children(child.id());
+        assert_eq!(kids.len(), 2);
+        act(&mut tty, &kids);
+    }
+    for _ in 0..4000 {
+        shown.extend(tty.shown());
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        nap(5);
+    }
+    let _ = child.kill();
+    child.wait().unwrap();
+    shown.extend(tty.shown());
+    let shown = String::from_utf8_lossy(&shown).to_string();
+    let code = fs::read_to_string(t.0.join("code")).unwrap_or_else(|_| panic!("{shown}"));
+    if code.starts_with("NOT RUN") {
+        let _ = writeln!(std::io::stderr(), "{code}");
+        return None;
+    }
+    assert_eq!(tty.modes(), before, "the terminal was not restored");
+    assert!(!shown.contains("Wq3v") && !shown.contains("Hd9Lm2"), "the secret was shown");
+    Some((code, shown))
+}
+
+#[test]
+fn br20_read_secret_on_a_terminal() {
+    let word = std::str::from_utf8(PATTERN).unwrap();
+    let prog = |wait: &str, want: &str| {
+        Tmp::new(ALL, &format!("fn main() is\nmatch Console.read_secret(100, {wait}) is\nwhen Ok(s) => assert(s == Secret.new(String.from(\"{word}\")))\nwhen Err(e) => assert(e == Io_Error.{want})\nend\nlet _ := Console.write(\"finished\", 5s)\nend"))
+    };
+    let signal = |s: &str, pid: u32| {
+        assert!(pid > 1);
+        assert!(Command::new("kill").args([s, &pid.to_string()]).status().unwrap().success());
+    };
+    let part = |tty: &mut segl_loader::TestTerminal| {
+        tty.enter(&PATTERN[..12]);
+        nap(100);
+    };
+    let ok = |r: Option<(String, String)>, code: &str, done: bool| {
+        if let Some((c, shown)) = r {
+            assert_eq!(c, code, "{shown}");
+            assert_eq!(shown.contains("| finished"), done, "{shown}");
+        }
+    };
+    ok(on_terminal(&prog("20s", "Failed"), &|tty, _| tty.enter(&[PATTERN, b"\n"].concat())), "0", true);
+    ok(on_terminal(&prog("2s", "Timeout"), &|tty, _| part(tty)), "0", true);
+    // The loader starts the broker first.
+    ok(on_terminal(&prog("20s", "Failed"), &|tty, k| {
+        part(tty);
+        // The kernel drops most signals sent to the first process of a namespace.
+        signal("-KILL", k[1]);
+    }), "5", false);
+    ok(on_terminal(&prog("20s", "Unavailable"), &|tty, k| {
+        part(tty);
+        signal("-KILL", k[0]);
+    }), "0", false);
+}
+
+#[test]
+fn f5_1_no_secret_left_after_a_fault() {
+    let digits = b"\x51\x62\x73\x44\x55\x66\x77\x38";
+    let mut num = digits.to_vec();
+    num.reverse();
+    let other = b"Bb4Cc5Dd6Ee7Ff8Gg9Hh0J";
+    let third = b"Kk1Ll2Mm3Nn4Oo5Pp6Qq7R";
+    let deep = "fn deep(n: i32) is\nlet s := many()\nif n > 0 then\ndeep(n - 1)\nend\nstop()\nassert(false)\nend\n";
+    let plain = format!("{HELPERS}{NUMBER}{deep}fn main() is\nlet a := ask()\ndeep(0)\nend");
+    let tasks = format!("{HELPERS}{NUMBER}{deep}channel C: Secret<String> capacity 2\nchannel W: i32 capacity 1\nchannel R: i32 capacity 1\nprotected P is\nk: Vec<Secret<String>> := Vec.new()\nfn put(&mut self, s: Secret<String>) is\nself.k.push(s)\nend\nend\ntask T is\nlet s := ask()\nlet _ := R.send(1, 60s)\nlet _ := W.receive(60s)\nend\nfn main() is\nlet _ := R.receive(60s)\nP.put(ask())\nassert(C.send(ask(), 60s).is_ok())\ndeep(0)\nend");
+    for (body, lines) in [(plain, vec![PATTERN]), (tasks, vec![PATTERN, &other[..], &third[..]])] {
+        let t = Tmp::new(ALL, &body);
+        let exe = t.build();
+        let mut b = fs::read(&exe).unwrap();
+        // The last call of the runtime, exit_group, becomes pause, so that
+        // the memory can be searched after the overwriting.
+        let at: Vec<usize> = (0..b.len() - 5).filter(|&i| b[i..i + 5] == [0xb8, 231, 0, 0, 0]).collect();
+        assert_eq!(at.len(), 1);
+        b[at[0] + 1] = 34;
+        fs::write(&exe, b).unwrap();
+        let mut l = Live::from(&exe);
+        for x in &lines {
+            l.give(6, x);
+        }
+        l.give(2, digits);
+        l.request(1);
+        for x in &lines {
+            assert_eq!(l.scan(x), 1);
+        }
+        assert!(l.scan(&num) >= 2);
+        l.answer(b"");
+        let pid = l.child.id();
+        let paused = || fs::read_to_string(format!("/proc/{pid}/syscall")).unwrap().starts_with("34 ");
+        for _ in 0..2000 {
+            if paused() {
+                break;
+            }
+            nap(5);
+        }
+        assert!(paused(), "the program did not reach its end");
+        for x in &lines {
+            assert_eq!(l.scan(x), 0);
+        }
+        assert_eq!(l.scan(&num), 0);
+    }
+}
+
+#[test]
+fn m37_3_measure_comparison() {
+    let t = Tmp::new(ALL, &format!("{HELPERS}fn main() is\nlet a := got(Console.read_secret(60000, 60s))\nlet b := got(Console.read_secret(60000, 60s))\nstop()\nlet mut same := 0\nfor i in 1 .. 400 loop\nif a == b then\nsame := same + 1\nend\nend\nstop()\nassert(same == 0)\nend"));
+    let exe = t.build();
+    let base = vec![b'a'; 60000];
+    let mut times = [vec![], vec![]];
+    for round in 0..20 {
+        let k = round % 2;
+        let mut other = base.clone();
+        other[if k == 0 { 0 } else { 59999 }] = b'b';
+        let mut l = Live::from(&exe);
+        l.give(6, &base);
+        l.give(6, &other);
+        l.request(1);
+        let begin = std::time::Instant::now();
+        l.answer(b"");
+        l.request(1);
+        times[k].push(begin.elapsed().as_micros());
+        l.answer(b"");
+        l.done();
+    }
+    for v in &mut times {
+        v.sort();
+    }
+    let _ = writeln!(
+        std::io::stderr(),
+        "MEASURED 400 comparisons of 60000 bytes, 10 runs each, microseconds (least, median, most): early difference {} {} {}, late difference {} {} {}. This is no proof of constant time.",
+        times[0][0], times[0][5], times[0][9], times[1][0], times[1][5], times[1][9]
+    );
 }

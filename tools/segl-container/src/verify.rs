@@ -27,10 +27,11 @@ pub struct VerifyInput<'a> {
     pub registry: &'a Registry,
 }
 
+/// `L23`.
+pub(crate) const DEPS_CHECKED: &str = "dependencies checked: the form of the list and that no listed signer is revoked\ndependencies not checked: the libraries themselves, their signatures and whether the program was built from them\n";
+
 fn report(v: Verified<'_>) -> String {
-    let mut out = "accepted\ncontainer rollback check not done\npolicy rollback check not done\ndependencies not done\nsource_hash not checked\n".to_string();
-    out += &describe_deps(&v.deps);
-    out
+    format!("accepted\ncontainer rollback check not done\npolicy rollback check not done\n{DEPS_CHECKED}source_hash not checked\n{}", v.deps_text())
 }
 
 pub fn verify(input: VerifyInput<'_>) -> Result<String> {
@@ -48,6 +49,19 @@ pub struct Verified<'a> {
     pub signers: Vec<Id>,
     pub deps: Vec<DepEntry>,
     pub files: Vec<(String, &'a [u8])>,
+    /// Listed signers that are not among the keys of the policy (`L27`).
+    pub unknown: Vec<Id>,
+}
+
+impl Verified<'_> {
+    pub fn deps_text(&self) -> String {
+        describe_deps(&self.deps, &self.unknown)
+    }
+}
+
+/// Steps 1 to 8, for the loader.
+pub fn verify_program(input: VerifyInput<'_>) -> Result<Verified<'_>> {
+    verify_inner(input, true)
 }
 
 /// Steps 1 to 7, for a library that `seglc` compiles.
@@ -183,12 +197,13 @@ fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<Verified<'
         return Err(Error::Policy);
     }
 
+    let unknown = deps.iter().map(|d| d.signer).filter(|s| !policy.keys.iter().any(|(_, p)| p.id == *s)).collect();
     let payload = slice(input.container, header.payload_off, header.payload_len)?;
     let mut files = Vec::new();
     for f in &manifest.files {
         files.push((f.path.clone(), slice(payload, f.offset, f.size)?));
     }
-    Ok(Verified { manifest, manifest_bytes, signers: counted, deps, files })
+    Ok(Verified { manifest, manifest_bytes, signers: counted, deps, files, unknown })
 }
 
 fn expected_purpose(kind: BuildKind) -> &'static str {
@@ -257,6 +272,11 @@ pub fn default_target_for_arch(arch: &str) -> Result<&'static str> {
 
 /// Reads a container file of at most `MAX_CONTAINER` bytes (`B6`).
 pub fn read_file(path: &Path) -> Result<Vec<u8>> {
+    read_file_during(path, None)
+}
+
+/// Like `read_file`. For tests, `during` runs when half of the file was read.
+pub fn read_file_during(path: &Path, during: Option<&dyn Fn()>) -> Result<Vec<u8>> {
     use std::io::Read;
     let no = || Error::Usage(format!("cannot read {}", path.display()));
     let fits = |m: std::fs::Metadata| {
@@ -270,7 +290,12 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>> {
     let f = std::fs::File::open(path).map_err(|_| no())?;
     let len = fits(f.metadata().map_err(|_| no())?)?;
     let mut b = Vec::with_capacity(len as usize);
-    f.take(crate::MAX_CONTAINER + 1).read_to_end(&mut b).map_err(|_| no())?;
+    if let Some(during) = during {
+        (&f).take(len / 2).read_to_end(&mut b).map_err(|_| no())?;
+        during();
+    }
+    let left = crate::MAX_CONTAINER + 1 - b.len() as u64;
+    f.take(left).read_to_end(&mut b).map_err(|_| no())?;
     if b.len() as u64 > crate::MAX_CONTAINER {
         return Err(Error::Header);
     }

@@ -72,6 +72,8 @@ seglc build notes --policy policy.cbor --root-key root.pair --library text_tools
 
 `use Text_Tools 1.0` allows many versions. To keep every build the same, `seglc lock` writes the file `segl.lock`. For each library it records the exact version, the hash of the library's signed list and the key that signed it.
 
+The first time `seglc lock` adds a library, it shows the version and the key identifier. Compare that identifier with one you got from the author in another way, for example in person or on a page you trust. `seglc` cannot tell you whether this first key is the right one.
+
 Every later build compares the libraries with `segl.lock`. A missing, extra or different entry stops the build with `E0701`. An ordinary build never changes the file.
 
 When you want a newer version, run `seglc lock` again. Two changes are risky enough to need an extra step:
@@ -80,6 +82,8 @@ When you want a newer version, run `seglc lock` again. Two changes are risky eno
 - An older version needs `--allow-downgrade <name>`.
 
 A library that keeps its version number but has other content is always refused.
+
+Do not delete `segl.lock` to get past such a refusal. Deleting it also removes the protection against a changed signer and against older versions. The next `seglc lock` then treats every library as new.
 
 ## What stays the same across the border
 
@@ -91,7 +95,7 @@ A library that wants to show text or use files must list the permission in its o
 
 ## After the build
 
-The finished program's manifest lists every library inside it. `segl-test verify` and `segl-test run` show that list. If the trust policy has withdrawn the key of one of those libraries, both refuse the program with `L-POLICY`.
+The finished program's manifest lists every library inside it. `segl-test verify` and `segl-test run` show that list. If the trust policy has withdrawn the key of one of those libraries, both refuse the program with `L-POLICY`. If that key is not in your trust policy at all, both print a warning and go on. `verify` checks only the form of the list and whether a listed key was withdrawn. It does not look at the libraries themselves or at their signatures.
 
 `verify` cannot prove that the program was really built from the listed libraries. The list is a statement by whoever signed the program. To check it, get the source and the same libraries, build again with the same tools and compare the result (`J62`).
 
@@ -123,4 +127,4 @@ A valid signature shows that the holder of a key signed this content and that it
 - Traits cannot be used across the border between containers.
 - A `private` type in a library must be a record or an enum.
 
-The rules are `D1` to `D22` and `J56` to `J63` in the [specification](../../SPECIFICATION.md). Many of them are provisional. [The proposal](../proposals/libraries.md) explains the choices.
+The rules are `D1` to `D22`, `L27` and `J56` to `J63` in the [specification](../../SPECIFICATION.md). [The proposal](../proposals/libraries.md) explains the choices.

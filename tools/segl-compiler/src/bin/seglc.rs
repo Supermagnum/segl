@@ -114,9 +114,10 @@ fn with_libraries(cmd: &str, path: &str, rest: &[String]) -> ExitCode {
         Err(e) => return print_errs(&e),
     };
     if cmd == "lock" {
-        return match deps::lock(Path::new(path), &given, &allow) {
-            Ok(f) => {
+        return match deps::lock_showing(Path::new(path), &given, &allow) {
+            Ok((f, shown)) => {
                 println!("wrote {}", f.display());
+                print!("{shown}");
                 ExitCode::SUCCESS
             }
             Err(e) => print_errs(&e),

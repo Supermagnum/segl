@@ -194,6 +194,15 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B89 | A program can use signed libraries in a test build of `seglc`. `seglc lock` writes `segl.lock`, and the build record and manifest list every library. | `D10` to `D22`, `N17`, `L26`, `J56` to `J63` | Used in the draft |
 | B90 | The specification and the tools are 0.15.0 (draft). | 15.2 `Z6` | Used |
 
+## Decisions applied in 0.16.0
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| B91 | The `Crypto` module uses secrets. A program still cannot read the content of a `Secret<T>`. Answers `Q67`. | `M20` | Used in the draft |
+| B92 | Protected objects and traits do not cross between containers in this version. Answers `Q68`. | `D20` | Used in the draft |
+| B93 | `V229` to `V255` are accepted. | `docs/decisions.md` | Used |
+| B94 | `verify` says what it checked about dependencies, an unknown library signer gives a warning, and `seglc lock` shows new libraries. | `L23`, `L27`, `J57` | Used in the draft |
+
 ## Open questions
 
 | ID | Question | Options | Recommendation | Sections | Status |
@@ -215,8 +224,6 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
-| Q67 | How can a program use a secret beyond comparing it, while `M20` allows only bridges and bridges are not built? | Keep comparison only. Or define built-in operations, such as a key check, that never return the content. | Decide together with `Q22` | `M20`, 13.1 | Waiting for the owner |
-| Q68 | Should protected objects and traits cross the border between containers? | Keep them closed, as `D20` does. Or define how a library shares a protected object and how bounds name a trait of another container. | Keep them closed until a real library needs them | `D20`, `T36` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -231,6 +238,8 @@ Questions answered in 0.13.0: Q31 and Q45 to Q53, Q55, Q58 and Q59 (`B58` to `B7
 Questions answered in 0.14.0: Q30 and Q60 to Q63 (`B75` to `B79`) and Q9 in part (`B73`).
 
 Questions answered in 0.15.0: Q9 and Q64 to Q66 (`B82` to `B85`).
+
+Questions answered in 0.16.0: Q67 and Q68 (`B91`, `B92`).
 
 ## Conflicts and notes
 
@@ -249,7 +258,7 @@ Questions answered in 0.15.0: Q9 and Q64 to Q66 (`B82` to `B85`).
 - The Linux sandbox for permissions other than console and storage, the bridge proposal, Xous format and Xous storage stay open.
 - Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
 - Programs can be packed into test containers (`B33`). Services still wait (`B11`).
-- Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8`, `N15` and `N17` are in section 9 and `L26` is in section 10.
+- Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8`, `N15` and `N17` are in section 9 and `L23`, `L26` and `L27` are in section 10.
 - The old design, which translated Segl to Rust and used `rustc` to produce native code, is replaced. The owner decided that Segl must have its own compiler. Rules `V1` to `V3` are withdrawn and must not be reused.
 - `T26-2` was stored with a `new i64` type, which `T5` refuses anyway. It now uses a range type whose base is `i64`. The expected result is unchanged.
 - `C6`, `Y1-1`, `M30` and `STR-1` were gaps or conflicts in the specification. `B22` to `B25` close them.
@@ -514,33 +523,35 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V226 | `segl-test pack` reads `requires` only in one fixed one-line form and sorts the permissions. | Accepted |
 | V227 | Programs that use the broker, or turn integers into text, get a runtime with the note for tasks, so that the older runtimes stay unchanged. The loader marks a program with a broker by the fixed program name `segl-broker`. Libraries and services cannot use these permissions yet. | Accepted |
 | V228 | The stored test policy also allows `Notes`, and `tests/containers/base.sbx` was made again with the new version. Without an expected type, a bare `Timeout` still means `Channel_Error`. | Accepted |
-| V229 | After 1 MiB of direct output the loader keeps the last 4096 bytes and shows them unless the program exits with 0. | Provisional |
-| V230 | The broker sets the kept mode with `fchmod`, which its filter allows only for values up to `0777`. The limit of requests is checked before the permission. | Provisional |
-| V231 | The basic and task runtimes each have a second object with the code for numbers as text, and the task runtime one with the broker code. The system calls stay the same, and older programs keep their bytes. | Provisional |
-| V232 | The explanation of `S8` is added by the command line. The library returns the same codes as before. | Provisional |
-| V233 | `T` in `Secret<T>` is limited to integers, range and `new` types, `bool`, `String`, and arrays or `Vec` of the simple ones. A type parameter is refused. | Provisional |
-| V234 | `E0304` also covers parts of a variable and expressions that read one outside a nested call (`M36`). | Provisional |
-| V235 | Secrets compare with `==` and `!=` only. Unequal lengths answer at once. Records and enums that hold a secret cannot be compared (`M37`). | Provisional |
-| V236 | In a program with secrets every freed or grown heap buffer is overwritten. Each of the three runtimes has a further object for this, with the same system calls. | Provisional |
-| V237 | `E0305` covers every argument of `Console` and `Storage` and `push_str` (`M39`). | Provisional |
-| V238 | `Console.read_secret` has the parameters of `read_line` and is operation 6. The broker turns off the interrupt, quit and suspend keys while it reads, and drops a partial line after a timeout (`J55`). | Provisional |
-| V239 | Before any end of a program with secrets the runtime overwrites the whole heap, the used stacks and all shared data (`F5`). | Provisional |
-| V240 | Only a test build of `seglc`, made with `--features test-signing`, accepts `use`. It links the verification code of the container tool (`D10`, `J56`). | Provisional |
-| V241 | A library must have profile `server` and hold exactly its source tree. Its manifest must agree with the source. Libraries with bridges or hardening turned off are `E0701` (`D11`, `D12`). | Provisional |
-| V242 | A build has at most 16 libraries in chains of at most 8. Two containers with one name are `E0701`. Cycles are found by name (`D13`). | Provisional |
-| V243 | `segl.lock` lists indirect libraries too and has one exact form. A missing, extra or different entry is `E0701` (`D14`). | Provisional |
-| V244 | Names of a library are always written in full, also variants in patterns. A bare variant in a pattern is `E0201`. Types of an indirect library are closed (`D15`). | Provisional |
-| V245 | Only the specification file is public. A `private` type of a library must be a record or an enum and cannot be compared from outside (`D16`, `D18`). | Provisional |
-| V246 | Each container needs its own `requires` clauses for its calls and for those of the libraries it uses (`D17`). | Provisional |
-| V247 | Generics cross the border. `test` blocks of a used library are checked but not run. A fault names the library (`D19`, `D22`). | Provisional |
-| V248 | Libraries have no protected objects, tasks or channels. `impl` blocks and traits stay inside their container (`D20`). | Provisional |
-| V249 | The name of a used library cannot be used for anything else in the using container (`D21`). | Provisional |
-| V250 | `--allow-new-signer` and `--allow-downgrade` name one library each. The same version with another hash is always refused (`J57`). | Provisional |
-| V251 | `segl-test pack` packs libraries strictly and does not compile them. Files outside the source tree are left out, as `N8` says (`J58`). | Provisional |
-| V252 | Dependencies are sorted by name and at most 16. The build record may have 16384 bytes with them. `use` clauses stand alone on one line (`N17`, `J16`, `J59`). | Provisional |
-| V253 | A revoked signer of a listed library is `L-POLICY`. `verify` and `segl-test run` list the libraries (`L26`, `J60`, `J61`). | Provisional |
-| V254 | Both ownership checks also guard calls, private types and permissions across the border (`J63`). | Provisional |
-| V255 | The stored test policy allows `test-b` to sign `Text_Tools`. `examples/notes/segl.lock` holds the hash of that library packed by the current tool, so it changes with the tool version. `tests/containers/base.sbx` was made again. | Provisional |
+| V229 | After 1 MiB of direct output the loader keeps the last 4096 bytes and shows them unless the program exits with 0. | Accepted |
+| V230 | The broker sets the kept mode with `fchmod`, which its filter allows only for values up to `0777`. The limit of requests is checked before the permission. | Accepted |
+| V231 | The basic and task runtimes each have a second object with the code for numbers as text, and the task runtime one with the broker code. The system calls stay the same, and older programs keep their bytes. | Accepted |
+| V232 | The explanation of `S8` is added by the command line. The library returns the same codes as before. | Accepted |
+| V233 | `T` in `Secret<T>` is limited to integers, range and `new` types, `bool`, `String`, and arrays or `Vec` of the simple ones. A type parameter is refused. | Accepted |
+| V234 | `E0304` also covers parts of a variable and expressions that read one outside a nested call (`M36`). | Accepted |
+| V235 | Secrets compare with `==` and `!=` only. Unequal lengths answer at once. Records and enums that hold a secret cannot be compared (`M37`). | Accepted |
+| V236 | In a program with secrets every freed or grown heap buffer is overwritten. Each of the three runtimes has a further object for this, with the same system calls. | Accepted |
+| V237 | `E0305` covers every argument of `Console` and `Storage` and `push_str` (`M39`). | Accepted |
+| V238 | `Console.read_secret` has the parameters of `read_line` and is operation 6. The broker turns off the interrupt, quit and suspend keys while it reads, and drops a partial line after a timeout (`J55`). | Accepted |
+| V239 | Before any end of a program with secrets the runtime overwrites the whole heap, the used stacks and all shared data (`F5`). | Accepted |
+| V240 | Only a test build of `seglc`, made with `--features test-signing`, accepts `use`. It links the verification code of the container tool (`D10`, `J56`). | Accepted |
+| V241 | A library must have profile `server` and hold exactly its source tree. Its manifest must agree with the source. Libraries with bridges or hardening turned off are `E0701` (`D11`, `D12`). | Accepted |
+| V242 | A build has at most 16 libraries in chains of at most 8. Two containers with one name are `E0701`. Cycles are found by name (`D13`). | Accepted |
+| V243 | `segl.lock` lists indirect libraries too and has one exact form. A missing, extra or different entry is `E0701` (`D14`). | Accepted |
+| V244 | Names of a library are always written in full, also variants in patterns. A bare variant in a pattern is `E0201`. Types of an indirect library are closed (`D15`). | Accepted |
+| V245 | Only the specification file is public. A `private` type of a library must be a record or an enum and cannot be compared from outside (`D16`, `D18`). | Accepted |
+| V246 | Each container needs its own `requires` clauses for its calls and for those of the libraries it uses (`D17`). | Accepted |
+| V247 | Generics cross the border. `test` blocks of a used library are checked but not run. A fault names the library (`D19`, `D22`). | Accepted |
+| V248 | Libraries have no protected objects, tasks or channels. `impl` blocks and traits stay inside their container (`D20`). | Accepted |
+| V249 | The name of a used library cannot be used for anything else in the using container (`D21`). | Accepted |
+| V250 | `--allow-new-signer` and `--allow-downgrade` name one library each. The same version with another hash is always refused (`J57`). | Accepted |
+| V251 | `segl-test pack` packs libraries strictly and does not compile them. Files outside the source tree are left out, as `N8` says (`J58`). | Accepted |
+| V252 | Dependencies are sorted by name and at most 16. The build record may have 16384 bytes with them. `use` clauses stand alone on one line (`N17`, `J16`, `J59`). | Accepted |
+| V253 | A revoked signer of a listed library is `L-POLICY`. `verify` and `segl-test run` list the libraries (`L26`, `J60`, `J61`). | Accepted |
+| V254 | Both ownership checks also guard calls, private types and permissions across the border (`J63`). | Accepted |
+| V255 | The stored test policy allows `test-b` to sign `Text_Tools`. `examples/notes/segl.lock` holds the hash of that library packed by the current tool, so it changes with the tool version. `tests/containers/base.sbx` was made again. | Accepted |
+| V256 | The warning for an unknown library signer also appears in `verify-source`. Only membership in the `keys` of the policy counts, and not whether a rule allows that key for the library (`L27`). | Provisional |
+| V257 | `seglc lock` prints new libraries after `wrote` on standard output. A library whose signer or version changed with an extra option is not shown again (`J57`). | Provisional |
 
 ## Crates used by the compiler
 

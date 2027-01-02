@@ -8,7 +8,7 @@ use crate::container::parse_header;
 use crate::error::{Error, Result};
 use crate::manifest::{parse_manifest, Manifest};
 use crate::registry::BuildKind;
-use crate::verify::{verify_without_target, VerifyInput};
+use crate::verify::{verify_library, VerifyInput, DEPS_CHECKED};
 
 pub struct SourceInput<'a> {
     pub folder: &'a Path,
@@ -21,7 +21,7 @@ pub struct SourceInput<'a> {
 }
 
 pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
-    verify_without_target(VerifyInput {
+    let deps = verify_library(VerifyInput {
         container: input.container,
         policy: input.policy,
         policy_sig: input.policy_sig,
@@ -29,7 +29,8 @@ pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
         target: None,
         kind: input.kind,
         registry: input.registry,
-    })?;
+    })?
+    .deps_text();
 
     let header = parse_header(input.container)?;
     let start = header.manifest_off as usize;
@@ -66,9 +67,10 @@ pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
     }
 
     let mut out = String::from(
-        "accepted\ncontainer rollback check not done\npolicy rollback check not done\ndependencies not done\n",
+        "accepted\ncontainer rollback check not done\npolicy rollback check not done\n\n",
     );
-    out.push_str(&crate::manifest::describe_deps(&crate::manifest::dependencies(manifest_bytes)?));
+    out.push_str(DEPS_CHECKED);
+    out.push_str(&deps);
     out.push_str("the result is true only for the moment of the check\n");
     out.push_str("the files match what the publisher signed\n");
     out.push_str("this does not show that the code is good\n");

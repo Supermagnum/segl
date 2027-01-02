@@ -192,7 +192,7 @@ cat "$notes/notes.build"
   --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
 ```
 
-`verify` shows a `dependency:` line for `Text_Tools`. It also says that it cannot prove that the program was built from that library. The older line `dependencies not done` is still printed. To check the list, build again from the same source and library with the same tools and compare the manifests (`J62`).
+`verify` shows a `dependency:` line for `Text_Tools`. It also says that it cannot prove that the program was built from that library. Above that line it says what it checked about dependencies and what it did not. To check the list, build again from the same source and library with the same tools and compare the manifests (`J62`).
 
 Make one folder for each area and put a text file in the first.
 

@@ -560,7 +560,7 @@ pub fn permissions(bytes: &[u8]) -> Result<Vec<PermissionEntry>> {
 }
 
 /// The lines that `verify` and `segl-test run` show (`J60`, `J61`).
-pub fn describe_deps(deps: &[DepEntry]) -> String {
+pub fn describe_deps(deps: &[DepEntry], unknown: &[crate::format::Id]) -> String {
     let mut out = String::new();
     for d in deps {
         out += &format!(
@@ -570,6 +570,13 @@ pub fn describe_deps(deps: &[DepEntry]) -> String {
             crate::build_record::hex(&d.hash),
             crate::format::upper(&d.signer)
         );
+        if unknown.contains(&d.signer) {
+            out += &format!(
+                "warning: library {} is signed by key {}, which is not in the trust policy\n",
+                d.name,
+                crate::format::upper(&d.signer)
+            );
+        }
     }
     if !deps.is_empty() {
         out += "this check cannot prove that the program was built from these libraries\n";

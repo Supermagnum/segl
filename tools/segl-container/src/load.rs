@@ -11,7 +11,7 @@ use crate::manifest::parse_manifest;
 use crate::pack::manifest_bytes;
 use crate::registry::{BuildKind, Registry};
 use crate::format::{MAX_ENTRY, PAIR_FILE};
-use crate::verify::{read_file, read_limited, verify, VerifyInput};
+use crate::verify::{read_file, read_limited, verify_program, VerifyInput};
 
 fn refused(e: Error) -> Refusal {
     Refusal::Verify { text: e.to_string(), exit: e.exit_code() }
@@ -51,8 +51,12 @@ fn grants(m: &[u8], keys: &[(String, usize)]) -> Result<Vec<Grant>> {
 }
 
 fn admit(input: VerifyInput<'_>) -> Result<Admitted> {
+    admit_with(input, &mut String::new())
+}
+
+fn admit_with(input: VerifyInput<'_>, deps: &mut String) -> Result<Admitted> {
     let data = input.container;
-    verify(VerifyInput { kind: BuildKind::Test, target: None, ..input })?;
+    *deps = verify_program(VerifyInput { kind: BuildKind::Test, target: None, ..input })?.deps_text();
     let raw = manifest_bytes(data)?;
     let m = parse_manifest(raw, BuildKind::Test)?;
     let keys = Decoder::new(raw).map_start()?;
@@ -139,15 +143,16 @@ pub fn command(args: &[String]) -> i32 {
         let sig = read_limited(Path::new(&format!("{policy}.sig")), MAX_ENTRY).map_err(|_| refused(Error::Policy))?;
         let k = read_limited(Path::new(root), PAIR_FILE).map_err(refused)?;
         let registry = Registry::embedded().map_err(refused)?;
-        let r = load_bytes_with(
-            VerifyInput { container: &container, policy: &p, policy_sig: &sig, root_key: &k, target: None, kind: BuildKind::Test, registry: &registry },
+        let input = VerifyInput { container: &container, policy: &p, policy_sig: &sig, root_key: &k, target: None, kind: BuildKind::Test, registry: &registry };
+        let deps = std::cell::RefCell::new(String::new());
+        let r = segl_loader::load_areas(
+            &container,
+            |_| admit_with(input, &mut deps.borrow_mut()).map_err(refused),
             &areas,
             &|| {
                 eprintln!("{}", segl_loader::ROLLBACK);
-                // `J61`. These bytes are verified by now.
-                if let Ok(d) = manifest_bytes(&container).and_then(crate::manifest::dependencies) {
-                    eprint!("{}", crate::manifest::describe_deps(&d));
-                }
+                // `J61`.
+                eprint!("{}", deps.borrow());
             },
         );
         r.map_err(|e| match e {

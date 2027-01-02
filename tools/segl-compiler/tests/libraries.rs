@@ -956,3 +956,122 @@ fn notes_example_uses_text_tools() {
         }
     }
 }
+
+#[test]
+fn lib18_changed_while_reading() {
+    use std::os::unix::fs::FileExt;
+    let (a, b) = (small(1).sign("test-b"), small(2).sign("test-b"));
+    assert_eq!(a.bytes.len(), b.bytes.len());
+    let c = one("fn main() is\nassert(Small.f() == 1)\nend", &a);
+    let g = given(&c.libs);
+    let during = |f: &dyn Fn(&fs::File)| {
+        fs::write(&c.libs[0], &a.bytes).unwrap();
+        let change = || f(&fs::OpenOptions::new().write(true).open(&c.libs[0]).unwrap());
+        deps::compile_during(&c.dir, &g, &change)
+    };
+    assert_eq!(run_main(&during(&|_| ()).unwrap().program).unwrap(), End::Normal);
+    // The first half of one library and the second half of another.
+    let e = refused(during(&|f| f.write_all_at(&b.bytes, 0).unwrap()), "E0701");
+    assert!(e.contains("refused"), "{e}");
+    refused(during(&|f| f.set_len(100).unwrap()), "E0701");
+    refused(during(&|f| f.write_all_at(b"more", a.bytes.len() as u64).unwrap()), "E0701");
+}
+
+fn only_a(revoked: &[&str]) -> (Vec<u8>, Vec<u8>) {
+    let keys = [("a".to_string(), fixtures::pair("test-a"))];
+    let rules = [("*".to_string(), vec!["a".to_string()], 1)];
+    let rev: Vec<Vec<u8>> = revoked.iter().map(|k| fixtures::pair(k).id.to_vec()).collect();
+    let p = encode_policy("test", 1, &keys, &rules, &rev);
+    let s = fixtures::policy_sig("test-a", &p);
+    (p, s)
+}
+
+/// Only does something when `loader_says` started it.
+#[test]
+fn loader_child() {
+    let Ok(a) = std::env::var("SEGL_LIB_CHILD") else { return };
+    let a: Vec<String> = a.split('\n').map(String::from).collect();
+    std::process::exit(segl_container::load::command(&a));
+}
+fn loader_says(t: &Tmp, app: &[u8], p: &(Vec<u8>, Vec<u8>)) -> (i32, String) {
+    let f = t.file("app.sbx", app);
+    let pol = t.file("pol.cbor", &p.0);
+    t.file("pol.cbor.sig", &p.1);
+    let k = t.file("root.pair", &fixtures::key_file("test-a.pair"));
+    let a = format!("run\n{}\n--policy\n{}\n--root-key\n{}", f.display(), pol.display(), k.display());
+    let o = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "loader_child", "--nocapture"])
+        .env("SEGL_LIB_CHILD", a)
+        .output()
+        .unwrap();
+    (o.status.code().unwrap(), String::from_utf8_lossy(&o.stderr).into())
+}
+
+#[test]
+fn lib19_lib21_unknown_signer_and_report() {
+    let t = small(1).sign("test-b");
+    let mid = lib("Mid", &format!("{}fn g() -> i32", uses("Small", "1.0", "test-b")), "fn g() -> i32 is\nreturn Small.f()\nend")
+        .needs(&[&t])
+        .sign("test-a");
+    let c = case(&uses("Mid", "1.0", "test-a"), "fn main() is\nassert(Mid.g() == 1)\nend", &[&mid, &t]);
+    segl_compiler::native::build(&c.ok()).unwrap();
+    let app = signed_file(&pack_project(&c.dir, BuildKind::Test).unwrap(), "test-a");
+    let source = |p: &(Vec<u8>, Vec<u8>)| {
+        segl_container::source::verify_source(segl_container::source::SourceInput {
+            folder: &c.dir,
+            container: &app,
+            policy: &p.0,
+            policy_sig: &p.1,
+            root_key: &fixtures::key_file("test-a.pair"),
+            kind: BuildKind::Test,
+            registry: &Registry::embedded().unwrap(),
+        })
+    };
+    for out in [check(&app, good()).unwrap(), source(good()).unwrap()] {
+        assert!(!out.contains("dependencies not done") && !out.contains("warning"), "{out}");
+        let said = &out[..out.find("dependency:").unwrap()];
+        assert!(said.contains("dependencies checked: the form of the list and that no listed signer is revoked"), "{out}");
+        assert!(said.contains("dependencies not checked: the libraries themselves, their signatures and whether the program was built from them"), "{out}");
+    }
+    let p = only_a(&[]);
+    let warned = |out: &str| {
+        let w: Vec<&str> = out.lines().filter(|l| l.starts_with("warning:")).collect();
+        assert_eq!(w.len(), 1, "{out}");
+        assert!(w[0].contains("Small") && w[0].contains(&id("test-b")) && w[0].contains("not in the trust policy"), "{out}");
+    };
+    warned(&check(&app, &p).unwrap());
+    warned(&source(&p).unwrap());
+    let (code, out) = loader_says(&c.t, &app, &p);
+    warned(&out);
+    if out.contains("L-SANDBOX") {
+        let _ = writeln!(std::io::stderr(), "NOT RUN: lib19 ({out})");
+    } else {
+        assert_eq!(code, 0, "{out}");
+    }
+    let rev = only_a(&["test-b"]);
+    assert_eq!(check(&app, &rev).unwrap_err(), segl_container::Error::Policy);
+    assert_eq!(source(&rev).unwrap_err(), segl_container::Error::Policy);
+    let (code, out) = loader_says(&c.t, &app, &rev);
+    assert!(code == 3 && out.contains("L-POLICY"), "{out}");
+}
+
+#[test]
+fn lib20_lock_shows_new_libraries() {
+    let l = small(1).sign("test-b");
+    let c = one(MAIN, &l);
+    fs::remove_file(c.dir.join("segl.lock")).unwrap();
+    let p = c.t.file("p.cbor", &good().0);
+    c.t.file("p.cbor.sig", &good().1);
+    let k = c.t.file("k.pair", &fixtures::key_file("test-a.pair"));
+    let lock = || {
+        let o = Command::new(env!("CARGO_BIN_EXE_seglc"))
+            .arg("lock").arg(&c.dir).arg("--policy").arg(&p).arg("--root-key").arg(&k).arg("--library").arg(&c.libs[0])
+            .output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let first = lock();
+    assert!(first.contains(&format!("new library: Small 1.0.0 signer {}", id("test-b"))), "{first}");
+    let again = lock();
+    assert!(again.starts_with("wrote") && !again.contains("new library"), "{again}");
+}

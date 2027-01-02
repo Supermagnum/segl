@@ -358,3 +358,46 @@ mod helper {
 }
 
 pub use helper::*;
+
+/// A pseudo terminal for tests outside this crate.
+#[cfg(all(feature = "test-terminal", target_os = "linux", target_arch = "x86_64"))]
+pub struct TestTerminal {
+    master: std::fs::File,
+    slave: std::os::fd::OwnedFd,
+}
+
+#[cfg(all(feature = "test-terminal", target_os = "linux", target_arch = "x86_64"))]
+impl TestTerminal {
+    pub fn new() -> Option<TestTerminal> {
+        let (m, slave) = sys::pty()?;
+        Some(TestTerminal { master: m.into(), slave })
+    }
+    fn fd(&self) -> i32 {
+        std::os::fd::AsRawFd::as_raw_fd(&self.slave)
+    }
+    pub fn end(&self) -> std::process::Stdio {
+        self.slave.try_clone().expect("terminal").into()
+    }
+    pub fn modes(&self) -> String {
+        format!("{:?}", sys::terminal(self.fd()))
+    }
+    pub fn echo(&self) -> bool {
+        sys::terminal(self.fd()).is_some_and(|t| t.echo())
+    }
+    pub fn enter(&mut self, b: &[u8]) {
+        std::io::Write::write_all(&mut self.master, b).expect("terminal");
+    }
+    /// What was shown since the last call.
+    pub fn shown(&mut self) -> Vec<u8> {
+        let fd = std::os::fd::AsRawFd::as_raw_fd(&self.master);
+        let mut out = vec![];
+        let mut b = [0u8; 4096];
+        while sys::ready(fd, false, std::time::Instant::now()) {
+            match sys::read_some(fd, &mut b) {
+                Ok(n @ 1..) => out.extend(&b[..n]),
+                _ => break,
+            }
+        }
+        out
+    }
+}

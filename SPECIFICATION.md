@@ -579,7 +579,7 @@ In the `embedded` profile:
 - **M17.** A lifetime case other than the two cases in `M4` is `E0303`.
 - **M18.** A moved value is not dropped again. Drop runs only for a value that still owns its data (`M5`).
 - **M19.** A task `stack` value is a size in bytes.
-- **M20.** `Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` can use it.
+- **M20.** `Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` and the built-in `Crypto` functions can use it. The `Crypto` functions are defined in test builds only.
 - **M21.** `Secret<T>`, and any value that holds one, can never be shown on the console, written to storage or turned into text. Passing one to `Console`, `Storage`, `String.from` or `push` on a `String` is `E0305`.
 - **M22.** A method that takes `&self` may be called through a `&mut` reference. During that call the value counts as borrowed by a shared reference (`M2`).
 - **M23.** Ownership is checked on SIR, along every possible path through a function.
@@ -745,7 +745,7 @@ on_fault = "restart"
 - **D17.** A `Console` or `Storage` call in a library needs the permission in that library's own specification file (`E0601`). Each container must list every permission of the libraries it uses, with the same arguments (`A4`). Otherwise it is `E0603`, and the message names the library.
 - **D18.** A `private` type of a library must be a record or an enum. Another kind is refused as not supported. Outside the library, building it, reading its fields and naming its variants are `E0101`, and comparing it is `E0201`.
 - **D19.** Contracts, ranges, invariants, ownership and borrowing follow the same rules across the border as inside one container. Invariants are checked when a public function returns (`C1`). Generic functions and types can be used from outside. Each copy follows the rules of the container that declared it. `test` blocks of a used library are checked but not run.
-- **D20.** In this version a library has no protected objects, tasks or channels. An `impl` is only for a type of the same container (`E0201`). Traits of another container cannot be named, implemented or used as bounds.
+- **D20.** In this version a library has no protected objects, tasks or channels. An `impl` is only for a type of the same container (`E0201`). Traits of another container cannot be named, implemented or used as bounds. Protected objects and traits do not cross between containers in this version.
 - **D21.** Each container has its own names. The name of a used library must not be a built-in name or the name of the container itself, and the using container must not use it for a declaration, variant, type parameter, parameter or variable. Two `use` clauses for one name are refused. Each of these is `E0102`.
 - **D22.** A fault in a library reports the name, version and file of that library.
 
@@ -1011,13 +1011,14 @@ The loader does these in order, and any failure stops the load with the code sho
 - **L20.** The policy signature is in a file next to the policy, with `.sig` added to the name. A missing or invalid policy signature is `L-POLICY`. A policy file is at most 262,144 bytes.
 - **L21.** `segl verify` checks the policy signature with `--root-key`. In a test build, that root key MUST be a listed test key.
 - **L22.** `--target` chooses the target for loading step 8. If `--target` is absent, the default is `linux-x86_64` on an `x86_64` host, `linux-arm64` on an `aarch64` host, and `linux-rv64` on a `riscv64` host. On any other host, `--target` is required. A missing required `--target` is exit code 2. Step 8 is skipped for libraries.
-- **L23.** `verify` MUST state that it did not check container rollback, policy rollback, dependencies or `source_hash`. It does not check `source_hash` and MUST NOT claim that it did. Only `verify-source` checks it (`N14`).
+- **L23.** `verify` MUST state that it did not check container rollback, policy rollback or `source_hash`. For dependencies it states what it checked, which is the form of the list (`N17`) and that no listed signer is revoked (`L26`), and what it did not check, which is the libraries themselves, their signatures and whether the program was built from them. It does not check `source_hash` and MUST NOT claim that it did. Only `verify-source` checks it (`N14`).
 - **L24.** `segl verify-source <folder> --container <file> --policy <p> --root-key <k>` first checks the container with the same steps, error codes and limits as `segl verify`, except step 8. It then applies `N14`. A difference is `L-SOURCE` with exit code 3. For a library, it also compares each source file with the hashes in the manifest and lists files that were changed, added or removed. For a program or service, the manifest holds only one hash for the whole source tree, so it can only say that something differs. It lists files in the folder that `N8` does not cover, and says that they were not checked. That listing alone is not an error. A symbolic link, a device, or a path that breaks `N4` in the source tree is `L-SOURCE`. It never changes, repairs or runs anything in the folder. The result is true only for the moment of the check. It shows that the files match what the publisher signed. It does not show that the code is good.
 - **L25.** Step 2a comes before step 3 and keeps the numbers of the other steps. The loader checks the size of the policy, the root key (`L21`) and the policy signature over the exact bytes (`L10`). It parses the policy only after that signature is valid. A policy purpose that `L19` refuses is `L-POLICY` in this step.
 - **L16.** A Linux build is a statically linked, position-independent ELF file. The Xous build format stays open.
 - **L17.** On Linux, version records are kept in a file authenticated by a TPM 2.0 key and tied to a TPM counter. Without a TPM, rollback protection is reported as unavailable (`L4`). Xous storage stays open.
 - **L18.** A release loader refuses a software test token.
 - **L26.** After step 8, every loader and `verify` refuse a container when the `signer` of one of its `dependencies` is in the `revoked` list of the policy (`L-POLICY`).
+- **L27.** When the `signer` of a `dependency` is not among the `keys` of the policy, `verify`, `verify-source` and `segl-test run` print a warning that names the library and the key. The container is still accepted. A revoked key is refused under `L26`.
 
 ---
 
@@ -1958,7 +1959,7 @@ This section is a draft for test builds only. It changes nothing in sections 9 t
 ### 14.10 Libraries in test builds (draft)
 
 - **J56.** `seglc check`, `emit-sir`, `test`, `build` and `lock` take `--policy <p>`, `--root-key <k>` and one `--library <file>` for each library, also indirect ones. There is no search path and nothing is downloaded. A given file that no `use` needs, two files for one name and a missing file are `E0701`. `seglc` reads each file once into memory, verifies those bytes with the verification code of the container tool and compiles the same bytes. It writes no library source to disk. Each child process of `seglc test` does this again.
-- **J57.** `seglc lock` checks everything except the old `segl.lock` and then writes a new one. When the old file is damaged, it refuses. When an entry gets another signer, it refuses unless `--allow-new-signer <name>` is given. A lower version needs `--allow-downgrade <name>`. The same version with another manifest hash is refused. These refusals are `E0701` and leave the old file unchanged.
+- **J57.** `seglc lock` checks everything except the old `segl.lock` and then writes a new one. When the old file is damaged, it refuses. When an entry gets another signer, it refuses unless `--allow-new-signer <name>` is given. A lower version needs `--allow-downgrade <name>`. The same version with another manifest hash is refused. These refusals are `E0701` and leave the old file unchanged. For each library that had no entry in the old file, `seglc lock` prints its name, version and key identifier, so that a person can compare them. Deleting `segl.lock` removes the protection against a changed signer and a lower version.
 - **J58.** `segl-test pack` packs a library strictly. It reads `segl.toml` and the source tree as for a program, needs both source files and `profile server`, copies `requires` as `J19` says and copies `segl.lock` into `dependencies`. It refuses bridges, files under `bridges/` and anything in the source tree that it cannot pack. It does not compile the source. Files outside the source tree of `N8` are not part of a container.
 - **J59.** For each library in `segl.lock` the build record has one more line `dependency = "<name> <version> <manifest_sha3_512> <signer>"`, in the same order. `segl-test pack` refuses a record whose lines differ from `segl.lock` (`E1102`) and copies the list into `dependencies`. Each `use` clause stands alone on one line in the form `use Name 1.2 signed_by "<key identifier>"` and must fit its entry in `segl.lock`. A `use` without `segl.lock`, a `segl.lock` without `use` and a clause that does not fit are `E1105`.
 - **J60.** `verify` and `verify-source` add one line for each dependency with its name, version, manifest hash and signer. They then say that they cannot prove that the program was built from these libraries.
@@ -2305,6 +2306,8 @@ end
 | M39-1 | `String.from` of a secret | `E0305` |
 | M40-1 | Fault and compiler error with a secret | The output does not hold the value |
 | T50-1 | `Console.read_secret` in a test | The line equals the expected secret |
+| F5-1 | Search the heap and the stacks of a built program after a fault | The known secrets are gone |
+| M37-3 | Measure the time of comparisons with an early and a late difference | The numbers are reported. They prove nothing |
 
 ### 16.4 Container tests to write first
 
@@ -2545,6 +2548,7 @@ These tests use the rules in section 14.9.
 | BR-17 | Operation 6 on a terminal | No echo while reading. Settings restored afterwards |
 | BR-18 | Operation 6 with a timeout, a stopped program or a stopped broker | Settings restored |
 | BR-19 | `ioctl` other than `TCGETS` and `TCSETS` in the broker | Ended by the sandbox |
+| BR-20 | A built program calls `Console.read_secret` on a pseudo terminal: normal input, timeout, a crashed program, a stopped broker | Settings restored. The text was never shown |
 
 ### 16.11 Libraries
 
@@ -2569,6 +2573,10 @@ These tests use `D10` to `D22` and section 14.10. `A4-1`, `D4-1` and `D-1` belon
 | LIB-15 | Library with a bridge or hardening turned off | `E0701` |
 | LIB-16 | SIR that crosses the border wrongly | Refused by both ownership checks |
 | LIB-17 | `use` in a normal build of `seglc` | Refused with a message about release signatures |
+| LIB-18 | Library file changed while `seglc` reads it | `E0701` when the bytes read are mixed |
+| LIB-19 | Listed library signed by a key outside the policy | Accepted with a warning. A revoked key is still `L-POLICY` |
+| LIB-20 | `seglc lock` adds a library for the first time | Version and key identifier are shown once |
+| LIB-21 | `verify` report on dependencies | States what was and was not checked |
 
 ---
 
