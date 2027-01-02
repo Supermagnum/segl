@@ -1,12 +1,12 @@
 # Compiler test results
 
-Results for `seglc` and specification 0.13.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
+Results for `seglc` and specification 0.14.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
 
 ## Versions
 
 | Part | Version |
 |---|---|
-| `seglc` | 0.13.0 |
+| `seglc` | 0.14.0 |
 | `rustc` and `cargo` | 1.101.0, pinned in `rust-toolchain.toml` |
 | Machine-code generator | Cranelift 0.139.1 |
 | Linker for Segl programs | GNU ld 2.42, found as `ld` in `PATH` |
@@ -29,10 +29,11 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 |---|---|---|
 | `tests/compile-pass` files | 130 | 130 |
 | `tests/compile-fail` files | 578 | 578 |
-| `tests/run` files, 167 of them expecting a fault | 296 | 296 |
-| `tests/projects` folders, with 68 `.segl` files | 29 | 29 |
+| `tests/run` files, 167 of them expecting a fault | 298 | 298 |
+| `tests/projects` folders, with 74 `.segl` files | 32 | 32 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
+| `tools/segl-compiler/tests/io.rs` | 15 | 15 |
 | `tools/segl-compiler/tests/loader.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/native.rs` | 16 | 16 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
@@ -43,7 +44,7 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/suite.rs` | 18 | 18 |
 | `tools/segl-compiler/tests/tasks.rs` | 11 | 11 |
 
-All 114 Rust tests passed. None was ignored.
+All 129 Rust tests passed. None was ignored. One test in `io.rs` only serves as a child process for the others.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them, except native programs with tasks (see Other limits). A test with its `drop` removed is caught.
@@ -56,6 +57,7 @@ All 114 Rust tests passed. None was ignored.
 | Example | Expected | Actual |
 |---|---|---|
 | `examples/first_program` | 2 passed | 2 passed |
+| `examples/notes` | 2 passed | 2 passed |
 | `examples/step_counter` | 3 passed | 3 passed |
 | `examples/two_tasks` | 2 passed | 2 passed |
 | `examples/porting/c/sum_list` | 1 passed | 1 passed |
@@ -70,11 +72,11 @@ All 114 Rust tests passed. None was ignored.
 | `examples/porting/opencv/grey_image` | 1 passed | 1 passed |
 | `examples/porting/python/clamp` | 1 passed | 1 passed |
 
-No example needs an unsupported feature. `examples/first_program` and `examples/two_tasks` are programs. The others are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
+No example needs an unsupported feature. `examples/first_program`, `examples/notes` and `examples/two_tasks` are programs. The others are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
 
 ## Programs in test containers
 
-`tools/segl-compiler/tests/pack.rs` covers section 16.8. It calls the container tool as a library. `PB-10` uses the release rules inside that library. These tests and `tests/loader.rs` use format 2 and reuse stored signatures from `tests/containers/`. Signing live through `segl-test sign` is tested in `tools/segl-container/tests/gpg.rs`.
+`tools/segl-compiler/tests/pack.rs` covers section 16.8. It calls the container tool as a library. `PB-10` uses the release rules inside that library. These tests, `tests/loader.rs` and `tests/io.rs` use format 2 and reuse stored signatures from `tests/containers/`. Signing live through `segl-test sign` is tested in `tools/segl-container/tests/gpg.rs`.
 
 | ID | Case | Expected | Actual |
 |---|---|---|---|
@@ -91,7 +93,7 @@ No example needs an unsupported feature. `examples/first_program` and `examples/
 
 ## Starting test programs
 
-`tools/segl-compiler/tests/loader.rs` and `tools/segl-loader/src/tests.rs` cover section 16.9. Run the second set with `cargo test --locked` in `tools/segl-loader`. Its 11 tests passed on Linux 7.0, where unprivileged user namespaces, Landlock and seccomp are available. `RUN-4` is also checked for every refusal in `tools/segl-container/tests/container.rs` and `signing.rs`. `RUN-10` is also in `tools/segl-container/tests/release.rs`.
+`tools/segl-compiler/tests/loader.rs` and `tools/segl-loader/src/tests.rs` cover section 16.9. Run the second set with `cargo test --locked` in `tools/segl-loader`. Its 28 tests, including those for the broker, passed on Linux 7.0, where unprivileged user namespaces, Landlock and seccomp are available. `RUN-4` is also checked for every refusal in `tools/segl-container/tests/container.rs` and `signing.rs`. `RUN-10` is also in `tools/segl-container/tests/release.rs`.
 
 | ID | Case | Expected | Actual |
 |---|---|---|---|
@@ -99,7 +101,7 @@ No example needs an unsupported feature. `examples/first_program` and `examples/
 | RUN-2 | `main` returns `Err` | Exit code 1 | Exit code 1 |
 | RUN-3 | `main` faults | Exit code 1 and the fault report | Exit code 1 and the fault report |
 | RUN-4 | Any container that `verify` refuses | Same code, nothing started | Same code, nothing started |
-| RUN-5 | Container with a permission, dependency or bridge, or a service or library | Exit code 2, nothing started | Exit code 2, nothing started |
+| RUN-5 | Container with a permission that `J38` does not accept, a dependency or a bridge, or a service or library | Exit code 2, nothing started | Exit code 2, nothing started |
 | RUN-6 | Program opens a file, creates a socket or process, starts another program, uses `ptrace`, maps writable and executable memory, or writes to an inherited descriptor | Ended by the sandbox, exit code 5 | Ended by the sandbox, exit code 5 |
 | RUN-7 | Program looks at its environment and arguments | None | None |
 | RUN-8 | One sandbox layer missing | `L-SANDBOX`, exit code 3 | `L-SANDBOX`, exit code 3 |
@@ -112,9 +114,41 @@ No example needs an unsupported feature. `examples/first_program` and `examples/
 
 On a computer that does not allow the sandbox, these tests check only the refusal and print `NOT RUN`. The refusal on such a computer was not observed here. `RUN-8` imitates a missing layer in test code.
 
+## Broker, console and storage
+
+`tools/segl-loader/src/broker_tests.rs` covers section 16.10.
+
+| ID | Case | Expected | Actual |
+|---|---|---|---|
+| BR-1 | Each operation without its permission, sent by a hand-made program | `Denied` | `Denied` |
+| BR-2 | `..`, absolute path, empty part, zero byte, part over 255 bytes | `Invalid_Name` | `Invalid_Name` |
+| BR-3 | Symbolic link, device, pipe or socket | `Not_A_File` | `Not_A_File` |
+| BR-4 | A file is exchanged with a symbolic link while it is read | Content outside the area is never returned | Content outside the area is never returned |
+| BR-5 | Full disk | `No_Space`, old file unchanged | `No_Space`, old file unchanged |
+| BR-6 | File over the limit, text that is not UTF-8 | `Too_Large`, `Invalid_Text` | `Too_Large`, `Invalid_Text` |
+| BR-7 | Terminal escape sequences | Replaced, each line starts with `| ` | Replaced, each line starts with ` |
+| BR-8 | Damaged or too large request | Program ended, exit code 5 | Program ended, exit code 5 |
+| BR-9 | Broker stops during a request | End of input or an error on the connection | End of input or an error on the connection |
+| BR-10 | Missing area, unlisted area | `L-SANDBOX`, nothing started | `L-SANDBOX`, nothing started |
+| BR-11 | Program without permissions uses descriptor 4 | Ended by the sandbox | Ended by the sandbox |
+| BR-12 | One layer of the broker sandbox missing | `L-SANDBOX` | `L-SANDBOX` |
+| BR-13 | `storage.write` only, then a read | `Denied` | `Denied` |
+| BR-14 | Limits of `J45` passed | `Limit` | `Limit` |
+
+`BR-5` used a 64 KiB `tmpfs` in a private user and mount namespace in place of a full disk. A quota was not tested.
+
+`tools/segl-compiler/tests/io.rs` covers `A12`, `T40` to `T49`, `J19`, `J53` and `J54` with programs built by `seglc`:
+
+- Each call without its permission is `E0601`. A permission left out of the signed manifest gives `Denied` (`T43-2`).
+- Bad names, a symbolic link, a file over the limit, invalid UTF-8 and an escape sequence behave as in the broker tests.
+- Four tasks use the broker at the same time (`T46-1`).
+- Without a broker, and when a stand-in broker stops or answers wrongly, calls give `Unavailable`.
+- The same tests pass in the interpreter and as native code (`T48-1`).
+- `examples/notes` runs with the stored test policy and writes its report.
+
 ## Supported
 
-Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `test` blocks and `main`.
+Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `test` blocks and `main`.
 
 ## Not supported yet
 
@@ -122,7 +156,7 @@ These give `not supported yet` with a position and exit code 1.
 
 - Service calls
 - Protected objects, tasks and channels in a specification file, a library or a service
-- Bridges, permissions and dependencies
+- Bridges, dependencies, permissions other than console and storage, and any permission in a library or service
 - Encrypted disks and `disk.control` (`DK20`)
 - The `embedded` profile
 - `Secret<T>`
@@ -143,9 +177,10 @@ These give `not supported yet` with a position and exit code 1.
 ## Other limits
 
 - `C6` (`E0404`) is checked only with `seglc check --previous`. It compares `pre` and `post` only.
-- Built programs are unsigned and not sandboxed when started directly. Only `segl-test` packs them, and only programs. A build record is not signed (`J20`). The only sandbox is the one `segl-test run` applies to test programs without permissions, dependencies or bridges. It has had no independent review and stores no version counter. There is no release loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
+- Built programs are unsigned and not sandboxed when started directly. Only `segl-test` packs them, and only programs. A build record is not signed (`J20`). The only sandbox is the one `segl-test run` applies to test programs without dependencies or bridges, with no permissions or only console and storage permissions. It has had no independent review and stores no version counter. There is no release loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
 - `seglc` has no `--json` and does not run files in a project's `tests/` folder.
-- `seglc test` uses the interpreter.
+- `seglc test` uses the interpreter. There, and in native test runs, `Console` and `Storage` use an imitation in memory without folders (`T48`).
+- `Console` and `Storage` handle only text. A program started directly gets `Unavailable`. Programs that use them or turn integers into text get the runtime with the note for tasks (`J53`).
 - `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code (`V101`). The tests reach only the frame and instruction limits.
 - Built programs are position-independent and have no segment that is both writable and executable. They have no stack canaries and no CET. The runtime does not make the relocated table read-only.
 - A second, separate check in `src/recheck.rs` runs after the ownership checker and stops with an internal error. The ownership checker also checks unreachable code. The interpreter counts allocations.
@@ -161,10 +196,10 @@ These give `not supported yet` with a position and exit code 1.
 Section 16.3 tests that are not stored:
 
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
-- `M8-1`: deferred in the specification.
-- `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
+- `T43-2`: kept inside `tools/segl-compiler/tests/io.rs`, which also covers the other calls of `T43-1`.
+- `M8-1`, `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
 - `P13-1`, `P14-1`, `P15-1`, `P34-2`: need services.
-- `A2-1`, `A3-1`, `A4-1`, `D4-1`: need permissions, bridges or dependencies.
+- `A2-1`, `A3-1`, `A4-1`, `D4-1`: need other permissions, bridges or dependencies.
 
 Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other machines or with other linkers.
 
@@ -1171,6 +1206,8 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T38-14 | fault F-PRE | fault F-PRE |
 | T39-1 | run-pass | run-pass |
 | T39-3 | fault F-OVERFLOW | fault F-OVERFLOW |
+| T40-1 | run-pass | run-pass |
+| T41-1 | run-pass | run-pass |
 | VEC-1 | run-pass | run-pass |
 | VEC-2 | run-pass | run-pass |
 | VEC-3 | run-pass | run-pass |
@@ -1208,6 +1245,9 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | P26-8 | fault F-ASSERT, main F-ASSERT | fault F-ASSERT, main F-ASSERT |
 | P34-1 | compile-pass | compile-pass |
 | T34-11 | E0402 at 7:4 | E0402 at 7:4 |
+| T43-1 | E0601 at 4:16 | E0601 at 4:16 |
+| T46-1 | run-pass, main 0 | run-pass, main 0 |
+| T48-1 | run-pass, main 0 | run-pass, main 0 |
 | W1-1 | run-pass | run-pass |
 | W2-1 | E0901 at 4:1 | E0901 at 4:1 |
 | W2-2 | E0902 at 8:4 | E0902 at 8:4 |

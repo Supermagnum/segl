@@ -158,7 +158,7 @@ checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
 name = "segl-crypto-helper"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "botan",
  "botan-sys",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "segl-loader"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "sha2"

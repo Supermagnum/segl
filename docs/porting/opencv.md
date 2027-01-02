@@ -30,8 +30,8 @@ These points reduce risk. They do not make a vision program safe against every a
 
 ## What is missing today
 
-- A Segl compiler with services, bridges and permissions.
-- An accepted Linux sandbox. The sandbox text is still a proposal.
+- A Segl compiler with services, bridges and more permissions. Today `Storage` handles only text files in programs (`T42`).
+- A release sandbox with more permissions. Today the sandbox exists only for test programs with console and storage permissions.
 - A camera bridge and its permission. The bridge proposal is still waiting. Version 1 has no camera permission.
 - GPU programs and SIMD. `--accel gpu` is a compiler option. It does not run Segl programs on a GPU.
 

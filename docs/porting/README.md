@@ -35,7 +35,8 @@ The OpenCV guide is a plan, not a finished port.
 
 | Need | What the specification says |
 |---|---|
-| Printing | Version 1 has no printing (`T24`). |
+| Format strings such as `printf` | There is no general format language. `String.from` and `push` build text (`T24`, `T40`). |
+| Opening any path, binary files, streams | `Storage` reads and writes whole text files of at most 1 MiB in named areas (`T42`, `T45`). |
 | Null pointers | There is no null. Absence is `Option<T>` (`T1`). |
 | Unchecked overflow | Overflow is a fault (`T4`). |
 | `unsafe` in Segl source | Segl source has no `unsafe` (`M6`). |
@@ -51,6 +52,22 @@ The OpenCV guide is a plan, not a finished port.
 | C# `async`, LINQ, reflection | No such forms. |
 | Lua metatables, closures, embedding | No such forms. |
 | SIMD | No SIMD form is defined. |
+
+## Console and files
+
+A program reaches the console and files only with permissions listed in its specification file (`A8`, `A9`). Each call returns `Result<T, Io_Error>` and takes a timeout (`T42`).
+
+| Need | Segl | Permission |
+|---|---|---|
+| Show text | `Console.write(text, 5s)` | `console.write` |
+| Read a line | `Console.read_line(limit, 5s)` | `console.read` |
+| Read a whole file | `Storage.read("data", name, limit, 5s)` | `storage.read(area => "data")` |
+| Write a new file | `Storage.create("data", name, text, 5s)` | `storage.write(area => "data")` |
+| Replace a file | `Storage.replace("data", name, text, 5s)` | `storage.write(area => "data")` |
+| Turn a number into text | `String.from(n)`, `s.push(n)` | None |
+| Look at one byte of text | `text.byte(i)` | None |
+
+Replace fixed paths with an area name. The person who starts the program chooses the folder. Keep these calls in the program, because libraries cannot use them yet (`A12`). Tests imitate files in memory (`T48`). [examples/notes/](../../examples/notes/) shows the calls, and [the guide to permissions](../manual/permissions.md) explains them.
 
 ## Ranges and empty loops
 
@@ -77,6 +94,11 @@ Closed in specification 0.7.0 and this round:
 - `str` and `String` may be compared with `==` and `!=` (`M15`).
 - A `for` loop variable has the type of the bounds (`G15`).
 - Function pointers, closures, `goto`, `volatile`, `async`, SIMD, reflection, metatables, Objective-C blocks and a host for scripts are not part of version 1 (`T27`).
+
+Closed in specification 0.14.0:
+
+- Text output, text input and text files through permissions (`T24`, `T42`).
+- Turning integers and `bool` into text (`T40`).
 
 Still open:
 

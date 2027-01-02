@@ -457,6 +457,7 @@ fn examples_run_or_need_an_unsupported_feature() {
         root().join("examples/step_counter"),
         root().join("examples/first_program"),
         root().join("examples/two_tasks"),
+        root().join("examples/notes"),
     ];
     for lang in list("examples/porting") {
         if lang.is_dir() {

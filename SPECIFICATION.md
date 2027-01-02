@@ -1,6 +1,6 @@
 # Segl Language Specification
 
-**Version:** 0.13.0 (draft)
+**Version:** 0.14.0 (draft)
 **Date:** 2 January 2027
 **Name:** "Segl" (Norwegian for "seal") is a working title.
 
@@ -1473,7 +1473,7 @@ end
 
 The functions belong to a service named `Encrypted_Disk`. `unlock` goes from `Closed` to `Open`, `suspend` from `Open` to `Suspended`, `resume` back, and `close` from either to `Closed`. Another transition is `Wrong_State`. Suspending a system disk is `Not_Allowed`.
 
-- **DK20.** The interface is planned. Programs with permissions can't run yet, and `seglc` refuses `disk.control`.
+- **DK20.** The interface is planned. The broker of section 14.9 does not grant `disk.control`, and `seglc` refuses it.
 
 ---
 
@@ -1851,7 +1851,7 @@ version = "1.0.0"
 target = "linux-x86_64"
 source_hash = "<128 hex digits>"
 program_sha3_512 = "<128 hex digits>"
-seglc = "0.13.0"
+seglc = "0.14.0"
 cranelift = "0.139.1"
 ```
 
@@ -1867,11 +1867,11 @@ cranelift = "0.139.1"
 
 This section is a draft for test builds. It changes nothing in sections 9 to 12.
 
-- **J22.** `segl-test run <file> --policy <p> --root-key <k>` requires both options. A missing or unknown option is exit code 2. The release program `segl` has no `run` command (`J12`).
+- **J22.** `segl-test run <file> --policy <p> --root-key <k>` requires both options. `J39` adds `--area`. A missing or unknown option is exit code 2. The release program `segl` has no `run` command (`J12`).
 - **J23.** The loader reads the container once into private memory and does loading steps 1, 2a, 3, 4, 5, 7 and 8 with the same checks and codes as `segl verify`. A sealed container is refused as `segl verify` refuses it. Step 2 is not supported.
 - **J24.** No version counter is stored. In place of steps 6 and 11 the loader writes to standard error that rollback protection is unavailable (`L4`).
 - **J25.** After step 8 the loader refuses, with exit code 2 and no code, a container that is not a `program` with profile `server`, or that lists a permission other than those `J38` accepts, dependencies, `unsafe_bridges` or `hardening_off`, or has more than one build for the target. Step 9 is not needed. A build that is not a static, position-independent ELF file for `linux-x86_64` is then refused with `L-TARGET` and exit code 3. A build with a segment that is both writable and executable is refused with exit code 2 and no code.
-- **J26.** The loader copies the verified program into a `memfd` and seals it (`L6`, `L8`). It never writes the program to disk. The program gets no environment variables and no arguments from the caller.
+- **J26.** The loader copies the verified program into a `memfd` and seals it (`L6`, `L8`). It never writes the program to disk. The program gets no environment variables and no arguments from the caller. `J54` adds one fixed argument.
 - **J27.** The process runs in new user, mount, PID, network and IPC namespaces with an empty read-only root, `no_new_privs`, Landlock that grants no access, and a seccomp allowlist. Only descriptors 1 and 2 stay open. Address space is limited to 4 GiB, new processes to none and core dumps off (`RLIMIT_CORE` of 1, which also stops piped core handlers). If a layer is missing, blocked or not in effect, the loader refuses with `L-SANDBOX` and exit code 3. No option skips or weakens a layer.
 - **J28.** The allowlist is `write` to descriptor 1 or 2, `mmap` of private anonymous memory that is readable and writable, `mprotect` to no access, `munmap`, `exit_group`, and `execveat` with `AT_EMPTY_PATH` on the one descriptor that holds the program. That descriptor is closed when the program starts. Any other call ends the process.
 - **J29.** Exit codes follow `W10`. When the sandbox ends the process, the loader says so on standard error and exits with 5. This is not a Segl fault. Any other end of the process is also exit code 5.
@@ -2002,11 +2002,11 @@ segl-spec/
 - **Z5.** Security problems are reported privately to the maintainers' published OpenPGP key.
 - **Z6.** The specification uses semantic versioning. Before 1.0, any version may break compatibility.
 
-### 15.3 State of the repository in 0.13.0
+### 15.3 State of the repository in 0.14.0
 
 - `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 9 in part. `docs/compiler-results.md` records its tests and limits.
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
-- `tools/segl-loader` holds the loader that `segl-test run` uses (section 14.7).
+- `tools/segl-loader` holds the loader that `segl-test run` uses (section 14.7) and the broker for console and storage permissions (section 14.9). `docs/manual/permissions.md` explains them.
 - `tools/segl-keyholder` holds a test-only simulation of the key holder in section 12.7. `docs/manual/encrypted-disks.md` explains the design.
 - `tools/segl-crypto-helper` verifies signatures and `tools/segl-test-signer` makes test signatures (section 14.8). `tests/containers/` holds stored test containers and signatures.
 - Of the fixed cipher set (sections 11.6 to 11.9) only container signatures and SHA3-512 are built, for test builds. `docs/proposals/cipher-migration.md` gives the order of work.

@@ -15,6 +15,8 @@ This guide uses the example in `examples/porting/c/`. `seglc` checks Segl, runs 
 | `union` | No union. A record or enum is the closest defined form. | Section 4.2 |
 | Header file | Specification file `name.spec.segl` | `T16`, `T17` |
 | Undefined behaviour | A failed check is a fault, or a compile error | `F1`, `H2` |
+| `printf` | `Console.write` with a permission. Build text with `push` | `T24`, `T40` |
+| `fopen`, `fread`, `fwrite` | Whole text files through `Storage` in a named area | `T42` |
 | String with a terminating zero | `str` or `String`. Length is bytes, not a terminator. | `T15`, `len` |
 | Function pointer | No function type. A trait can stand for a callback. | `T27` |
 | `goto` for clean-up | Drop at the end of the block | `M5`, `T27` |

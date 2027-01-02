@@ -8,12 +8,12 @@ Segl is a draft programming language. It combines ownership, range types, contra
 
 ## Current state
 
-- The specification is a draft, version 0.13.0.
+- The specification is a draft, version 0.14.0.
 - Segl has its own compiler design. The compiler checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust.
-- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`.
-- `seglc` supports: Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `test` blocks and `main`.
-- `seglc` does not support: Service calls, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, methods with their own type parameters, targets other than `linux-x86_64`, GPU support and `seglc pack`. `docs/compiler-results.md` has the full list.
-- Do not claim that a program built by `seglc` is signed or sandboxed by itself. The only sandbox is the one `segl-test run` applies to test programs without permissions, dependencies or bridges. The release program `segl` has no `run`. `seglc` itself does not pack it. `seglc test` uses the interpreter.
+- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no dependencies or bridges and no permissions other than console and storage. A separate broker process grants those permissions. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`.
+- `seglc` supports: Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `test` blocks and `main`.
+- `seglc` does not support: Service calls, bridges, other permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, methods with their own type parameters, targets other than `linux-x86_64`, GPU support and `seglc pack`. `docs/compiler-results.md` has the full list.
+- Do not claim that a program built by `seglc` is signed or sandboxed by itself. The only sandbox is the one `segl-test run` applies to test programs without dependencies or bridges, with no permissions or only console and storage permissions. The release program `segl` has no `run`. `seglc` itself does not pack it. `seglc test` uses the interpreter.
 - A container tool exists in `tools/segl-container`. It does not compile Segl source.
 - The fixed cipher set in sections 11.6 to 11.9 is a draft. Container format 2 uses ECDSA on brainpoolP512r1 together with XMSS-SHAKE256_16_256, and SHA3-512. It is built for test builds only, and the release program refuses every signature (`K28`). Format 1 and Ed25519 are removed from the container tool (`B5`). Key agreement and sealing are not built.
 - Encrypted disks (section 12.7) are a draft. `tools/segl-keyholder` is only a test simulation with stand-in algorithms. There is no key holder hardware or firmware.
@@ -36,6 +36,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `examples/step_counter/` | Small library with a range type, enum, contract, `Result`, `match` and tests. |
 | `examples/first_program/` | Small program with `main`. `docs/first-program.md` shows how to pack and start it. |
 | `examples/two_tasks/` | Small program with two tasks and channels. |
+| `examples/notes/` | Small program that reads a text file, shows a count and writes a report. |
 | `examples/porting/` | Porting examples. Checked and run by `seglc`. Each Segl folder matches its container name (`T17`). |
 | `docs/porting/` | Porting guides, including a computer-vision plan. |
 | `docs/compiler-results.md` | Compiler test results and unsupported features. |
@@ -45,15 +46,16 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |
 | `docs/ai-testing.md` | How to plan leak tests, illegal-operation tests and fuzzing. |
 | `tools/segl-container/` | Container pack, sign, attach, verify and verify-source tool. `segl-test run` starts a test program. |
-| `tools/segl-compiler/` | Segl compiler, version 0.13.0. |
+| `tools/segl-compiler/` | Segl compiler, version 0.14.0. |
 | `tools/segl-rt/` | Runtime for built programs. `seglc` carries it inside its own binary. |
-| `tools/segl-loader/` | Sandbox loader behind `segl-test run`, for test programs without permissions. It also holds the sandbox code of the signature helper. |
+| `tools/segl-loader/` | Sandbox loader behind `segl-test run`, for test programs, and the broker for console and storage permissions. It also holds the sandbox code of the signature helper. |
 | `tools/segl-crypto-helper/` | Confined helper that verifies signatures with Botan 3.14.1 for test builds (section 14.8). |
 | `tools/segl-test-signer/` | Test-only signer behind `segl-test sign`. It keeps the XMSS state. |
 | `tools/segl-keyholder/` | Test-only simulated key holder. Build with `--features simulated`. |
 | `tools/segl-crypto-trial/` | Trial of Sequoia and Botan. Not part of any release. Results are in `docs/proposals/cipher-migration.md`. |
 | `docs/proposals/cipher-migration.md` | Order of work, libraries, trial results and conflicts for the fixed cipher set. |
 | `docs/manual/encrypted-disks.md` | Guide to the draft encrypted disk design. |
+| `docs/manual/permissions.md` | Guide to permissions and the broker for beginners. |
 | `tests/compile-pass/`, `tests/compile-fail/`, `tests/run/`, `tests/projects/` | Language tests for `seglc`. |
 | `tests/keys/` | Published test keys. Never trust them. |
 | `tests/containers/` | Stored test containers and signatures. |
@@ -112,6 +114,8 @@ Use only forms the specification defines. These pairs are easy to mix up.
 | `xs[i]` | Indexing a `Vec` | `G7` and `G14` cover arrays and slices. A `Vec` uses `get`. |
 | `channel C: i32 capacity 4` | Rust `channel(4)` | A channel is declared at container level (`P4`). `Sender` and `Receiver` are withdrawn (`P19`). |
 | `len` | A character count | `len` on `String` counts bytes. |
+| `Console.write(text, 5s)` | Rust `println!` | Output needs `requires console.write` and a timeout (`T24`, `T42`). |
+| `requires storage.read(area => "data")` | A file path | An area is a name. The person who starts the program connects it to a folder (`A9`, `A10`). |
 
 ## Safety testing
 

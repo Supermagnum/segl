@@ -1,6 +1,6 @@
 [package]
 name = "segl-test-signer"
-version = "0.13.0"
+version = "0.14.0"
 edition = "2021"
 publish = false
 description = "Signs with published Segl test keys and keeps their XMSS state. Test use only."

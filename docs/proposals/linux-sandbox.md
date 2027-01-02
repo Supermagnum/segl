@@ -85,13 +85,13 @@ Descriptor 3 is marked close-on-exec. The kernel closes it when the program star
 
 **Status:** The broker for `console.write`, `console.read`, `storage.read` and `storage.write` is accepted for test builds only. Every other permission is still refused.
 
-The earlier draft gave the program itself more system calls. seccomp sees only numbers, so it cannot check a path, an address or a device. This design keeps the program's sandbox almost unchanged and moves the access into a separate process, the broker. The rules are `A8` to `A11` and `J38` to `J52` in the specification.
+The earlier draft gave the program itself more system calls. seccomp sees only numbers, so it cannot check a path, an address or a device. This design keeps the program's sandbox almost unchanged and moves the access into a separate process, the broker. The rules are `A8` to `A12` and `J38` to `J54` in the specification.
 
 ### The broker
 
 The broker is a separate process that the loader starts before the program. It gets its permissions only from the manifest that the loader verified. The program cannot add to them.
 
-The loader opens one Unix stream socket pair. The program finds its end at descriptor 4. The only calls added to the program's allowlist are `read` and `write` on descriptor 4. The program still cannot open a file, create a socket or receive a descriptor. The loader closes its own copies of both ends, and the broker closes the program's end.
+The loader opens one Unix stream socket pair. The program finds its end at descriptor 4, and the fixed program name `segl-broker` tells its runtime that a broker is there. The only calls added to the program's allowlist are `read` and `write` on descriptor 4. The program still cannot open a file, create a socket or receive a descriptor. The loader closes its own copies of both ends, and the broker closes the program's end.
 
 A program without permissions gets no broker and no extra system calls.
 

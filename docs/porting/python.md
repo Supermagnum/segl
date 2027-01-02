@@ -12,6 +12,10 @@ This guide uses the example in `examples/porting/python/`. `seglc` checks Segl, 
 | Unlimited `int` | A chosen integer or range type | `T2`, `T4` |
 | `list` | Array, slice or `Vec<T>` | `T15`, `len`, `push` |
 | `dict` | No map type. Search a `Vec` of records. | `T25` |
+| `print` | `Console.write` with the permission `console.write` | `T24`, `T42` |
+| `input` | `Console.read_line` with a limit and a timeout | `T42` |
+| `open` for text files | `Storage.read`, `Storage.create`, `Storage.replace` in a named area | `T42` |
+| `str(n)` | `String.from(n)` | `T40` |
 | Interactive mode | Not defined | Version 1 |
 
 ## Original and port
@@ -50,7 +54,7 @@ A Python `dict` has no Segl type (`T25`). `find` walks a `Vec<Entry>` with `get`
 - Absence is `Option` (`T1`).
 - Failure is `Result` (`T13`).
 - A lookup uses `Vec.get` and `len`. `Vec` has no `a[i]` form.
-- There is no interactive prompt. Version 1 has no printing (`T24`).
+- There is no interactive prompt. A program can show text only with `Console.write` and its permission (`T24`). `True` becomes `true` in text (`T40`).
 - The folder is `clamp/`, as `T17` requires.
 
 ## Common mistakes
@@ -65,4 +69,5 @@ A Python `dict` has no Segl type (`T25`). `find` walks a `Vec<Entry>` with `get`
 - Map types.
 - Unlimited integers.
 - An interactive mode.
-- Printing of results (`T24`).
+- Format strings and f-strings. Build the text with `push` (`T40`).
+- Binary files, and reading a file piece by piece (`T42`).

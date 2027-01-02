@@ -4,7 +4,7 @@ This guide builds the program in `examples/first_program`, packs it into a test 
 
 The test keys in `tests/keys` are public. Anyone can sign with them, so a container signed this way proves nothing about who made it. Use this guide only to try the tools.
 
-You need an x86-64 Linux computer, the Rust version in `rust-toolchain.toml` the linker `ld`, a C++ compiler for building Botan, and GnuPG. The computer must support unprivileged user namespaces, Landlock and seccomp, and have the static C and C++ libraries.
+You need an x86-64 Linux computer, the Rust version in `rust-toolchain.toml`, the linker `ld`, a C++ compiler for building Botan, and GnuPG. The computer must support unprivileged user namespaces, Landlock and seccomp, and have the static C and C++ libraries.
 
 ## 1. Build the tools
 
@@ -80,7 +80,7 @@ The identifier belongs to `test-a`. Run `init` only the first time. It creates t
   --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
 ```
 
-`verify` sends both parts of each signature to the helper, which runs confined in its own process. The answer starts with `accepted`. The lines after it name the checks that were not done. The stored test policy allows only the container names `First_Program` and `Two_Tasks`.
+`verify` sends both parts of each signature to the helper, which runs confined in its own process. The answer starts with `accepted`. The lines after it name the checks that were not done. The stored test policy allows only the container names `First_Program`, `Two_Tasks` and `Notes`.
 
 ## 7. Check the source
 
@@ -99,7 +99,7 @@ This compares the source files with the hash in the signed manifest. The output 
 echo $?
 ```
 
-`run` does the same checks as `verify` and then starts the program from memory. It prints that rollback protection is unavailable, because no version counter is stored. The program itself prints nothing. The exit code is 0 after a normal end and 1 after `Err` or a fault.
+`run` does the same checks as `verify` and then starts the program from memory. It prints that rollback protection is unavailable, because no version counter is stored. This program has no permissions and prints nothing. The exit code is 0 after a normal end and 1 after `Err` or a fault.
 
 The program runs in its own namespaces with an empty file system, Landlock and a short list of allowed system calls. If your computer does not allow one of these, for example unprivileged user namespaces, the answer is `L-SANDBOX` and exit code 3. There is no option to start without the sandbox. If the program makes a forbidden system call, `run` says so and exits with 5.
 
@@ -127,10 +127,65 @@ Each `test` block runs in the place of `main`, with both tasks started again (`P
 
 You can also build, pack, sign and start a copy of this folder as in steps 2 to 8. Use `two_tasks` in place of `first_program` and skip `init`. The stored test policy allows this container too.
 
+## A program that reads and writes files
+
+`examples/notes` reads `notes.txt` from the area `input`, counts its lines and words, shows the result and writes it to `report.txt` in the area `output`. Its specification file asks for three permissions:
+
+```segl
+requires console.write
+requires storage.read(area => "input")
+requires storage.write(area => "output")
+```
+
+An area is only a name. You choose the folder for each area when you start the program. [The guide to permissions](manual/permissions.md) explains the idea.
+
+Build, pack and sign a copy. These commands use the variables from steps 1 to 5.
+
+```sh
+cp -r examples/notes "$work/"
+notes=$work/notes
+"$seglc" check "$notes"
+"$seglc" test "$notes"
+"$seglc" build "$notes"
+"$segltest" pack "$notes"
+"$segltest" sign "$notes/notes.sbx" --key "$key"
+"$segltest" attach "$notes/notes.sbx" "$notes/notes.sbx.sig"
+```
+
+`seglc test` touches no real files. It imitates the console and the areas in memory (`T48`). `pack` copies the three permissions into the manifest, so the signature covers them.
+
+Make one folder for each area and put a text file in the first.
+
+```sh
+mkdir "$work/in" "$work/out"
+printf 'Segl counts words\nin this small file\n' > "$work/in/notes.txt"
+```
+
+Start the program without the folders first:
+
+```sh
+"$segltest" run "$notes/notes.sbx" \
+  --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
+echo $?
+```
+
+The loader refuses with `L-SANDBOX` and exit code 3, because the areas have no folders. Now give them:
+
+```sh
+"$segltest" run "$notes/notes.sbx" \
+  --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair \
+  --area input="$work/in" --area output="$work/out"
+echo $?
+cat "$work/out/report.txt"
+```
+
+The program shows `| lines: 2` and `| words: 7` and exits with 0. Every line that comes from the program starts with `| `. The file `report.txt` holds the same two lines without that mark.
+
+The loader started a second process, the broker. The program cannot open files itself. It asks the broker, which checks each request against the signed manifest (section 14.9). If you start `notes/notes` directly, there is no broker, the first call fails with `Unavailable` and the exit code is 1.
+
 ## What this does not do
 
-- Only `segl-test run` starts a program, and only a test program without permissions, dependencies or bridges. The release program `segl` has no `run`. Nobody independent has reviewed the sandbox. [The sandbox description](proposals/linux-sandbox.md) lists its limits.
+- Only `segl-test run` starts a program, and only a test program without dependencies or bridges. The only permissions it grants are `console.write`, `console.read`, `storage.read` and `storage.write`. The release program `segl` has no `run`. Nobody independent has reviewed the sandbox or the broker. [The sandbox description](proposals/linux-sandbox.md) lists its limits.
 - The build record is not signed. It catches mistakes between building and packing. It does not prove that the program came from that source (`J20`).
 - Only test containers can hold a program. Services cannot be packed.
-
 - The signatures are a draft for test builds. [The test signing results](test-signing-results.md) describe the helper and the limits of the XMSS state.

@@ -12,7 +12,7 @@ Segl is a draft programming language for programs that must keep working when in
 
 New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
 
-Status: the specification is a draft, version 0.13.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft, version 0.14.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no dependencies or bridges and no permissions other than console and storage. A separate broker process grants those permissions. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
@@ -42,8 +42,8 @@ A value outside `0 .. 5` must not be stored in `Level`. The `pre` contract is ch
 - **No implicit conversions.** A conversion must be written, so a silent change of type cannot hide (`T6`).
 - **Checks stay on in release builds.** Range, bounds, overflow and contract checks are not removed for speed (`H2`).
 - **Tasks without data races.** Tasks share data only through protected objects, channels or immutable values (`P1`).
-- **`Secret<T>`.** Secret data is wiped on drop and cannot be printed (`M8`, `T24`).
-- **Permissions.** A container can use only the permissions listed in its manifest (`A1`).
+- **`Secret<T>`.** Secret data is wiped on drop and can never be shown or written to a file (`M8`, `M21`).
+- **Permissions.** A container can use only the permissions listed in its manifest (`A1`). A program shows text and uses files only with such a permission (`T24`, `T42`).
 - **Signed containers.** A loader refuses a container whose signature or file hashes do not match (`L-SIG`, `L-HASH`).
 - **Sealed containers.** A sealed container stays encrypted until an enrolled key unlocks it. This is specified, not built.
 - **Post-quantum options.** Hybrid signatures and encryption are specified. Those algorithms are still `proposed`, so a release tool cannot use them yet.
@@ -106,20 +106,21 @@ The specification names ownership from Rust, and range types, contracts and incl
 | Sealed containers | Specified | Section 12 |
 | Fixed cipher set with hybrid signatures and key agreement | Draft, partly built | Sections 11.6 to 11.9. The container signatures and SHA3-512 work in test builds only (`K28`). Key agreement and sealing are not built. Algorithms stay `proposed`, and no official test vectors were run for the signatures. See [docs/proposals/cipher-migration.md](docs/proposals/cipher-migration.md) |
 | Encrypted disks with a key holder | Draft | Section 12.7. Only a test simulation exists. See [docs/manual/encrypted-disks.md](docs/manual/encrypted-disks.md) |
-| Linux sandbox | Partly built | `segl-test run` starts test programs without permissions in a sandbox (section 14.7). Programs with permissions wait. See [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
+| Linux sandbox | Partly built | `segl-test run` starts test programs in a sandbox (section 14.7). A broker grants console and storage permissions (section 14.9). Other permissions wait. See [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
 | Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
 | GPU-accelerated compiling | Specified | Section 14.4 |
 | Segl compiler | Partly built | Checks, SIR, an interpreter and `linux-x86_64` machine code exist. Programs are unsigned, and not sandboxed unless `segl-test run` starts them. See [docs/compiler-results.md](docs/compiler-results.md) |
 | Tasks, protected objects and channels | Partly built | Inside one program. Containers communicate only through service calls, which are not built. See [examples/two_tasks/](examples/two_tasks/) |
+| Console and file storage | Partly built | Text only, in test programs. See [docs/manual/permissions.md](docs/manual/permissions.md) and [examples/notes/](examples/notes/) |
 | Licence | Chosen | [LICENSE](LICENSE) |
 
 ## The compiler today
 
 `seglc` has five commands: `new`, `check`, `emit-sir`, `test` and `build`. Build it with `cargo build --release` in `tools/segl-compiler`. `seglc build` needs the linker `ld` and does not need Rust.
 
-Supported: Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `test` blocks and `main`.
+Supported: Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `test` blocks and `main`.
 
-Not supported yet: Service calls, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, methods with their own type parameters, targets other than `linux-x86_64`, GPU support and `seglc pack`. `seglc` refuses them with a `not supported yet` message.
+Not supported yet: Service calls, bridges, other permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, methods with their own type parameters, targets other than `linux-x86_64`, GPU support and `seglc pack`. `seglc` refuses them with a `not supported yet` message.
 
 `C6` (`E0404`) is checked with `seglc check --previous`. Programs from `seglc build` are unsigned and not sandboxed. [docs/first-program.md](docs/first-program.md) shows how to put one into a test container and start it in a sandbox with `segl-test run`. [docs/compiler-results.md](docs/compiler-results.md) has the test results and the full list of limits. [docs/releasing.md](docs/releasing.md) describes how a release would be built.
 
@@ -182,6 +183,8 @@ Read [SPECIFICATION.md](SPECIFICATION.md) section 15. A language or format chang
 - [docs/first-program.md](docs/first-program.md) for a program from source to a test container started in a sandbox
 - [docs/manual/encrypted-disks.md](docs/manual/encrypted-disks.md) for a guide to the draft design for encrypted disks with a key holder
 - [examples/two_tasks/](examples/two_tasks/) for two tasks and channels
+- [examples/notes/](examples/notes/) for a program that reads and writes text files
+- [docs/manual/permissions.md](docs/manual/permissions.md) for a beginner's guide to permissions
 - [docs/porting/README.md](docs/porting/README.md) for porting guides
 - [AGENTS.md](AGENTS.md) for instructions to AI tools
 - [docs/ai-testing.md](docs/ai-testing.md) for leak tests, illegal operations and fuzzing plans

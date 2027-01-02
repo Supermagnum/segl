@@ -1,0 +1,63 @@
+container body Notes
+
+   -- Counts lines and words. A last line without a new line counts too.
+   fn count(text: str) -> String is
+      let mut lines: usize := 0
+      let mut words: usize := 0
+      let mut in_word := false
+      let mut open := false
+      let mut i: usize := 0
+      while i < text.len() loop
+         match text.byte(i) is
+            when Some(b) =>
+               open := b != 10
+               if b == 10 then
+                  lines += 1
+               end
+               let space := b == 32 or b == 9 or b == 10 or b == 13
+               if not space and not in_word then
+                  words += 1
+               end
+               in_word := not space
+            when None => ()
+         end
+         i += 1
+      end
+      if open then
+         lines += 1
+      end
+      let mut r := String.from("lines: ")
+      r.push(lines)
+      r.push("\nwords: ")
+      r.push(words)
+      r.push("\n")
+      return r
+   end
+
+   fn report() -> Result<(), Io_Error> is
+      let text := Storage.read("input", "notes.txt", 65536, 5s)?
+      let r := count(text.as_str())
+      Console.write(r.as_str(), 5s)?
+      Storage.replace("output", "report.txt", r.as_str(), 5s)?
+      return Ok(())
+   end
+
+   fn main() -> Result<(), Io_Error> is
+      return report()
+   end
+
+   test "counts lines and words" is
+      assert(count("one two\nthree").as_str() == "lines: 2\nwords: 3\n")
+      assert(count("").as_str() == "lines: 0\nwords: 0\n")
+   end
+
+   test "shows the report" is
+      assert(report().is_err())
+      assert(Storage.test_file("input", "notes.txt", "hello world\n").is_ok())
+      assert(report().is_ok())
+      match Console.test_output() is
+         when Ok(o) => assert(o.as_str() == "| lines: 1\n| words: 2\n")
+         when Err(_) => assert(false)
+      end
+   end
+end

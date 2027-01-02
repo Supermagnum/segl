@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the decisions used up to specification 0.13.0 and the questions that still wait for the owner.
+This file records the decisions used up to specification 0.14.0 and the questions that still wait for the owner.
 
 Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
@@ -170,7 +170,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
 | ID | Decision | Sections | Status |
 |---|---|---|---|
-| B73 | A broker for console and storage permissions is accepted for test builds only. This answers `Q9` in part. | 8.3, 14.7 | Used in the draft |
+| B73 | A broker for console and storage permissions is accepted for test builds only. This answers `Q9` in part. | 8.3, 14.9 | Used in the draft |
 | B74 | No fuzzer. Fixed parser tests are used. | 16.4 | Used |
 | B75 | `tests/containers/base.sbx` is the base container. Answers `Q30`. | 16.4 | Used |
 | B76 | The small OpenPGP parser stays. An independent review by a person is required before release use. Answers `Q60`. | `K29` | Used in the draft |
@@ -178,6 +178,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B78 | The old registry entries stay until section 12 has moved. Answers `Q62`. | `K24` | Used in the draft |
 | B79 | `N-6` belongs to `verify-source`. `verify` says it did not check `source_hash`. A build that is not static PIE gives `L-TARGET`. Answers `Q63`. | `L23`, `J25` | Used in the draft |
 | B80 | `V187` to `V204` are accepted. `V195` is overtaken by `V210`. | `docs/decisions.md` | Used |
+| B81 | The specification and the tools are 0.14.0 (draft). | 15.2 `Z6` | Used |
 
 ## Open questions
 
@@ -497,6 +498,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V225 | Tests fill and read the imitation with `test_input`, `test_output` and `test_file`. The imitation has no folders and holds 256 files and 16 MiB. | Provisional |
 | V226 | `segl-test pack` reads `requires` only in one fixed one-line form and sorts the permissions. | Provisional |
 | V227 | Programs that use the broker, or turn integers into text, get a runtime with the note for tasks, so that the older runtimes stay unchanged. The loader marks a program with a broker by the fixed program name `segl-broker`. Libraries and services cannot use these permissions yet. | Provisional |
+| V228 | The stored test policy also allows `Notes`, and `tests/containers/base.sbx` was made again with the new version. Without an expected type, a bare `Timeout` still means `Channel_Error`. | Provisional |
 
 ## Crates used by the compiler
 

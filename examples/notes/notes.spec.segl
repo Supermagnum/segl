@@ -1,0 +1,6 @@
+container Notes version 1.0.0
+   profile server
+   requires console.write
+   requires storage.read(area => "input")
+   requires storage.write(area => "output")
+end

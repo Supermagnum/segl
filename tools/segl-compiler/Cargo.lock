@@ -397,7 +397,7 @@ checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
 
 [[package]]
 name = "segl-compiler"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "cranelift-codegen",
  "cranelift-frontend",
@@ -411,7 +411,7 @@ dependencies = [
 
 [[package]]
 name = "segl-container"
-version = "0.13.0"
+version = "0.14.0"
 dependencies = [
  "segl-loader",
  "sha2",
@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "segl-loader"
-version = "0.13.0"
+version = "0.14.0"
 
 [[package]]
 name = "serde"

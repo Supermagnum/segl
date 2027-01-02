@@ -204,11 +204,11 @@ A task `stack` value is a size in bytes.
 
 ### M21
 
-Version 1 has no printing trait.
+`Secret<T>` can never be shown, written to storage or turned into text (`E0305`).
 
-- Enforced by: No dedicated function. `Cx::run` in `check.rs` refuses any unknown trait with `E0101`.
-- Tests: `M21-1`.
-- Known weakness: The rule holds only because no such trait exists.
+- Enforced by: None. `Secret` is refused as not supported yet. `L::push_text` in `lower.rs` accepts only integers, `bool` and `str`, and the calls of `Console` and `Storage` accept only `str`.
+- Tests: `M21-1` shows that there is no `Display` trait. `M8-1` is not stored.
+- Known weakness: `E0305` is never produced.
 
 ### M22
 

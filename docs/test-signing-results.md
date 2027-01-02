@@ -1,6 +1,6 @@
 # Test signing results
 
-Date: 2 January 2027. Specification and tools 0.13.0 (draft).
+Date: 2 January 2027. Specification and tools 0.14.0 (draft).
 
 This report records one run of the tests for container format 2. It does not approve any algorithm. Every algorithm used is still `proposed`. No entry is `active`. Format 2 signatures are built for test builds only (`K28`).
 
@@ -22,13 +22,13 @@ AI tools were used to write the tools, the tests and this report (`Z4`).
 
 | Folder under `tools/` | Command | Passed |
 |---|---|---|
-| `segl-container` | `cargo test --offline --locked `--features test-signing` | 105 |
+| `segl-container` | `cargo test --offline --locked --features test-signing` | 106 |
 | `segl-container` | `cargo test --offline --locked` | 10 |
-| `segl-crypto-helper` | `cargo test --offline --locked --release` | 3 |
-| `segl-test-signer` | `cargo test --offline --locked --release` | 9 |
-| `segl-loader` | `cargo test --offline --locked` | 12 |
+| `segl-crypto-helper` | `cargo test --offline --locked` | 3 |
+| `segl-test-signer` | `cargo test --offline --locked` | 9 |
+| `segl-loader` | `cargo test --offline --locked` | 28 |
 
-No test failed. The 105 tests are 7 unit tests, `container` 34, `format2` 17, `gpg` 2, `parsers` 10, `release` 10, `signing` 10 and `source` 15. The packing and `segl-test run` tests, including both examples, are in `docs/compiler-results.md`.
+No test failed. The 106 tests are 7 unit tests, `container` 34, `format2` 17, `gpg` 2, `parsers` 11, `release` 10, `signing` 10 and `source` 15. The packing and `segl-test run` tests, including the three example programs, are in `docs/compiler-results.md`.
 
 GnuPG always used a new temporary `GNUPGHOME`, which was deleted afterwards.
 
@@ -147,7 +147,7 @@ GnuPG always used a new temporary `GNUPGHOME`, which was deleted afterwards.
 - `S-4` and `S-5` no longer depend on the registry status of the hash.
 - `D-1` names `manifest_sha3_512`.
 
-## Changes after 0.13.0
+## Changes in 0.14.0
 
 The root key and the policy signature are now checked before the policy is read (step 2a, `L25`). No existing test changed its code, because a refused algorithm or a missing helper stays `L-SIG`. These combinations changed:
 
@@ -168,7 +168,7 @@ The root key and the policy signature are now checked before the policy is read 
 
 - Every shorter length of the OpenPGP packet and of the container was refused.
 - Each of the 512 bits of the container header was refused.
-- Each bit of the OpenPGP packet was changed and given to the parser. The parser alone accepted 96 bits of the issuer fingerprint, 32 of the creation time, 16 of the digest prefix and 1017 of `r` and `s`. These fields hold values that differ between valid signatures. The digest prefix check refused the first three groups. All 1017 others went through the helper and were refused.
+- Each bit of the OpenPGP packet was changed and given to the parser. The parser alone accepted 96 bits of the issuer fingerprint, 32 of the creation time, 16 of the digest prefix and 1020 of `r` and `s`. The last count depends on the stored signature. These fields hold values that differ between valid signatures. The digest prefix check refused the first three groups. All 1020 others went through the helper and were refused.
 - Each length field of the header, the signature section and the packet was set to 0, 1, its largest value and one more than allowed. All were refused except the valid count of 1. This ran with 256 MiB of address space.
 
 ## The signature helper

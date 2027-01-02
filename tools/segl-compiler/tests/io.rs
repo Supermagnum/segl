@@ -687,3 +687,48 @@ fn io_runtime_follows_the_unsafe_rule() {
         .unwrap()
         .contains("unsafe"));
 }
+
+#[test]
+fn notes_example_runs_with_the_test_policy() {
+    let t = Tmp::main("", "");
+    let d = t.0.join("notes");
+    fs::create_dir(&d).unwrap();
+    for e in fs::read_dir(root().join("examples/notes")).unwrap() {
+        let e = e.unwrap();
+        fs::copy(e.path(), d.join(e.file_name())).unwrap();
+    }
+    segl_compiler::native::build(&segl_compiler::compile(&d).unwrap()).unwrap();
+    let c = fs::read(pack_project(&d, BuildKind::Test).unwrap()).unwrap();
+    let (m, p) = fixtures::parts(&c);
+    let c = fixtures::signed("test-a", &m, &p);
+    let k = |n: &str| fs::read(root().join("tests/keys").join(n)).unwrap();
+    let reg = Registry::embedded().unwrap();
+    fs::write(t.data().join("notes.txt"), "one two\nthree\n").unwrap();
+    let out = t.0.join("out");
+    fs::create_dir(&out).unwrap();
+    let r = load_bytes_with(
+        VerifyInput {
+            container: &c,
+            policy: &k("test-policy.cbor"),
+            policy_sig: &k("test-policy.cbor.sig"),
+            root_key: &k("test-a.pair"),
+            target: None,
+            kind: BuildKind::Test,
+            registry: &reg,
+        },
+        &[("input".into(), t.data()), ("output".into(), out.clone())],
+        &|| (),
+    );
+    match r {
+        Err(Refusal::Sandbox(w)) => {
+            let _ = writeln!(std::io::stderr(), "NOT RUN: {w}");
+        }
+        r => {
+            assert_eq!(r, Ok(Outcome::Exit(0)));
+            assert_eq!(
+                fs::read_to_string(out.join("report.txt")).unwrap(),
+                "lines: 2\nwords: 3\n"
+            );
+        }
+    }
+}

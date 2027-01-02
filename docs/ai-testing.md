@@ -17,7 +17,7 @@ Test only code and containers that belong to the project, on a local machine or 
 | Container pack, sign, attach, verify and verify-source | Yes. Use `tools/segl-container` and the published test keys. |
 | Segl lexer, parser, type checker, SIR and machine code | Yes, with `tools/segl-compiler`. Machine code exists for `linux-x86_64` only. |
 | Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks and channels inside one program are supported. `Secret<T>` and service calls are not. |
-| Test loader and sandbox | Yes, for test programs without permissions on `linux-x86_64`. Use `tools/segl-loader` and `segl-test run`. |
+| Test loader and sandbox | Yes, for test programs with no permissions or with console and storage permissions on `linux-x86_64`. Use `tools/segl-loader` and `segl-test run`. |
 | Simulated key holder | Yes, with `cargo test --features simulated` in `tools/segl-keyholder`. |
 | Fixed cipher set, XMSS state, real key holder | No. Those parts are not built. |
 | Sealed containers, release loaders and bridges | No. Those parts are not built. |
@@ -33,7 +33,7 @@ Ownership frees memory when the owner ends (`M5`). That does not make leaks impo
 - tasks that never end
 - bridges that keep memory or handles
 
-Measuring is done by the test system from outside. Do not add a language function for it. Version 1 has no printing (`T24`).
+Measuring is done by the test system from outside. Do not add a language function for it. `Console.write` needs a permission and is not meant for measuring (`T24`).
 
 ### Tests for Segl programs
 
