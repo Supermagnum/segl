@@ -197,6 +197,7 @@ impl<'a> L<'a> {
         pos: Pos,
         infer: &BTreeMap<Pos, Ty>,
     ) -> Self {
+        cx.units.here = unit_of(pos);
         L {
             cx,
             f: Function {
@@ -1496,6 +1497,13 @@ impl<'a> L<'a> {
                 let name = parts.last().unwrap();
                 let vs = self.cx.prog.variants(t).unwrap_or_default();
                 let qualified = parts.len() > 1;
+                if qualified || args.is_some() || vs.iter().any(|v| v.0 == *name) {
+                    self.cx.open_def(t, pos)?;
+                    if !qualified && matches!(t, Ty::Def(d) if self.cx.owner(self.cx.def_name(*d)) != self.cx.units.here) {
+                        return err("E0201", format!("write the full name of variant {name} of {}", self.tn(t)), pos);
+                    }
+                }
+                let key = self.cx.bare(name);
                 let owner = match t {
                     Ty::Def(d) if self.cx.gen.of.contains_key(d) => self.cx.gen.of[d].0.clone(),
                     _ => self.tn(t),
@@ -1519,8 +1527,8 @@ impl<'a> L<'a> {
                     return err("E0101", format!("unknown variant {}", parts.join(".")), pos);
                 }
                 if args.is_some()
-                    || self.cx.variants.contains_key(name)
-                    || self.cx.gen.variants.contains_key(name)
+                    || self.cx.variants.contains_key(&key)
+                    || self.cx.gen.variants.contains_key(&key)
                     || matches!(name.as_str(), "Some" | "None" | "Ok" | "Err")
                 {
                     return err(
@@ -1900,6 +1908,7 @@ impl<'a> L<'a> {
             ExprKind::Field { base, name } if self.static_name(base).is_none() => {
                 let (p, t) = self.inspect(base, None)?;
                 let (p, t) = deref(p, t);
+                self.cx.open_def(&t, e.pos)?;
                 if let Ty::Def(d) = &t {
                     if let DefKind::Record { fields, .. } = &self.cx.prog.defs[*d].kind {
                         if let Some(i) = fields.iter().position(|f| f.0 == *name) {
@@ -2344,6 +2353,7 @@ impl<'a> L<'a> {
             _ if self.cx.prog.secret(t).is_some() => true,
             _ if self.cx.prog.holds_secret(t) => false,
             Ty::Def(d) if self.cx.is_opaque(*d) => false,
+            Ty::Def(d) if self.cx.is_closed(self.cx.def_name(*d)) && self.cx.prog.int_kind(t).is_none() => false,
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Str | Ty::String => true,
             Ty::Def(d) => match &self.cx.prog.defs[*d].kind {
                 DefKind::Range { .. } | DefKind::New { .. } => true,
@@ -2454,6 +2464,7 @@ impl<'a> L<'a> {
                 self.variant(d, v, &[], pos)
             }
             ExprKind::Record { name, fields } => {
+                self.cx.open_type(name, pos)?;
                 if let Some(g) = self.cx.gen.types.get(name) {
                     let TypeDef::Record { fields: fs, .. } = g.def.clone() else {
                         return err("E0201", format!("{name} is not a record"), pos);
@@ -2632,7 +2643,7 @@ impl<'a> L<'a> {
     }
 
     fn find_variant(&self, n: &str, want: Option<&Ty>, pos: Pos) -> R<Option<(usize, usize)>> {
-        let Some(c) = self.cx.variants.get(n) else {
+        let Some(c) = self.cx.variants.get(&self.cx.bare(n)) else {
             return Ok(None);
         };
         if let Some(Ty::Def(d)) = want {
@@ -2664,6 +2675,7 @@ impl<'a> L<'a> {
 
     fn variant(&mut self, d: usize, v: usize, args: &[Arg], pos: Pos) -> R<V> {
         let t = Ty::Def(d);
+        self.cx.open_def(&t, pos)?;
         let (n, fs) = self.cx.prog.variants(&t).unwrap().swap_remove(v);
         if fs.len() != args.len() {
             return err("E0201", format!("{n} has {} fields", fs.len()), pos);
@@ -2979,6 +2991,7 @@ impl<'a> L<'a> {
 
     fn user_call(&mut self, i: usize, recv: Option<Op>, args: &[Arg], pos: Pos) -> R<V> {
         let sig = self.cx.sig_at(i).clone();
+        self.cx.callable(&sig, pos)?;
         if matches!(self.ctx, Ctx::Pre | Ctx::Post) && sig.params.iter().any(|p| p.1.has_mut_ref())
         {
             return err(
@@ -3049,7 +3062,9 @@ impl<'a> L<'a> {
 
     /// A variant of `Channel_Error` named alone (`P32`).
     fn error_variant(&mut self, n: &str, want: Option<&Ty>, pos: Pos) -> Option<(usize, usize)> {
-        let own = self.cx.variants.contains_key(n) || self.cx.gen.variants.contains_key(n);
+        let key = self.cx.bare(n);
+        let own = self.cx.variants.contains_key(&key) || self.cx.gen.variants.contains_key(&key);
+        let n = n.split_once("..").map_or(n, |x| x.1);
         if let Some(v) = IO_ERRORS.iter().position(|x| *x == n) {
             let wanted = self
                 .cx
@@ -3084,7 +3099,7 @@ impl<'a> L<'a> {
             if self.f.kind != FnKind::Test {
                 return err("E0201", format!("{tn}.{name} exists only in a test block"), pos);
             }
-            if self.cx.prog.kind != Kind::Program {
+            if !matches!(self.cx.prog.kind, Kind::Program | Kind::Library) {
                 return unsupported(&format!("{tn} outside a program"), pos);
             }
         }
@@ -3111,7 +3126,7 @@ impl<'a> L<'a> {
                 _ => return err("E0201", "the area must be a text literal", a.pos),
             }
         }
-        if !self.cx.prog.io_allowed(op, &area, self.f.kind) {
+        if !self.cx.io_here(op, &area, self.f.kind) {
             let id = op.permission().unwrap_or("");
             let need = if op.has_area() {
                 format!("{id}(area => \"{area}\")")
@@ -3398,7 +3413,7 @@ impl<'a> L<'a> {
     }
 
     fn weak(&self, e: &Expr) -> bool {
-        let variant = |n: &str| self.cx.gen.variants.contains_key(n);
+        let variant = |n: &str| self.cx.gen.variants.contains_key(&self.cx.bare(n));
         match &e.kind {
             _ if loose(e) => true,
             ExprKind::Name(p) => p[0] == "None" || self.var(&p[0]).is_none() && variant(&p[0]),
@@ -3486,17 +3501,18 @@ impl<'a> L<'a> {
         self.cx
             .gen
             .variants
-            .get(n)?
+            .get(&self.cx.variant_key(tn, n))?
             .iter()
             .find(|v| v.0 == tn)
             .map(|v| v.1)
     }
 
     fn generic_variant(&self, n: &str, want: Option<&Ty>, pos: Pos) -> R<Option<(String, usize)>> {
-        let Some(c) = self.cx.gen.variants.get(n) else {
+        let key = self.cx.bare(n);
+        let Some(c) = self.cx.gen.variants.get(&key) else {
             return Ok(None);
         };
-        let plain = self.cx.variants.get(n);
+        let plain = self.cx.variants.get(&key);
         if let Some(Ty::Def(d)) = want {
             if let Some((g, _)) = self.cx.gen.of.get(d) {
                 if let Some(x) = c.iter().find(|x| x.0 == *g) {
@@ -3554,6 +3570,7 @@ impl<'a> L<'a> {
         want: Option<&Ty>,
         pos: Pos,
     ) -> R<V> {
+        self.cx.open_type(n, pos)?;
         let TypeDef::Enum(vs) = self.cx.gen.types[n].def.clone() else {
             return err("E0101", format!("unknown name {n}"), pos);
         };
@@ -4024,6 +4041,9 @@ impl<'a> L<'a> {
                 })
             }
             (Ty::Def(d), _) => {
+                if !self.cx.sees(self.cx.owner(self.cx.def_name(*d))) {
+                    self.cx.open_def(&t, pos)?;
+                }
                 let Some(i) = self.cx.method(*d, name, pos)? else {
                     return err(
                         "E0101",
@@ -4032,6 +4052,7 @@ impl<'a> L<'a> {
                     );
                 };
                 let sig = self.cx.sig_at(i);
+                self.cx.callable(sig, pos)?;
                 if !sig.has_self {
                     return err("E0201", format!("{name} takes no self"), pos);
                 }

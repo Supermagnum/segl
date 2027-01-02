@@ -288,7 +288,8 @@ fn a12_permission_clauses() {
         "",
     )
     .prog();
-    for (kind, body) in [("library", ""), ("service", "fn main() is\nend")] {
+    Tmp::of("library", "requires console.write", "").lower().unwrap();
+    for (kind, body) in [("service", "fn main() is\nend")] {
         let e = Tmp::of(kind, "requires console.write", body)
             .lower()
             .unwrap_err();
@@ -504,7 +505,9 @@ fn j19_pack_writes_permissions() {
         assert!(e.starts_with("E1104"), "{bad}: {e}");
     }
     let l = Tmp::of("library", "requires console.write", "");
-    assert!(l.pack().unwrap_err().starts_with("E1104"));
+    l.pack().unwrap();
+    let e = pack_project(&l.dir(), BuildKind::Release).unwrap_err().to_string();
+    assert!(e.starts_with("E1104"), "{e}");
     let l = Tmp::of("library", "-- requires console.write", "");
     l.pack().unwrap();
 }

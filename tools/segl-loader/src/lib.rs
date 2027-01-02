@@ -188,7 +188,7 @@ fn admit(a: &Admitted) -> Result<(), Refusal> {
         (a.kind == "program", "starting anything but a program"),
         (a.profile == "server", "profiles other than server"),
         (granted(a), "programs with permissions"),
-        (a.dependencies == 0, "programs with dependencies"),
+        (a.dependencies <= 16, "programs with more than 16 dependencies"),
         (a.bridges == 0, "programs with bridges"),
         (a.hardening_off == 0, "programs with hardening turned off"),
         (a.builds == 1, "more than one build for this target"),

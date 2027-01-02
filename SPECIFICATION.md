@@ -271,7 +271,7 @@ postfix     = primary { "." NAME | "." "new" | "." INT | "[" range_expr "]"
                       | "(" [ arg { "," arg } ] ")" | "?" } ;
 arg         = [ NAME ":" ] expression ;
 primary     = literal | "self" | NAME
-            | NAME "{" NAME ":" expression { "," NAME ":" expression } "}"
+            | NAME [ "." NAME ] "{" NAME ":" expression { "," NAME ":" expression } "}"
             | "(" [ expression { "," expression } ] ")"
             | "[" [ expression { "," expression } ] "]" ;
 literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
@@ -733,6 +733,22 @@ on_fault = "restart"
 - **D4.** Cyclic dependencies are a compile error.
 - **D9.** `seglc build` reads the source of a library directly from its verified container each time, and compiles exactly the bytes it verified. It never compiles an unpacked copy. A container that fails the check stops the build with `E0701`.
 
+`D10` to `D22` are provisional choices from `docs/proposals/libraries.md`.
+
+- **D10.** Only a test build of `seglc` accepts `use`, and only test containers. Any other build of `seglc` refuses `use` and says that release signatures do not exist. Only programs and libraries may have `use`.
+- **D11.** A `use` clause names a container of kind `library` with profile `server`. The key identifier must have the form of `L12`, and a valid signature by that key must be among those counted in loading step 5. The version must fit `D1`. Any failure here, and any refusal in loading steps 1 to 7, is `E0701`.
+- **D12.** The payload of a library holds exactly the source tree of `N8`, and its `source_hash` must match. Name, version, kind and profile in the source must equal the manifest. `permissions` in the manifest must equal the `requires` clauses, and `dependencies` must equal the library's own `segl.lock`. A library with `unsafe_bridges`, `hardening_off`, a `bridge` declaration or files under `bridges/` is refused. Each of these is `E0701`.
+- **D13.** A library may use other libraries. A cycle, found by name before hashes are compared, is `E0702`. A chain of more than 8 libraries or more than 16 different libraries in one build is `E1003`. The same name with another version, manifest hash or signer in one build is `E0701`. The `dependencies` of each library must equal the libraries that `seglc` found below it (`E0701`).
+- **D14.** `segl.lock` lists every library of the build, also indirect ones. A missing file, a missing, extra or different entry, and any damaged content are `E0701`. The file has exactly the form above: each entry is `[[dependency]]` and the four keys in that order, entries are separated by one empty line, and each line ends with LF. Only `seglc lock` writes it (`J57`).
+- **D15.** A public name is used as `Lib.name` (`T18`). Variants and functions of a type are `Lib.Type.name`, also in patterns, and a record value is `Lib.Type { field: value }`. A variant of another container is never visible by its bare name. Only libraries in the container's own `use` clauses can be named. The content and methods of a type from an indirect library are closed (`E0101`) until the container names that library itself. The value can still be held, moved, borrowed and passed on.
+- **D16.** Only declarations in the specification file are public. A method is public only when it stands in an `impl` of that file. Using anything else from outside is `E0101`. A declaration in a library's specification file that mentions a type declared only in the body is `E0101`.
+- **D17.** A `Console` or `Storage` call in a library needs the permission in that library's own specification file (`E0601`). Each container must list every permission of the libraries it uses, with the same arguments (`A4`). Otherwise it is `E0603`, and the message names the library.
+- **D18.** A `private` type of a library must be a record or an enum. Another kind is refused as not supported. Outside the library, building it, reading its fields and naming its variants are `E0101`, and comparing it is `E0201`.
+- **D19.** Contracts, ranges, invariants, ownership and borrowing follow the same rules across the border as inside one container. Invariants are checked when a public function returns (`C1`). Generic functions and types can be used from outside. Each copy follows the rules of the container that declared it. `test` blocks of a used library are checked but not run.
+- **D20.** In this version a library has no protected objects, tasks or channels. An `impl` is only for a type of the same container (`E0201`). Traits of another container cannot be named, implemented or used as bounds.
+- **D21.** Each container has its own names. The name of a used library must not be a built-in name or the name of the container itself, and the using container must not use it for a declaration, variant, type parameter, parameter or variable. Two `use` clauses for one name are refused. Each of these is `E0102`.
+- **D22.** A fault in a library reports the name, version and file of that library.
+
 ### 8.3 Permissions
 
 | Permission | Arguments |
@@ -759,7 +775,7 @@ on_fault = "restart"
 - **A9.** `storage.read` and `storage.write` each need exactly the argument `area`, a text literal. An area name has 1 to 64 characters from `a` to `z`, `0` to `9` and `_`, and starts with a letter. It is a name and never a path. In this version an omitted `area` is refused and does not mean "any". `storage.write` gives no right to read. It can still show whether a name is taken, because creating a file fails when the name exists.
 - **A10.** The person who starts a program connects each area to a folder. A program may name at most 16 different areas. The same permission with the same arguments may be listed once.
 - **A11.** In this version only the test loader grants these four permissions, through a broker (section 14.9). Each further kind of access, such as network or USB, gets its own broker in its own process with its own sandbox. Console and storage share the one broker that exists. No other broker is defined yet.
-- **A12.** For the permissions of `A8` and `A9`, a missing, unknown or repeated argument and an invalid area name are `E0604`. A permission listed twice is `E0102`. More than 16 areas is `E1003`. A library may use them when the program that uses the library lists the same permission (`A4`). Until `seglc` builds dependencies, it refuses them in libraries as not supported. It also refuses them in services.
+- **A12.** For the permissions of `A8` and `A9`, a missing, unknown or repeated argument and an invalid area name are `E0604`. A permission listed twice is `E0102`. More than 16 areas is `E1003`. A library may use them when the program that uses the library lists the same permission (`A4`). `D17` applies. `seglc` refuses them in services.
 
 ### 8.4 Program start and end
 
@@ -914,6 +930,7 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 - **N14.** `segl verify-source` reads the source tree in the given folder as `N8` defines it, calculates `source_hash` as `N6` defines it, and compares that hash with the signed manifest. It compares exact bytes. Git can change line endings on checkout. A repository SHOULD keep a `.gitattributes` file that turns that conversion off for Segl source files and test data. A `.segl` file in the top folder that is not the specification file or the body file named by `N8` is `L-SOURCE`.
 - **N15.** `toolchain.backend` holds the name and version of the machine-code generator. A library pack that has no machine code writes `none`. A leftover `rustc` key is `L-MANIFEST`. Changes to this section stay drafts until two maintainers approve them (`Z3`).
 - **N16.** A container is identified by the SHA3-512 of its manifest bytes. No tool identifies a container by a hash of the whole file, because more than one valid signature section can exist for the same manifest.
+- **N17.** Each `dependency` entry has exactly the keys and types above. Entries are sorted by the bytes of `name`, names are unique and there are at most 16. Any other form is `L-MANIFEST`. For a program the list holds every library compiled into it, also indirect ones.
 
 ---
 
@@ -1000,6 +1017,7 @@ The loader does these in order, and any failure stops the load with the code sho
 - **L16.** A Linux build is a statically linked, position-independent ELF file. The Xous build format stays open.
 - **L17.** On Linux, version records are kept in a file authenticated by a TPM 2.0 key and tied to a TPM counter. Without a TPM, rollback protection is reported as unavailable (`L4`). Xous storage stays open.
 - **L18.** A release loader refuses a software test token.
+- **L26.** After step 8, every loader and `verify` refuse a container when the `signer` of one of its `dependencies` is in the `revoked` list of the policy (`L-POLICY`).
 
 ---
 
@@ -1727,7 +1745,7 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 
 ### 14.5 Commands
 
-`seglc` is the compiler. It has the commands `new`, `check`, `emit-sir`, `test` and `build`. `segl` and `segl-test` have the container commands. In the table, `segl` stands for both programs unless a row says otherwise.
+`seglc` is the compiler. It has the commands `new`, `check`, `emit-sir`, `test`, `build` and `lock`. `segl` and `segl-test` have the container commands. In the table, `segl` stands for both programs unless a row says otherwise.
 
 | Command | Purpose |
 |---|---|
@@ -1736,6 +1754,7 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 | `seglc emit-sir` | Run stages 1 to 6 and write the SIR |
 | `segl build [--target T] [--accel gpu]` | Run stages 1 to 8 |
 | `seglc test` | Run `test` blocks and files in `tests/` |
+| `seglc lock <folder> --policy <p> --root-key <k> --library <file>... [--allow-new-signer <name>]... [--allow-downgrade <name>]...` | Test build only. Write `segl.lock` (`J57`) |
 | `segl pack` | Create an unsigned `.sbx` with purpose `release` |
 | `segl manifest <file>` | Write out the bytes that the OpenPGP part signs (`K17`) for an external signing tool |
 | `segl sign <file> --key <key id> [--state <folder>]` | Test build only. Sign a test container with a listed test key |
@@ -1867,10 +1886,10 @@ cranelift = "0.139.1"
 ```
 
 - **J15.** `seglc build` writes the program as `<stem>` in the project folder and a build record as `<stem>.build` next to it. `<stem>` is the name `T17` gives. Neither file is part of the source tree (`N8`). An existing file at either path is replaced only when it looks like an earlier output.
-- **J16.** A build record is ASCII text of at most 4096 bytes. It has exactly the eight lines above, in that order. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-2`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`) and `program_sha3_512` are SHA3-512 digests written as 128 lowercase hex digits.
+- **J16.** A build record is ASCII text of at most 4096 bytes, or 16384 bytes with the lines of `J59`. It has exactly the eight lines above, in that order, followed only by the lines of `J59`. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-2`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`) and `program_sha3_512` are SHA3-512 digests written as 128 lowercase hex digits.
 - **J17.** `seglc` refuses to build when a file it compiled differs from the source tree it hashes, or when that tree holds a symbolic link, a device or a path that breaks `N4`.
 - **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2, a code from `E1101` to `E1105` and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha3_512` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
-- **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `permissions` holds the `requires` clauses of the specification file, sorted by `id` and then `area`. Each such clause stands alone on one line in the form `requires console.write` or `requires storage.read(area => "name")`, with single spaces. `dependencies`, `unsafe_bridges` and `hardening_off` are empty. A program with any other `requires`, `use`, `bridge`, `segl.lock`, files under `bridges/` or a profile other than `server` is refused.
+- **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `permissions` holds the `requires` clauses of the specification file, sorted by `id` and then `area`. Each such clause stands alone on one line in the form `requires console.write` or `requires storage.read(area => "name")`, with single spaces. `dependencies` follows `J59`. `unsafe_bridges` and `hardening_off` are empty. A program with any other `requires`, `bridge`, files under `bridges/` or a profile other than `server` is refused.
 - **J20.** A build record is not signed. It catches mistakes between building and packing. It does not prove that the program was built from the source.
 - **J21.** The release program `segl` does not pack programs. Services are not packed. `segl run` in the release program stays unsupported. Only `segl-test run` starts a program from a container (section 14.7).
 
@@ -1881,7 +1900,7 @@ This section is a draft for test builds. It changes nothing in sections 9 to 12.
 - **J22.** `segl-test run <file> --policy <p> --root-key <k>` requires both options. `J39` adds `--area`. A missing or unknown option is exit code 2. The release program `segl` has no `run` command (`J12`).
 - **J23.** The loader reads the container once into private memory and does loading steps 1, 2a, 3, 4, 5, 7 and 8 with the same checks and codes as `segl verify`. A sealed container is refused as `segl verify` refuses it. Step 2 is not supported.
 - **J24.** No version counter is stored. In place of steps 6 and 11 the loader writes to standard error that rollback protection is unavailable (`L4`).
-- **J25.** After step 8 the loader refuses, with exit code 2 and no code, a container that is not a `program` with profile `server`, or that lists a permission other than those `J38` accepts, dependencies, `unsafe_bridges` or `hardening_off`, or has more than one build for the target. Step 9 is not needed. A build that is not a static, position-independent ELF file for `linux-x86_64` is then refused with `L-TARGET` and exit code 3. A build with a segment that is both writable and executable is refused with exit code 2 and no code.
+- **J25.** After step 8 the loader refuses, with exit code 2 and no code, a container that is not a `program` with profile `server`, or that lists a permission other than those `J38` accepts, `unsafe_bridges` or `hardening_off`, or has more than one build for the target. Step 9 is not needed, because libraries are compiled into the program (`D3`). `J61` applies to them. A build that is not a static, position-independent ELF file for `linux-x86_64` is then refused with `L-TARGET` and exit code 3. A build with a segment that is both writable and executable is refused with exit code 2 and no code.
 - **J26.** The loader copies the verified program into a `memfd` and seals it (`L6`, `L8`). It never writes the program to disk. The program gets no environment variables and no arguments from the caller. `J54` adds one fixed argument.
 - **J27.** The process runs in new user, mount, PID, network and IPC namespaces with an empty read-only root, `no_new_privs`, Landlock that grants no access, and a seccomp allowlist. Only descriptors 1 and 2 stay open. Address space is limited to 4 GiB, new processes to none and core dumps off (`RLIMIT_CORE` of 1, which also stops piped core handlers). If a layer is missing, blocked or not in effect, the loader refuses with `L-SANDBOX` and exit code 3. No option skips or weakens a layer. Descriptors 1 and 2 lead to a pipe that the loader reads (`J50`).
 - **J28.** The allowlist is `write` to descriptor 1 or 2, `mmap` of private anonymous memory that is readable and writable, `mprotect` to no access, `munmap`, `exit_group`, and `execveat` with `AT_EMPTY_PATH` on the one descriptor that holds the program. That descriptor is closed when the program starts. Any other call ends the process.
@@ -1932,9 +1951,20 @@ This section is a draft for test builds only. It changes nothing in sections 9 t
 - **J50.** Before text is shown, every control character except new line and tab, and the characters U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069, become U+FFFD. Each line starts with `| `. A write that does not end with a new line gets one. The text goes to standard output. For every program, with or without a broker, descriptors 1 and 2 lead to a pipe. The loader cleans that text in the same way, replaces bytes that are not UTF-8, and writes it to standard error before it reports the end. Fault reports take this way. After 1 MiB the rest is dropped, except that the loader keeps the last 4096 dropped bytes and shows them when the program ends in any way other than exit code 0.
 - **J51.** Operation 2 reads from standard input up to a new line and returns the line without it. A carriage return before the new line is removed. The last line needs no new line. At the end of input the answer is `End_Of_Input`. A line longer than the limit gives `Too_Large` and the rest of that line is skipped. After `Timeout` the bytes already read are kept for the next request.
 - **J52.** The timeout bounds the wait for console input and output. A timeout of 0 tries once. A file operation that has started runs to its end. If the broker stops, the program gets no further access. The loader ends the broker when the program ends.
-- **J53.** `seglc` chooses one of three runtimes from what the program uses. The basic runtime serves programs without `Console`, `Storage`, tasks, channels or a clock, also when they turn integers into text. It has the calls of `J28`. The broker runtime serves programs with `Console` or `Storage` and without tasks, channels or a clock. It adds only `read` and `write` on descriptor 4, passes the whole timeout to the broker and takes no lock. The task runtime serves programs with tasks, channels or a clock. Only it carries the note of `J30`. `segl-test pack` refuses a library whose specification file has a `requires` clause for one of the permissions of `A8` and `A9` (`E1104`).
+- **J53.** `seglc` chooses one of three runtimes from what the program uses. The basic runtime serves programs without `Console`, `Storage`, tasks, channels or a clock, also when they turn integers into text. It has the calls of `J28`. The broker runtime serves programs with `Console` or `Storage` and without tasks, channels or a clock. It adds only `read` and `write` on descriptor 4, passes the whole timeout to the broker and takes no lock. The task runtime serves programs with tasks, channels or a clock. Only it carries the note of `J30`. `J58` covers libraries with these permissions. The release program `segl` refuses to pack such a library (`E1104`).
 - **J54.** The loader starts a program that has a broker with the fixed program name `segl-broker` as its only argument. Without that argument the runtime does not touch descriptor 4 and every call gives `Unavailable`. The argument grants nothing by itself.
 - **J55.** Operation 6 reads a line like operation 2 and needs `console.read`. When standard input is a terminal, the broker turns off echo and the interrupt, quit and suspend keys before it reads, and restores the earlier settings before it answers, also after an error or `Timeout`. The loader remembers the settings and restores them when the broker or the program stops during the read. For this the broker's allowlist adds `ioctl` with only `TCGETS` and `TCSETS`, and only on the input descriptor when that is a terminal. The broker reads one byte at a time into a buffer that does not grow and overwrites its copies of the line. After `Timeout` the bytes already read are overwritten and dropped. Other input, such as a pipe or a file, is read unchanged. If the loader itself is killed, the terminal can stay changed.
+
+### 14.10 Libraries in test builds (draft)
+
+- **J56.** `seglc check`, `emit-sir`, `test`, `build` and `lock` take `--policy <p>`, `--root-key <k>` and one `--library <file>` for each library, also indirect ones. There is no search path and nothing is downloaded. A given file that no `use` needs, two files for one name and a missing file are `E0701`. `seglc` reads each file once into memory, verifies those bytes with the verification code of the container tool and compiles the same bytes. It writes no library source to disk. Each child process of `seglc test` does this again.
+- **J57.** `seglc lock` checks everything except the old `segl.lock` and then writes a new one. When the old file is damaged, it refuses. When an entry gets another signer, it refuses unless `--allow-new-signer <name>` is given. A lower version needs `--allow-downgrade <name>`. The same version with another manifest hash is refused. These refusals are `E0701` and leave the old file unchanged.
+- **J58.** `segl-test pack` packs a library strictly. It reads `segl.toml` and the source tree as for a program, needs both source files and `profile server`, copies `requires` as `J19` says and copies `segl.lock` into `dependencies`. It refuses bridges, files under `bridges/` and anything in the source tree that it cannot pack. It does not compile the source. Files outside the source tree of `N8` are not part of a container.
+- **J59.** For each library in `segl.lock` the build record has one more line `dependency = "<name> <version> <manifest_sha3_512> <signer>"`, in the same order. `segl-test pack` refuses a record whose lines differ from `segl.lock` (`E1102`) and copies the list into `dependencies`. Each `use` clause stands alone on one line in the form `use Name 1.2 signed_by "<key identifier>"` and must fit its entry in `segl.lock`. A `use` without `segl.lock`, a `segl.lock` without `use` and a clause that does not fit are `E1105`.
+- **J60.** `verify` and `verify-source` add one line for each dependency with its name, version, manifest hash and signer. They then say that they cannot prove that the program was built from these libraries.
+- **J61.** `segl-test run` writes the same lines to standard error before it starts the program. `L26` applies.
+- **J62.** To check the list, get the source and the listed libraries, run `segl-test verify-source`, build again with the same `seglc` and linker (`H7`), pack the result and compare the payload hashes and `dependencies` of both manifests.
+- **J63.** SIR records for each function and type the container it comes from. Both ownership checks refuse a call of a private function of another container, access to a `private` type from outside, and a `Console` or `Storage` call without the permission of its own container.
 
 ---
 
@@ -2476,7 +2506,7 @@ These tests use the rules in section 14.7.
 | RUN-2 | `main` returns `Err` | Exit code 1 |
 | RUN-3 | `main` faults | Exit code 1 and the fault report |
 | RUN-4 | Any container that `verify` refuses | Same code, nothing started |
-| RUN-5 | Container with a permission that `J38` does not accept, a dependency or a bridge, or a service or library | Exit code 2, nothing started |
+| RUN-5 | Container with a permission that `J38` does not accept, hardening turned off or a bridge, or a service or library | Exit code 2, nothing started |
 | RUN-6 | Program opens a file, creates a socket or process, starts another program, uses `ptrace`, maps writable and executable memory, or writes to an inherited descriptor | Ended by the sandbox, exit code 5 |
 | RUN-7 | Program looks at its environment and arguments | None |
 | RUN-8 | One sandbox layer missing | `L-SANDBOX`, exit code 3 |
@@ -2515,6 +2545,30 @@ These tests use the rules in section 14.9.
 | BR-17 | Operation 6 on a terminal | No echo while reading. Settings restored afterwards |
 | BR-18 | Operation 6 with a timeout, a stopped program or a stopped broker | Settings restored |
 | BR-19 | `ioctl` other than `TCGETS` and `TCSETS` in the broker | Ended by the sandbox |
+
+### 16.11 Libraries
+
+These tests use `D10` to `D22` and section 14.10. `A4-1`, `D4-1` and `D-1` belong here too.
+
+| ID | Case | Expected |
+|---|---|---|
+| LIB-1 | One byte of a library changed | `E0701` |
+| LIB-2 | Library signed by another allowed key, by an unknown key, or with purpose `release` | `E0701` |
+| LIB-3 | Library file replaced after `seglc` read it | The verified bytes are compiled |
+| LIB-4 | Older version, wrong hash, missing, extra or damaged line in `segl.lock` | `E0701` |
+| LIB-5 | `seglc lock` with another signer or a lower version | Refused without the extra option |
+| LIB-6 | Library calls `Console` without its own permission, directly or through a second library | `E0601` |
+| LIB-7 | Permission of an indirect library missing | `E0603` naming the library |
+| LIB-8 | Use of a private item or the content of a `private` type | `E0101` |
+| LIB-9 | Declaration or variable named like a used library | `E0102` |
+| LIB-10 | Too many libraries, too deep a chain, two versions of one library | `E1003`, `E1003`, `E0701` |
+| LIB-11 | Revoked library key at build time and at start | `E0701`, `L-POLICY` |
+| LIB-12 | Values moved, borrowed and dropped across the border | Same result in the interpreter and native code, no leaks |
+| LIB-13 | Contracts, ranges, invariants and generics across the border | Same result in the interpreter and native code |
+| LIB-14 | Build record and manifest list every library. `verify` shows them | Lists agree. A changed record is `E1102` |
+| LIB-15 | Library with a bridge or hardening turned off | `E0701` |
+| LIB-16 | SIR that crosses the border wrongly | Refused by both ownership checks |
+| LIB-17 | `use` in a normal build of `seglc` | Refused with a message about release signatures |
 
 ---
 

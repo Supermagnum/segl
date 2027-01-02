@@ -15,7 +15,7 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
         bad("main is not a function", Pos { line: 1, column: 1 });
     }
     let ps = &prog.shared.permissions;
-    if !permissions_ok(ps) || (!ps.is_empty() && prog.kind != Kind::Program) {
+    if !permissions_ok(ps) || (!ps.is_empty() && !matches!(prog.kind, Kind::Program | Kind::Library)) {
         bad("malformed permissions", Pos { line: 1, column: 1 });
     }
     if let Some(p) = prog.secrets_ok() {

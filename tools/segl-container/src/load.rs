@@ -142,7 +142,13 @@ pub fn command(args: &[String]) -> i32 {
         let r = load_bytes_with(
             VerifyInput { container: &container, policy: &p, policy_sig: &sig, root_key: &k, target: None, kind: BuildKind::Test, registry: &registry },
             &areas,
-            &|| eprintln!("{}", segl_loader::ROLLBACK),
+            &|| {
+                eprintln!("{}", segl_loader::ROLLBACK);
+                // `J61`. These bytes are verified by now.
+                if let Ok(d) = manifest_bytes(&container).and_then(crate::manifest::dependencies) {
+                    eprint!("{}", crate::manifest::describe_deps(&d));
+                }
+            },
         );
         r.map_err(|e| match e {
             Refusal::Verify { text, exit } => {

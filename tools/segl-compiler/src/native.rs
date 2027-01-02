@@ -243,6 +243,23 @@ pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
         program_sha3_512: "0".repeat(128),
         seglc: crate::VERSION.into(),
         cranelift: b.name().rsplit(' ').next().unwrap_or("").into(),
+        deps: {
+            let mut ds: Vec<build_record::Dep> = prog
+                .shared
+                .border
+                .units
+                .iter()
+                .skip(1)
+                .map(|u| build_record::Dep {
+                    name: u.name.clone(),
+                    version: u.version.clone(),
+                    hash: u.hash.clone(),
+                    signer: u.signer.clone(),
+                })
+                .collect();
+            ds.sort_by(|a, b| a.name.cmp(&b.name));
+            ds
+        },
     };
     rec.text().map_err(|m| one(prog, "", m))?;
     crate::check_sir(prog)?;
@@ -289,7 +306,7 @@ fn replaceable(out: &Path, start: &[u8]) -> Result<(), Vec<Error>> {
     }
 }
 
-fn put(dir: &Path, out: &Path, bytes: &[u8], mode: u32) -> Result<(), Vec<Error>> {
+pub(crate) fn put(dir: &Path, out: &Path, bytes: &[u8], mode: u32) -> Result<(), Vec<Error>> {
     let tmp = dir.join(format!(".seglc-build-{}", std::process::id()));
     let mut f = fs::OpenOptions::new()
         .write(true)

@@ -45,7 +45,7 @@ impl Cx {
             "storage.read" | "storage.write" => true,
             _ => return unsupported("permissions", pos),
         };
-        if self.prog.kind != Kind::Program {
+        if !matches!(self.prog.kind, Kind::Program | Kind::Library) {
             return unsupported("permissions outside a program", pos);
         }
         let area = match (storage, &p.args[..]) {

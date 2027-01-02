@@ -17,7 +17,16 @@ path = "src/lib.rs"
 name = "seglc"
 path = "src/bin/seglc.rs"
 
+[features]
+# Signed libraries from test containers (D10).
+test-signing = ["dep:segl-container"]
+
+[[test]]
+name = "libraries"
+required-features = ["test-signing"]
+
 [dependencies]
+segl-container = { path = "../segl-container", features = ["test-signing"], optional = true }
 cranelift-codegen = { version = "=0.139.1", default-features = false, features = ["std", "x86"] }
 cranelift-frontend = "=0.139.1"
 cranelift-module = "=0.139.1"

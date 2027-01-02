@@ -604,3 +604,18 @@ fn planned_disk_interface_is_refused() {
         assert_eq!(check(&src).expect_err(&src)[0].code, "E0101", "{src}");
     }
 }
+
+#[cfg(not(feature = "test-signing"))]
+#[test]
+fn lib17_normal_build_refuses_dependencies() {
+    let d = std::env::temp_dir().join(format!("seglc-lib17-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let f = d.join("app.spec.segl");
+    std::fs::write(&f, "container App version 1.0.0\nprofile server\nuse Other 1.0 signed_by \"AB\"\nend\n").unwrap();
+    let e = segl_compiler::compile(&f).err().unwrap();
+    assert!(e[0].message.contains("release signatures do not exist"), "{e:?}");
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_seglc")).arg("lock").arg(&d).output().unwrap();
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("release signatures do not exist"));
+    std::fs::remove_dir_all(&d).unwrap();
+}

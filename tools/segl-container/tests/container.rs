@@ -286,13 +286,18 @@ fn n4_case_duplicate_paths() {
     fs::create_dir_all(dir.join("assets")).unwrap();
     fs::write(dir.join("assets/A.txt"), b"A").unwrap();
     fs::write(dir.join("assets/a.txt"), b"a").unwrap();
-    let packed = pack_project(&dir, BuildKind::Test).unwrap();
+    // `J58`: `segl-test pack` refuses such a tree.
+    assert!(pack_project(&dir, BuildKind::Test).is_err());
+    let packed = pack_project(&dir, BuildKind::Release).unwrap();
     let key = listed("test-a");
     let secret = load_secret_key(key.id.as_bytes());
     let data = fs::read(&packed).unwrap();
     let header = parse_header(&data).unwrap();
     let manifest =
         data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize].to_vec();
+    let at = manifest.windows(8).position(|w| w == b"\x67release").unwrap();
+    let mut manifest = manifest;
+    manifest.splice(at..at + 8, *b"\x64test");
     let sig = sign_c(&secret, &data, &manifest);
     let container = rebuild(&data, &manifest, &[sig]);
     let pub_bytes = fs::read(keys_dir().join(&key.public)).unwrap();

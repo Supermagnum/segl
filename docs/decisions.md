@@ -191,6 +191,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B86 | `J52` is accepted. `V205` to `V228` are accepted, except that `V217` and `V219` are extended by `V229` and `V230`, and `V227` is overtaken by `J53`. | `docs/decisions.md` | Used |
 | B87 | Three runtimes chosen by what the program uses. A replaced file keeps its access bits. Refused requests count. | `J45`, `J46`, `J49`, `J53` | Used in the draft |
 | B88 | `Secret<T>` and `Console.read_secret` are built. | `M35` to `M41`, `F5`, `T50`, `J55` | Used in the draft |
+| B89 | A program can use signed libraries in a test build of `seglc`. `seglc lock` writes `segl.lock`, and the build record and manifest list every library. | `D10` to `D22`, `N17`, `L26`, `J56` to `J63` | Used in the draft |
 
 ## Open questions
 
@@ -214,6 +215,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
 | Q67 | How can a program use a secret beyond comparing it, while `M20` allows only bridges and bridges are not built? | Keep comparison only. Or define built-in operations, such as a key check, that never return the content. | Decide together with `Q22` | `M20`, 13.1 | Waiting for the owner |
+| Q68 | Should protected objects and traits cross the border between containers? | Keep them closed, as `D20` does. Or define how a library shares a protected object and how bounds name a trait of another container. | Keep them closed until a real library needs them | `D20`, `T36` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -246,7 +248,7 @@ Questions answered in 0.15.0: Q9 and Q64 to Q66 (`B82` to `B85`).
 - The Linux sandbox for permissions other than console and storage, the bridge proposal, Xous format and Xous storage stay open.
 - Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
 - Programs can be packed into test containers (`B33`). Services still wait (`B11`).
-- Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8` and `N15` are in section 9.
+- Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8`, `N15` and `N17` are in section 9 and `L26` is in section 10.
 - The old design, which translated Segl to Rust and used `rustc` to produce native code, is replaced. The owner decided that Segl must have its own compiler. Rules `V1` to `V3` are withdrawn and must not be reused.
 - `T26-2` was stored with a `new i64` type, which `T5` refuses anyway. It now uses a range type whose base is `i64`. The expected result is unchanged.
 - `C6`, `Y1-1`, `M30` and `STR-1` were gaps or conflicts in the specification. `B22` to `B25` close them.
@@ -522,10 +524,25 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V237 | `E0305` covers every argument of `Console` and `Storage` and `push_str` (`M39`). | Provisional |
 | V238 | `Console.read_secret` has the parameters of `read_line` and is operation 6. The broker turns off the interrupt, quit and suspend keys while it reads, and drops a partial line after a timeout (`J55`). | Provisional |
 | V239 | Before any end of a program with secrets the runtime overwrites the whole heap, the used stacks and all shared data (`F5`). | Provisional |
+| V240 | Only a test build of `seglc`, made with `--features test-signing`, accepts `use`. It links the verification code of the container tool (`D10`, `J56`). | Provisional |
+| V241 | A library must have profile `server` and hold exactly its source tree. Its manifest must agree with the source. Libraries with bridges or hardening turned off are `E0701` (`D11`, `D12`). | Provisional |
+| V242 | A build has at most 16 libraries in chains of at most 8. Two containers with one name are `E0701`. Cycles are found by name (`D13`). | Provisional |
+| V243 | `segl.lock` lists indirect libraries too and has one exact form. A missing, extra or different entry is `E0701` (`D14`). | Provisional |
+| V244 | Names of a library are always written in full, also variants in patterns. A bare variant in a pattern is `E0201`. Types of an indirect library are closed (`D15`). | Provisional |
+| V245 | Only the specification file is public. A `private` type of a library must be a record or an enum and cannot be compared from outside (`D16`, `D18`). | Provisional |
+| V246 | Each container needs its own `requires` clauses for its calls and for those of the libraries it uses (`D17`). | Provisional |
+| V247 | Generics cross the border. `test` blocks of a used library are checked but not run. A fault names the library (`D19`, `D22`). | Provisional |
+| V248 | Libraries have no protected objects, tasks or channels. `impl` blocks and traits stay inside their container (`D20`). | Provisional |
+| V249 | The name of a used library cannot be used for anything else in the using container (`D21`). | Provisional |
+| V250 | `--allow-new-signer` and `--allow-downgrade` name one library each. The same version with another hash is always refused (`J57`). | Provisional |
+| V251 | `segl-test pack` packs libraries strictly and does not compile them. Files outside the source tree are left out, as `N8` says (`J58`). | Provisional |
+| V252 | Dependencies are sorted by name and at most 16. The build record may have 16384 bytes with them. `use` clauses stand alone on one line (`N17`, `J16`, `J59`). | Provisional |
+| V253 | A revoked signer of a listed library is `L-POLICY`. `verify` and `segl-test run` list the libraries (`L26`, `J60`, `J61`). | Provisional |
+| V254 | Both ownership checks also guard calls, private types and permissions across the border (`J63`). | Provisional |
 
 ## Crates used by the compiler
 
-`tools/segl-compiler/Cargo.lock` locks every version. `tools/segl-rt` uses no crates. The list includes crates that only the compiler tests use through `tools/segl-container`. Those tests also build the helper and the signer listed in the next section.
+`tools/segl-compiler/Cargo.lock` locks every version. `tools/segl-rt` uses no crates. The list includes crates that the compiler tests and a test build of `seglc` use through `tools/segl-container`. Those tests also build the helper and the signer listed in the next section.
 
 | Crate | Version | Licence |
 |---|---|---|

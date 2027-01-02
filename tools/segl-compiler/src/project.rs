@@ -175,6 +175,38 @@ fn read_toml(
 ) -> Result<(Kind, Vec<String>), Vec<Error>> {
     let bytes = read(path)?;
     kept.push(("segl.toml".into(), crate::build_record::sha3_512(&bytes)));
+    parse_toml(path, bytes)
+}
+
+/// The source of a library, taken from memory (`D9`).
+#[cfg(feature = "test-signing")]
+pub fn from_tree(t: &crate::build_record::Tree, stem: &str, file: &Path) -> Result<Source, Vec<Error>> {
+    let get = |n: &str, kind: FileKind| -> Result<(File, String), Vec<Error>> {
+        let p = file.join(n);
+        let shown = p.display().to_string();
+        let f = parse_bytes(&shown, &t[n])?.file;
+        if f.kind != kind {
+            return Err(one("E0405", "wrong kind of source file", &p));
+        }
+        Ok((f, shown))
+    };
+    let (spec, spec_path) = get(&format!("{stem}.spec.segl"), FileKind::Spec)?;
+    let (body, body_path) = get(&format!("{stem}.segl"), FileKind::Body)?;
+    let (kind, targets) = parse_toml(&file.join("segl.toml"), t["segl.toml"].clone())?;
+    Ok(Source {
+        spec: Some(spec),
+        body: Some(body),
+        spec_path,
+        body_path,
+        from_spec: false,
+        kind,
+        targets,
+        dir: file.to_path_buf(),
+        read: vec![],
+    })
+}
+
+fn parse_toml(path: &Path, bytes: Vec<u8>) -> Result<(Kind, Vec<String>), Vec<Error>> {
     let text = String::from_utf8(bytes).map_err(|_| one("", "segl.toml is not UTF-8", path))?;
     if text.contains('\r') {
         return Err(one("", "segl.toml must use LF line endings", path));

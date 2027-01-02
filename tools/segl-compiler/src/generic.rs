@@ -56,6 +56,7 @@ pub struct Gen {
     /// Function index to index into `sigs`, for copies.
     pub at: BTreeMap<usize, usize>,
     gimpls: Vec<GImpl>,
+    pub def_paths: BTreeMap<usize, String>,
 }
 
 pub fn bounds(g: &Generic) -> Vec<String> {
@@ -340,6 +341,7 @@ impl Cx {
         self.gen.env = saved;
         let mut sig = sig?;
         sig.name = format!("{}.{m}", self.prog.defs[d].name);
+        sig.owner = Some(n);
         let i = self.sigs.len();
         self.sigs.push(sig);
         self.gen.sig_env.insert(i, (env, self.gen.depth + 1));

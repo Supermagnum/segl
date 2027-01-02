@@ -1,0 +1,898 @@
+//! Signed libraries (section 16.11).
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+
+mod common;
+#[path = "../../segl-container/tests/common/mod.rs"]
+mod fixtures;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::OnceLock;
+
+use segl_compiler::deps::{self, Given, Relock};
+use segl_compiler::native::{link_tests, link_traced, Entry};
+use segl_compiler::sir::*;
+use segl_compiler::{check_own, recheck, run_main, run_sir, trace, Checked, End, Error};
+use segl_container::cbor::{encode_array_header, encode_text};
+use segl_container::container::parse_header;
+use segl_container::format::upper;
+use segl_container::manifest::*;
+use segl_container::pack::{manifest_bytes, pack_project};
+use segl_container::policy_encode::encode_policy;
+use segl_container::verify::{verify, VerifyInput};
+use segl_container::{BuildKind, Registry};
+
+fn id(k: &str) -> String {
+    upper(&fixtures::pair(k).id)
+}
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+struct Tmp(PathBuf);
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+impl Tmp {
+    fn new() -> Tmp {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let d = std::env::temp_dir().join(format!("seglc-lib-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        Tmp(d)
+    }
+    fn file(&self, n: &str, b: &[u8]) -> PathBuf {
+        let p = self.0.join(n);
+        fs::write(&p, b).unwrap();
+        p
+    }
+    fn project(&self, kind: &str, name: &str, spec: &str, body: &str) -> PathBuf {
+        let stem = name.to_lowercase();
+        let d = self.0.join(&stem);
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        for (n, b) in tree(kind, name, "1.0.0", spec, body) {
+            fs::write(d.join(n), b).unwrap();
+        }
+        d
+    }
+}
+
+fn tree(kind: &str, name: &str, v: &str, spec: &str, body: &str) -> BTreeMap<String, Vec<u8>> {
+    let stem = name.to_lowercase();
+    BTreeMap::from([
+        ("segl.toml".into(), format!("kind = \"{kind}\"\ntargets = [\"linux-x86_64\"]\n").into_bytes()),
+        (format!("{stem}.spec.segl"), format!("container {name} version {v}\nprofile server\n{spec}\nend\n").into_bytes()),
+        (format!("{stem}.segl"), format!("container body {name}\n{body}\nend\n").into_bytes()),
+    ])
+}
+
+fn uses(name: &str, v: &str, k: &str) -> String {
+    format!("use {name} {v} signed_by \"{}\"\n", id(k))
+}
+
+fn policy(revoked: &[&str]) -> (Vec<u8>, Vec<u8>) {
+    let keys = [("a".to_string(), fixtures::pair("test-a")), ("b".to_string(), fixtures::pair("test-b"))];
+    let rules = [("*".to_string(), vec!["a".to_string(), "b".to_string()], 1)];
+    let rev: Vec<Vec<u8>> = revoked.iter().map(|k| fixtures::pair(k).id.to_vec()).collect();
+    let p = encode_policy("test", 1, &keys, &rules, &rev);
+    let s = fixtures::policy_sig("test-a", &p);
+    (p, s)
+}
+fn good() -> &'static (Vec<u8>, Vec<u8>) {
+    static P: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
+    P.get_or_init(|| policy(&[]))
+}
+fn given_with(p: &(Vec<u8>, Vec<u8>), libs: &[PathBuf]) -> Given {
+    Given { policy: p.0.clone(), policy_sig: p.1.clone(), root_key: fixtures::key_file("test-a.pair"), libraries: libs.to_vec() }
+}
+fn given(libs: &[PathBuf]) -> Given {
+    given_with(good(), libs)
+}
+
+/// A library before it is signed.
+#[derive(Clone)]
+struct Lib {
+    m: Manifest,
+    perms: Vec<PermissionEntry>,
+    deps: Vec<DepEntry>,
+    files: BTreeMap<String, Vec<u8>>,
+    hard: bool,
+}
+
+fn lib_v(name: &str, v: &str, spec: &str, body: &str) -> Lib {
+    let n: Vec<u64> = v.split('.').map(|x| x.parse().unwrap()).collect();
+    let mut perms: Vec<PermissionEntry> = spec
+        .lines()
+        .filter_map(|l| l.strip_prefix("requires "))
+        .map(|r| match r.split_once("(area => \"") {
+            Some((i, a)) => PermissionEntry { id: i.into(), area: Some(a.trim_end_matches("\")").into()) },
+            None => PermissionEntry { id: r.into(), area: None },
+        })
+        .collect();
+    perms.sort();
+    Lib {
+        m: Manifest {
+            purpose: "test".into(),
+            name: name.into(),
+            version: [n[0], n[1], n[2]],
+            kind: "library".into(),
+            profile: "server".into(),
+            builds: vec![],
+            files: vec![],
+            unsafe_bridges: vec![],
+            source_hash: [0; 64],
+        },
+        perms,
+        deps: vec![],
+        files: tree("library", name, v, spec, body),
+        hard: false,
+    }
+}
+fn lib(name: &str, spec: &str, body: &str) -> Lib {
+    lib_v(name, "1.0.0", spec, body)
+}
+
+fn lock_text(ds: &[DepEntry]) -> String {
+    let mut ds = ds.to_vec();
+    ds.sort_by(|a, b| a.name.cmp(&b.name));
+    ds.iter()
+        .map(|d| {
+            format!(
+                "[[dependency]]\nname = \"{}\"\nversion = \"{}.{}.{}\"\nmanifest_sha3_512 = \"{}\"\nsigner = \"{}\"\n",
+                d.name,
+                d.version[0],
+                d.version[1],
+                d.version[2],
+                hex(&d.hash),
+                upper(&d.signer)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn tree_hash(t: &BTreeMap<String, Vec<u8>>) -> [u8; 64] {
+    let mut o = vec![];
+    encode_array_header(&mut o, t.len() as u64);
+    for (p, b) in t {
+        encode_array_header(&mut o, 2);
+        encode_text(&mut o, p);
+        segl_container::cbor::encode_bytes(&mut o, &segl_container::sha3_512(b));
+    }
+    segl_container::sha3_512(&o)
+}
+
+#[derive(Clone)]
+struct Signed {
+    bytes: Vec<u8>,
+    dep: DepEntry,
+}
+
+impl Lib {
+    fn needs(mut self, ds: &[&Signed]) -> Lib {
+        self.deps = ds.iter().map(|d| d.dep.clone()).collect();
+        self.deps.sort_by(|a, b| a.name.cmp(&b.name));
+        self.files.insert("segl.lock".into(), lock_text(&self.deps).into_bytes());
+        self
+    }
+    fn sign(&self, k: &str) -> Signed {
+        let mut m = self.m.clone();
+        let mut pay = vec![];
+        for (p, b) in &self.files {
+            while pay.len() % 4096 != 0 {
+                pay.push(0);
+            }
+            m.files.push(FileEntry { path: p.clone(), offset: pay.len() as u64, size: b.len() as u64, sha3_512: segl_container::sha3_512(b) });
+            pay.extend(b);
+        }
+        m.source_hash = tree_hash(&self.files);
+        let mut mb = encode_manifest_deps(&m, &self.perms, &self.deps, m.source_hash, "0.0.0", "none");
+        if self.hard {
+            let mut key = vec![];
+            encode_text(&mut key, "hardening_off");
+            let i = mb.windows(key.len()).position(|w| w == key).unwrap() + key.len();
+            let mut item = vec![0x81];
+            encode_text(&mut item, "H3");
+            mb.splice(i..i + 1, item);
+        }
+        Signed {
+            bytes: fixtures::signed(k, &mb, &pay),
+            dep: DepEntry { name: m.name.clone(), version: m.version, hash: segl_container::sha3_512(&mb), signer: fixtures::pair(k).id },
+        }
+    }
+}
+
+/// A program folder with its libraries and a matching `segl.lock`.
+struct Case {
+    t: Tmp,
+    dir: PathBuf,
+    libs: Vec<PathBuf>,
+}
+fn case(clauses: &str, body: &str, libs: &[&Signed]) -> Case {
+    let t = Tmp::new();
+    let dir = t.project("program", "App", clauses, body);
+    let paths = libs.iter().enumerate().map(|(i, l)| t.file(&format!("{i}.sbx"), &l.bytes)).collect();
+    let ds: Vec<DepEntry> = libs.iter().map(|l| l.dep.clone()).collect();
+    fs::write(dir.join("segl.lock"), lock_text(&ds)).unwrap();
+    Case { t, dir, libs: paths }
+}
+impl Case {
+    fn get(&self) -> Result<Checked, Vec<Error>> {
+        deps::compile(&self.dir, &given(&self.libs))
+    }
+    fn ok(&self) -> Checked {
+        self.get().unwrap_or_else(|e| panic!("{e:?}"))
+    }
+    fn no(&self, code: &str) -> String {
+        refused(self.get(), code)
+    }
+    fn lock(&self) -> String {
+        fs::read_to_string(self.dir.join("segl.lock")).unwrap()
+    }
+    fn set_lock(&self, s: &str) {
+        fs::write(self.dir.join("segl.lock"), s).unwrap();
+    }
+}
+fn refused<T>(r: Result<T, Vec<Error>>, code: &str) -> String {
+    let e = r.err().expect("accepted");
+    assert!(e.iter().any(|e| e.code == code), "want {code}: {e:?}");
+    e.iter().map(|e| e.display_line()).collect::<Vec<_>>().join("\n")
+}
+
+const MAIN: &str = "fn main() is\nend";
+fn small(n: i32) -> Lib {
+    lib("Small", "fn f() -> i32", &format!("fn f() -> i32 is\nreturn {n}\nend"))
+}
+fn small_v(v: &str) -> Lib {
+    lib_v("Small", v, "fn f() -> i32", "fn f() -> i32 is\nreturn 1\nend")
+}
+fn one(body: &str, l: &Signed) -> Case {
+    case(&uses("Small", "1.0", "test-b"), body, &[l])
+}
+
+#[test]
+fn lib1_lib2_changed_or_wrongly_signed() {
+    let l = small(1).sign("test-b");
+    let c = one(MAIN, &l);
+    c.ok();
+    let h = parse_header(&l.bytes).unwrap();
+    for at in [0, 70, h.sigs_off as usize + 100, h.payload_off as usize + 3] {
+        let mut b = l.bytes.clone();
+        b[at] ^= 1;
+        fs::write(&c.libs[0], b).unwrap();
+        c.no("E0701");
+    }
+    // Another allowed key.
+    let other = small(1).sign("test-a");
+    assert!(one(MAIN, &other).no("E0701").contains("signed"));
+    // An unknown key.
+    let unknown = small(1).sign("unlisted");
+    assert!(one(MAIN, &unknown).no("E0701").contains("L-SIG"));
+    let mut r = small(1);
+    r.m.purpose = "release".into();
+    assert!(one(MAIN, &r.sign("test-b")).no("E0701").contains("L-PURPOSE"));
+    // Not a library, and a manifest that disagrees with the source.
+    let mut r = small(1);
+    r.m.version = [1, 0, 1];
+    one(MAIN, &r.sign("test-b")).no("E0701");
+    let mut r = small(1);
+    r.files.insert("extra.bin".into(), vec![1]);
+    one(MAIN, &r.sign("test-b")).no("E0701");
+}
+
+#[test]
+fn lib3_replaced_after_reading() {
+    let (a, b) = (small(1).sign("test-b"), small(2).sign("test-b"));
+    let c = one("fn main() is\nassert(Small.f() == 1)\nend", &a);
+    let swap = || fs::write(&c.libs[0], &b.bytes).unwrap();
+    let got = deps::compile_between(&c.dir, &given(&c.libs), &swap).unwrap();
+    assert_eq!(run_main(&got.program).unwrap(), End::Normal);
+    c.no("E0701");
+    let names: Vec<_> = fs::read_dir(&c.dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(names.len(), 4, "{names:?}");
+}
+
+#[test]
+fn lib4_d1_lock_file() {
+    let l = small_v("1.2.0").sign("test-b");
+    let c = case(&uses("Small", "1.1", "test-b"), MAIN, &[&l]);
+    c.ok();
+    let good = c.lock();
+    let h = hex(&l.dep.hash);
+    let extra = lock_text(&[DepEntry { name: "Zed".into(), ..l.dep.clone() }]);
+    for bad in [
+        good.replace("1.2.0", "1.1.0"),
+        good.replace("1.2.0", "1.3.0"),
+        good.replace(&h, &"0".repeat(128)),
+        good.replace(&h, &h.to_uppercase()),
+        good.replace(&id("test-b"), &id("test-a")),
+        good.replace("version = \"1.2.0\"\n", ""),
+        good.replace("[[dependency]]\n", ""),
+        good.clone() + "more = \"x\"\n",
+        good.clone() + "\n" + &extra,
+        good.clone() + "\n" + &good,
+        good.replace("version", "versoin"),
+        good.replace('\n', "\r\n"),
+        good.trim_end().to_string(),
+        String::new(),
+    ] {
+        c.set_lock(&bad);
+        c.no("E0701");
+        assert_eq!(c.lock(), bad);
+    }
+    fs::remove_file(c.dir.join("segl.lock")).unwrap();
+    c.no("E0701");
+    assert!(!c.dir.join("segl.lock").exists());
+    c.set_lock(&good);
+    // Too old, another major version, missing and unused files.
+    case(&uses("Small", "1.3", "test-b"), MAIN, &[&l]).no("E0701");
+    case(&uses("Small", "0.9", "test-b"), MAIN, &[&l]).no("E0701");
+    case("use Small 1.0 signed_by \"AB\"", MAIN, &[&l]).no("E0701");
+    refused(deps::compile(&c.dir, &given(&[])), "E0701");
+    refused(deps::compile(&c.dir, &given(&[c.libs[0].clone(), c.libs[0].clone()])), "E0701");
+    let d = c.t.project("program", "Plain", "", MAIN);
+    refused(deps::compile(&d, &given(&c.libs)), "E0701");
+}
+
+#[test]
+fn lib5_relock_needs_an_extra_step() {
+    let l = small_v("1.2.0").sign("test-b");
+    let c = one(MAIN, &l);
+    fs::remove_file(c.dir.join("segl.lock")).unwrap();
+    let g = given(&c.libs);
+    deps::lock(&c.dir, &g, &Relock::default()).unwrap();
+    assert_eq!(c.lock(), lock_text(&[l.dep.clone()]));
+    c.ok();
+    let with = |d: DepEntry| c.set_lock(&lock_text(&[d]));
+    let signer = Relock { new_signer: vec!["Small".into()], downgrade: vec![] };
+    let down = Relock { new_signer: vec![], downgrade: vec!["Small".into()] };
+    with(DepEntry { version: [1, 1, 0], hash: [1; 64], ..l.dep.clone() });
+    deps::lock(&c.dir, &g, &Relock::default()).unwrap();
+    for (old, right, wrong) in [
+        (DepEntry { signer: fixtures::pair("test-a").id, ..l.dep.clone() }, &signer, &down),
+        (DepEntry { version: [1, 3, 0], ..l.dep.clone() }, &down, &signer),
+    ] {
+        with(old.clone());
+        let e = refused(deps::lock(&c.dir, &g, &Relock::default()), "E0701");
+        assert!(e.contains("--allow-"), "{e}");
+        refused(deps::lock(&c.dir, &g, wrong), "E0701");
+        assert_eq!(c.lock(), lock_text(&[old]));
+        deps::lock(&c.dir, &g, right).unwrap();
+        assert_eq!(c.lock(), lock_text(&[l.dep.clone()]));
+    }
+    with(DepEntry { hash: [1; 64], ..l.dep.clone() });
+    refused(deps::lock(&c.dir, &g, &Relock { new_signer: vec!["Small".into()], downgrade: vec!["Small".into()] }), "E0701");
+    c.set_lock("damaged\n");
+    refused(deps::lock(&c.dir, &g, &Relock::default()), "E0701");
+}
+
+const W: &str = "requires console.write\n";
+fn talker(req: &str) -> Lib {
+    lib("Talk", &format!("{req}fn say()"), "fn say() is\nlet _ := Console.write(\"hi\", 1s)\nend")
+}
+fn relay(req: &str, inner: &Signed) -> Lib {
+    lib("Relay", &format!("{req}{}fn pass()", uses("Talk", "1.0", "test-b")), "fn pass() is\nTalk.say()\nend").needs(&[inner])
+}
+
+#[test]
+fn a4_1_lib6_lib7_permissions() {
+    let t = talker(W).sign("test-b");
+    let u = uses("Talk", "1.0", "test-b");
+    let body = "fn main() is\nend\ntest \"t\" is\nTalk.say()\nmatch Console.test_output() is\nwhen Ok(o) => assert(o.as_str() == \"| hi\\n\")\nwhen Err(_) => assert(false)\nend\nend";
+    assert!(case(&u, body, &[&t]).no("E0603").contains("Talk"));
+    case(&format!("requires console.read\n{u}"), body, &[&t]).no("E0603");
+    agree(&case(&format!("{W}{u}"), body, &[&t]));
+
+    // The program lists it, the library does not.
+    let hidden = talker("").sign("test-b");
+    case(&format!("{W}{u}"), MAIN, &[&hidden]).no("E0601");
+    // The source lists it and the manifest hides it.
+    let mut h = talker(W);
+    h.perms.clear();
+    case(&format!("{W}{u}"), MAIN, &[&h.sign("test-b")]).no("E0701");
+
+    let v = uses("Relay", "1.0", "test-a");
+    let r = relay(W, &hidden).sign("test-a");
+    case(&format!("{W}{v}"), MAIN, &[&r, &hidden]).no("E0601");
+    let r = relay("", &t).sign("test-a");
+    assert!(case(&format!("{W}{v}"), MAIN, &[&r, &t]).no("E0603").contains("Talk"));
+    let r = relay(W, &t).sign("test-a");
+    case(&v, MAIN, &[&r, &t]).no("E0603");
+    case(&format!("{W}{v}"), "fn main() is\nRelay.pass()\nend", &[&r, &t]).ok();
+}
+
+const SPEC: &str = "
+const Top: i32 := 9
+type Level is range 0 .. 9
+type Mode is enum
+On(n: i32)
+Off
+end
+type Span is record
+lo: i32
+hi: i32
+invariant lo <= hi
+end
+type Bag is private
+type W<T> is record
+v: T
+end
+type E<T> is enum
+Has(v: T)
+Empty
+end
+fn need(n: i32) -> i32
+pre n > 0
+post result > 0
+fn span(a: i32, b: i32) -> Span
+fn level(n: i32) -> Level
+fn bag(s: String) -> Bag
+fn size(b: &Bag) -> usize
+fn lend(b: &Bag) -> &String
+fn grow(b: &mut Bag)
+fn open(b: Bag) -> String
+fn keep<T>(v: T) -> T
+fn wrap<T>(v: T) -> W<T>
+impl Bag
+fn twice(&self) -> usize
+end
+impl<T> W<T>
+fn make(v: T) -> W<T>
+fn take(self) -> W<T>
+end
+";
+const BODY: &str = "
+const Top: i32 := 9
+type Inner is range 0 .. 9
+type Bag is record
+i: String
+end
+fn hidden() -> i32 is
+return 1
+end
+fn need(n: i32) -> i32
+pre n > 0
+post result > 0
+is
+return n
+end
+fn span(a: i32, b: i32) -> Span is
+return Span { lo: a, hi: b }
+end
+fn level(n: i32) -> Level is
+let _ := Off
+return n
+end
+fn bag(s: String) -> Bag is
+let x: Inner := 1
+return Bag { i: s }
+end
+fn size(b: &Bag) -> usize is
+return b.i.len()
+end
+fn lend(b: &Bag) -> &String is
+return &b.i
+end
+fn grow(b: &mut Bag) is
+b.i.push(\"!\")
+end
+fn open(b: Bag) -> String is
+return String.from(b.i.as_str())
+end
+fn keep<T>(v: T) -> T is
+let _ := hidden()
+return v
+end
+fn wrap<T>(v: T) -> W<T> is
+return W.make(v)
+end
+impl Bag
+fn twice(&self) -> usize is
+return self.once() * 2
+end
+fn once(&self) -> usize is
+return size(self)
+end
+end
+impl<T> W<T>
+fn make(v: T) -> W<T> is
+return W { v: v }
+end
+fn take(self) -> W<T> is
+return self.inner()
+end
+fn inner(self) -> W<T> is
+return self
+end
+end
+test \"own\" is
+assert(hidden() == 1)
+end
+";
+fn kit() -> &'static Signed {
+    static K: OnceLock<Signed> = OnceLock::new();
+    K.get_or_init(|| lib("Kit", SPEC, BODY).sign("test-b"))
+}
+fn with_kit(body: &str) -> Case {
+    case(&uses("Kit", "1.0", "test-b"), body, &[kit()])
+}
+fn in_main(s: &str) -> Case {
+    with_kit(&format!("fn main() is\n{s}\nend"))
+}
+
+/// Runs every test and `main` both ways and returns the faults.
+fn agree(c: &Case) -> Vec<String> {
+    let p = c.ok().program;
+    let mut es: Vec<Entry> = (0..p.functions.len()).filter(|&i| p.functions[i].kind == FnKind::Test).map(Entry).collect();
+    let mut want: Vec<String> = run_sir(&p).unwrap().into_iter().map(|r| r.fault.unwrap_or_default()).collect();
+    if let Some(m) = p.main {
+        es.push(Entry(m));
+        want.push(match run_main(&p).unwrap() {
+            End::Fault(f) => f,
+            _ => String::new(),
+        });
+    }
+    let exe = c.t.0.join("exe");
+    link_tests(&p, &es, &exe).unwrap();
+    for (i, w) in want.iter().enumerate() {
+        let o = common::start(Command::new(&exe).arg(i.to_string())).unwrap();
+        let got = String::from_utf8_lossy(&o.stderr).trim().to_string();
+        assert_eq!(o.status.success(), w.is_empty(), "{i}: {w} / {got}");
+        assert!(got.contains(w.as_str()), "{w} / {got}");
+    }
+    want
+}
+
+#[test]
+fn lib8_private_items() {
+    for (s, code) in [
+        ("let _ := Kit.hidden()", "E0101"),
+        ("let _ := hidden()", "E0101"),
+        ("let x: Kit.Inner := 1", "E0101"),
+        ("let _ := Kit.Bag { i: 1 }", "E0101"),
+        ("let b := Kit.bag(String.new())\nlet _ := b.i.len()", "E0101"),
+        ("let b := Kit.bag(String.new())\nlet _ := b.once()", "E0101"),
+        ("let w := Kit.wrap(1)\nlet _ := w.inner()", "E0101"),
+        ("let m := Kit.Mode.Off\nmatch m is\nwhen Kit.Mode.On(n) =>\nwhen Off(x) =>\nwhen _ =>\nend", "E0201"),
+        ("let m := Off", "E0101"),
+        ("let a := Kit.bag(String.new())\nlet b := Kit.bag(String.new())\nlet _ := a == b", "E0201"),
+        ("let _ := Kit.Missing", "E0101"),
+    ] {
+        let e = in_main(s).get().err().unwrap_or_else(|| panic!("accepted: {s}"));
+        assert!(e.iter().any(|e| e.code == code), "{s}: {e:?}");
+    }
+    assert!(in_main("let _ := Kit.hidden()").no("E0101").contains("private"));
+    with_kit("impl Kit.Span\nfn x(&self) is\nend\nend\nfn main() is\nend").no("E0201");
+    with_kit("impl<T> Kit.W<T>\nfn x(&self) is\nend\nend\nfn main() is\nend").no("E0201");
+    // A public function that shows a private type.
+    let l = lib("Small", "fn f() -> Inner", "type Inner is range 0 .. 1\nfn f() -> Inner is\nreturn 1\nend").sign("test-b");
+    one(MAIN, &l).no("E0101");
+    let l = lib("Small", "type P is private", "type P is range 0 .. 1").sign("test-b");
+    assert!(one(MAIN, &l).no("").contains("not supported yet"));
+    // An indirect library stays closed.
+    let mid = lib("Mid", &format!("{}fn get() -> Kit.Span", uses("Kit", "1.0", "test-b")), "fn get() -> Kit.Span is\nreturn Kit.span(1, 2)\nend")
+        .needs(&[kit()])
+        .sign("test-a");
+    let u = uses("Mid", "1.0", "test-a");
+    case(&u, "fn main() is\nlet s := Mid.get()\nlet t := s\nend", &[&mid, kit()]).ok();
+    case(&u, "fn main() is\nlet s := Mid.get()\nlet t := s.lo\nend", &[&mid, kit()]).no("E0101");
+    case(&u, "fn main() is\nlet s := Kit.need(1)\nend", &[&mid, kit()]).no("E0101");
+}
+
+#[test]
+fn lib9_name_conflicts() {
+    with_kit("type Kit is range 0 .. 1\nfn main() is\nend").no("E0102");
+    with_kit("fn g<Kit>(x: Kit) is\nend\nfn main() is\nend").no("E0102");
+    with_kit("fn g(Kit: i32) is\nend\nfn main() is\nend").no("E0102");
+    in_main("let Kit := 1").no("E0102");
+    let u = uses("Kit", "1.0", "test-b");
+    case(&format!("{u}{u}"), MAIN, &[kit()]).no("E0102");
+    // The same names in two containers do not meet.
+    agree(&with_kit(
+        "const Top: i32 := 3\nconst Off: i32 := 7\ntype Level is range 0 .. 100\nfn hidden() -> i32 is\nreturn 50\nend\nfn need(n: i32) -> i32 is\nreturn 0\nend\nfn main() is\nassert(Top == 3 and Kit.Top == 9 and Off == 7)\nassert(need(1) == 0 and Kit.need(1) == 1)\nassert(Kit.keep(hidden()) == 50)\nend",
+    ));
+}
+
+#[test]
+fn d4_1_cycles() {
+    let fake = |n: &str| Signed { bytes: vec![], dep: DepEntry { name: n.into(), version: [1, 0, 0], hash: [0; 64], signer: fixtures::pair("test-b").id } };
+    let a = lib("Aa", &uses("Bb", "1.0", "test-b"), "").needs(&[&fake("Bb")]).sign("test-b");
+    let b = lib("Bb", &uses("Aa", "1.0", "test-b"), "").needs(&[&fake("Aa")]).sign("test-b");
+    case(&uses("Aa", "1.0", "test-b"), MAIN, &[&a, &b]).no("E0702");
+    let s = lib("Aa", &uses("Aa", "1.0", "test-b"), "").needs(&[&fake("Aa")]).sign("test-b");
+    case(&uses("Aa", "1.0", "test-b"), MAIN, &[&s]).no("E0702");
+}
+
+#[test]
+fn lib10_limits_and_two_versions() {
+    // A chain, built from the bottom.
+    let mut chain: Vec<Signed> = vec![];
+    for i in (0..9).rev() {
+        let n = format!("C{i}");
+        let l = match chain.last() {
+            None => lib(&n, "", ""),
+            Some(prev) => {
+                let below: Vec<&Signed> = chain.iter().collect();
+                lib(&n, &uses(&prev.dep.name, "1.0", "test-b"), "").needs(&below)
+            }
+        };
+        chain.push(l.sign("test-b"));
+    }
+    let all: Vec<&Signed> = chain.iter().collect();
+    case(&uses("C1", "1.0", "test-b"), MAIN, &all[..8]).ok();
+    case(&uses("C0", "1.0", "test-b"), MAIN, &all).no("E1003");
+
+    let mut many: Vec<Signed> = chain[..8].to_vec();
+    for i in 0..9 {
+        many.push(lib(&format!("N{i}"), "", "").sign("test-b"));
+    }
+    let list = |k: usize| -> (String, Vec<&Signed>) {
+        let u = many[7..k].iter().map(|l| uses(&l.dep.name, "1.0", "test-b")).collect();
+        (u, many[..k].iter().collect())
+    };
+    let (u, ls) = list(16);
+    case(&u, MAIN, &ls).ok();
+    let (u, ls) = list(17);
+    case(&u, MAIN, &ls).no("E1003");
+
+    let (a, b) = (small(1).sign("test-b"), small_v("1.2.0").sign("test-b"));
+    let mid = lib("Mid", &uses("Small", "1.0", "test-b"), "").needs(&[&a]).sign("test-a");
+    let u = uses("Mid", "1.0", "test-a") + &uses("Small", "1.0", "test-b");
+    case(&u, MAIN, &[&mid, &a]).ok();
+    case(&u, MAIN, &[&mid, &b]).no("E0701");
+    case(&u, MAIN, &[&mid, &a, &b]).no("E0701");
+}
+
+fn check(c: &[u8], p: &(Vec<u8>, Vec<u8>)) -> Result<String, segl_container::Error> {
+    verify(VerifyInput {
+        container: c,
+        policy: &p.0,
+        policy_sig: &p.1,
+        root_key: &fixtures::key_file("test-a.pair"),
+        target: None,
+        kind: BuildKind::Test,
+        registry: &Registry::embedded().unwrap(),
+    })
+}
+fn start(c: &[u8], p: &(Vec<u8>, Vec<u8>)) -> Result<segl_loader::Outcome, segl_loader::Refusal> {
+    segl_container::load::load_bytes(
+        VerifyInput {
+            container: c,
+            policy: &p.0,
+            policy_sig: &p.1,
+            root_key: &fixtures::key_file("test-a.pair"),
+            target: None,
+            kind: BuildKind::Test,
+            registry: &Registry::embedded().unwrap(),
+        },
+        &|| (),
+    )
+}
+fn signed_file(f: &Path, k: &str) -> Vec<u8> {
+    let (m, p) = fixtures::parts(&fs::read(f).unwrap());
+    fixtures::signed(k, &m, &p)
+}
+
+#[test]
+fn lib11_lib14_pack_verify_run_and_revoke() {
+    let t = small(1).sign("test-b");
+    let mid = lib("Mid", &format!("{}fn g() -> i32", uses("Small", "1.0", "test-b")), "fn g() -> i32 is\nreturn Small.f()\nend")
+        .needs(&[&t])
+        .sign("test-a");
+    let c = case(&uses("Mid", "1.0", "test-a"), "fn main() is\nassert(Mid.g() == 1)\nend", &[&mid, &t]);
+    let before = c.lock();
+    segl_compiler::native::build(&c.ok()).unwrap();
+    assert_eq!(c.lock(), before);
+    let rec_path = c.dir.join("app.build");
+    let rec = fs::read_to_string(&rec_path).unwrap();
+    for d in [&mid.dep, &t.dep] {
+        assert!(rec.contains(&format!("dependency = \"{} 1.0.0 {} {}\"\n", d.name, hex(&d.hash), upper(&d.signer))), "{rec}");
+    }
+    let cut = rec.lines().filter(|l| !l.contains("Small")).map(|l| format!("{l}\n")).collect::<String>();
+    for bad in [cut, rec.replace(&hex(&t.dep.hash), &"1".repeat(128))] {
+        fs::write(&rec_path, bad).unwrap();
+        let e = pack_project(&c.dir, BuildKind::Test).unwrap_err().to_string();
+        assert!(e.starts_with("E1102"), "{e}");
+    }
+    fs::write(&rec_path, &rec).unwrap();
+    let app = signed_file(&pack_project(&c.dir, BuildKind::Test).unwrap(), "test-a");
+    assert_eq!(dependencies(manifest_bytes(&app).unwrap()).unwrap(), vec![mid.dep.clone(), t.dep.clone()]);
+    let out = check(&app, good()).unwrap();
+    assert!(out.contains("Mid 1.0.0") && out.contains(&hex(&t.dep.hash)) && out.contains(&id("test-b")), "{out}");
+    assert!(out.contains("cannot prove"), "{out}");
+    match start(&app, good()) {
+        Err(segl_loader::Refusal::Sandbox(w)) => {
+            let _ = writeln!(std::io::stderr(), "NOT RUN: lib14 ({w})");
+        }
+        r => assert_eq!(r, Ok(segl_loader::Outcome::Exit(0))),
+    }
+    let rev = policy(&["test-b"]);
+    assert!(refused(deps::compile(&c.dir, &given_with(&rev, &c.libs)), "E0701").contains("L-POLICY"));
+    assert_eq!(check(&app, &rev).unwrap_err(), segl_container::Error::Policy);
+    assert!(matches!(start(&app, &rev), Err(segl_loader::Refusal::Verify { text, exit: 3 }) if text.starts_with("L-POLICY")));
+}
+
+#[test]
+fn j58_libraries_are_packed_strictly() {
+    let t = Tmp::new();
+    let d = t.project("library", "Talk", &format!("{W}fn say()"), "fn say() is\nend");
+    let b = fs::read(pack_project(&d, BuildKind::Test).unwrap()).unwrap();
+    let m = manifest_bytes(&b).unwrap();
+    assert!(m.windows(13).any(|w| w == b"console.write"));
+    assert!(pack_project(&d, BuildKind::Release).is_err());
+    let s = small(1).sign("test-b");
+    let d = t.project("library", "Mid", &uses("Small", "1.0", "test-b"), "");
+    assert!(pack_project(&d, BuildKind::Test).unwrap_err().to_string().starts_with("E1105"));
+    fs::write(d.join("segl.lock"), lock_text(&[s.dep.clone()])).unwrap();
+    let b = fs::read(pack_project(&d, BuildKind::Test).unwrap()).unwrap();
+    assert_eq!(dependencies(manifest_bytes(&b).unwrap()).unwrap(), vec![s.dep.clone()]);
+    for (spec, body) in [("requires net.connect", ""), ("", "bridge B\nend")] {
+        let d = t.project("library", "Bad", spec, body);
+        assert!(pack_project(&d, BuildKind::Test).unwrap_err().to_string().starts_with("E1104"));
+    }
+    let d = t.project("library", "Bad", "", "");
+    fs::create_dir(d.join("bridges")).unwrap();
+    fs::write(d.join("bridges/x"), "x").unwrap();
+    assert!(pack_project(&d, BuildKind::Test).is_err());
+    let d = t.project("library", "Bad", "", "");
+    fs::create_dir(d.join("assets")).unwrap();
+    std::os::unix::fs::symlink("../segl.toml", d.join("assets/x")).unwrap();
+    assert!(pack_project(&d, BuildKind::Test).is_err());
+    let d = t.project("library", "Bad", "", "");
+    fs::remove_file(d.join("bad.segl")).unwrap();
+    assert!(pack_project(&d, BuildKind::Test).is_err());
+}
+
+#[test]
+fn lib12_ownership_across_the_border() {
+    let c = with_kit(
+        "fn main() is\nend\ntest \"t\" is\nlet mut b := Kit.bag(String.from(\"abc\"))\nKit.grow(&mut b)\nassert(Kit.size(&b) == 4)\nassert(b.twice() == 8)\nassert(Kit.lend(&b).len() == 4)\nlet s := Kit.open(b)\nlet w := Kit.wrap(s)\nlet back := Kit.keep(w.take())\nassert(back.v.len() == 4)\nlet left := Kit.wrap(Kit.bag(String.from(12)))\nend",
+    );
+    assert!(agree(&c).iter().all(|f| f.is_empty()));
+    let p = c.ok().program;
+    let i = p.functions.iter().position(|f| f.kind == FnKind::Test).unwrap();
+    let tr = trace(&p, i).unwrap();
+    assert!(tr.allocations > 0 && tr.live == 0 && !tr.drops.is_empty(), "{tr:?}");
+    let exe = c.t.0.join("traced");
+    link_traced(&p, &[Entry(i)], &exe).unwrap();
+    let o = common::start(&mut Command::new(&exe)).unwrap();
+    assert!(o.status.success());
+    let got: Vec<String> = String::from_utf8(o.stderr).unwrap().lines().map(String::from).collect();
+    // Native code also names values that were moved away.
+    assert_eq!(tr.drops, ["b", "left", "back"]);
+    let mut rest = got.iter();
+    assert!(tr.drops.iter().all(|d| rest.any(|g| g == d)), "{got:?}");
+    in_main("let b := Kit.bag(String.new())\nlet _ := Kit.open(b)\nlet _ := Kit.size(&b)").no("E0301");
+    in_main("let mut b := Kit.bag(String.new())\nlet r := Kit.lend(&b)\nKit.grow(&mut b)\nlet _ := r.len()").no("E0302");
+    in_main("let b := Kit.bag(String.new())\nKit.grow(&mut b)").no("E0302");
+    with_kit("fn f() -> &String is\nlet b := Kit.bag(String.new())\nreturn Kit.lend(&b)\nend\nfn main() is\nend").no("E0303");
+}
+
+#[test]
+fn lib13_contracts_ranges_invariants_generics() {
+    let c = with_kit(
+        "type Mine is record\nn: i32\ninvariant n > 0\nend
+fn main() is
+end
+test \"ok\" is
+let l: Kit.Level := Kit.level(4)
+assert(l == 4)
+assert(Kit.Level.try_from(10).is_err())
+let s := Kit.Span { lo: 1, hi: 2 }
+assert(s.hi == 2 and Kit.span(1, 2) == s)
+match Kit.Mode.On(3) is
+when Kit.Mode.On(n) => assert(n == 3)
+when Kit.Mode.Off => assert(false)
+end
+let w: Kit.W<i32> := Kit.W.make(5)
+assert(w.v == 5)
+let e: Kit.E<i32> := Kit.E.Has(6)
+match e is
+when Kit.E.Has(n) => assert(n == 6)
+when Kit.E.Empty => assert(false)
+end
+let m := Kit.keep(Mine { n: 2 })
+assert(m.n == 2)
+end
+test \"pre\" is
+let _ := Kit.need(0)
+end
+test \"range\" is
+let _ := Kit.level(10)
+end
+test \"inv\" is
+let _ := Kit.span(2, 1)
+end
+test \"mine\" is
+let _ := Kit.keep(Mine { n: 0 })
+end",
+    );
+    let f = agree(&c);
+    assert_eq!(f[0], "");
+    assert!(f[1].starts_with("F-PRE Kit 1.0.0 kit.segl:"), "{}", f[1]);
+    assert!(f[2].starts_with("F-RANGE Kit"), "{}", f[2]);
+    assert!(f[3].starts_with("F-INVARIANT Kit"), "{}", f[3]);
+    assert!(f[4].starts_with("F-INVARIANT App"), "{}", f[4]);
+    in_main("let l: Kit.Level := 10").no("E0202");
+    // An error inside a library names the library's file.
+    let l = lib("Small", "fn f() -> i32", "fn f() -> i32 is\nreturn true\nend").sign("test-b");
+    let e = one(MAIN, &l).get().err().unwrap();
+    assert!(e[0].path.ends_with("small.segl") && e[0].line == 3, "{e:?}");
+}
+
+#[test]
+fn lib15_bridges_and_hardening() {
+    let mut l = small(1);
+    l.m.unsafe_bridges.push("B".into());
+    one(MAIN, &l.sign("test-b")).no("E0701");
+    let mut l = small(1);
+    l.hard = true;
+    one(MAIN, &l.sign("test-b")).no("E0701");
+    let mut l = small(1);
+    l.files.insert("bridges/x.rs".into(), vec![1]);
+    one(MAIN, &l.sign("test-b")).no("E0701");
+    let l = lib("Small", "", "bridge B\nend");
+    one(MAIN, &l.sign("test-b")).no("E0701");
+}
+
+#[test]
+fn lib16_both_checks_guard_the_border() {
+    let t = talker(W).sign("test-b");
+    let c = case(&format!("{W}{}{}", uses("Kit", "1.0", "test-b"), uses("Talk", "1.0", "test-b")), "fn main() is\nlet _ := Kit.need(1)\nTalk.say()\nend", &[kit(), &t]);
+    let good = c.ok().program;
+    let both = |p: &Program, what: &str| {
+        assert!(check_own(p).is_err(), "own: {what}");
+        assert!(recheck(p).is_err(), "recheck: {what}");
+    };
+    let f = |n: &str| good.functions.iter().position(|f| f.name == n).unwrap();
+    let mut p = good.clone();
+    p.shared.border.fns[f("Kit.need")].public = false;
+    both(&p, "private call");
+    let mut p = good.clone();
+    let d = p.defs.iter().position(|d| d.name == "Kit.Bag").unwrap();
+    let other = p.shared.border.fns[f("Talk.say")].unit;
+    p.shared.border.defs[d].unit = other;
+    both(&p, "private type");
+    let mut p = good.clone();
+    p.shared.border.units[other].permissions.clear();
+    both(&p, "permission");
+    let mut p = good.clone();
+    p.shared.border.units[0].uses.clear();
+    both(&p, "not used");
+}
+
+#[test]
+fn command_line() {
+    let l = small(1).sign("test-b");
+    let c = one("fn main() is\nend\ntest \"t\" is\nassert(Small.f() == 1)\nend", &l);
+    fs::remove_file(c.dir.join("segl.lock")).unwrap();
+    let p = c.t.file("p.cbor", &good().0);
+    c.t.file("p.cbor.sig", &good().1);
+    let k = c.t.file("k.pair", &fixtures::key_file("test-a.pair"));
+    let run = |cmd: &str| {
+        Command::new(env!("CARGO_BIN_EXE_seglc"))
+            .arg(cmd)
+            .arg(&c.dir)
+            .arg("--policy")
+            .arg(&p)
+            .arg("--root-key")
+            .arg(&k)
+            .arg("--library")
+            .arg(&c.libs[0])
+            .output()
+            .unwrap()
+    };
+    for cmd in ["lock", "check", "emit-sir", "test", "build"] {
+        let o = run(cmd);
+        assert!(o.status.success(), "{cmd}: {}", String::from_utf8_lossy(&o.stderr));
+    }
+    let o = Command::new(env!("CARGO_BIN_EXE_seglc")).arg("lock").arg(&c.dir).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+}

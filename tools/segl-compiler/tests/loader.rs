@@ -239,7 +239,6 @@ fn run5_other_containers_are_refused() {
     encode_text(&mut text, "H3");
     let cases = vec![
         t.remake(|_| (), |b| fill(b, "permissions", &map)),
-        t.remake(|_| (), |b| fill(b, "dependencies", &map)),
         t.remake(|_| (), |b| fill(b, "hardening_off", &text)),
         t.remake(|m| m.unsafe_bridges.push("B".into()), |b| b),
         t.remake(|m| m.kind = "service".into(), |b| b),
@@ -252,6 +251,10 @@ fn run5_other_containers_are_refused() {
         ),
         t.remake(|m| m.profile = "embedded".into(), |b| b),
     ];
+    // `N17`: a malformed dependency is refused earlier.
+    fs::write(t.sbx(), t.remake(|_| (), |b| fill(b, "dependencies", &map))).unwrap();
+    let r = go(&t.sbx(), &|| panic!("started"));
+    assert!(matches!(&r, Err(Refusal::Verify { text, .. }) if text.starts_with("L-MANIFEST")), "{r:?}");
     for c in cases {
         fs::write(t.sbx(), &c).unwrap();
         let r = go(&t.sbx(), &|| panic!("started"));

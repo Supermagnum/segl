@@ -8,7 +8,13 @@ use std::io::Read;
 use std::path::Path;
 
 pub const FORMAT: &str = "segl-build-2";
-pub const MAX_RECORD: u64 = 4096;
+pub const MAX_RECORD: u64 = 16384;
+const MAX_PLAIN: usize = 4096;
+/// `D13` and `N17`.
+#[allow(dead_code)]
+pub const MAX_DEPS: usize = 16;
+#[allow(dead_code)]
+pub const MAX_LOCK: u64 = 16384;
 const KEYS: [&str; 8] = [
     "format",
     "name",
@@ -29,6 +35,7 @@ pub struct Record {
     pub program_sha3_512: String,
     pub seglc: String,
     pub cranelift: String,
+    pub deps: Vec<Dep>,
 }
 
 pub fn hex(b: &[u8]) -> String {
@@ -41,7 +48,7 @@ pub fn sha3_512(b: &[u8]) -> [u8; 64] {
     out
 }
 
-fn semver(v: &str) -> bool {
+pub fn semver(v: &str) -> bool {
     let parts: Vec<&str> = v.split('.').collect();
     parts.len() == 3
         && parts.iter().all(|p| {
@@ -92,18 +99,22 @@ impl Record {
         ];
         match ok.iter().position(|x| !x) {
             Some(i) => Err(format!("build record has a bad {}", KEYS[i])),
-            None => Ok(()),
+            None => deps_ok(&self.deps).map_err(|m| format!("build record has a bad dependency: {m}")),
         }
     }
 
     #[allow(dead_code)]
     pub fn text(&self) -> Result<String, String> {
         self.check()?;
-        Ok(KEYS
+        let mut t: String = KEYS
             .iter()
             .zip(self.values())
             .map(|(k, v)| format!("{k} = \"{v}\"\n"))
-            .collect())
+            .collect();
+        for d in &self.deps {
+            t += &format!("dependency = \"{} {} {} {}\"\n", d.name, d.version, d.hash, d.signer);
+        }
+        Ok(t)
     }
 
     #[allow(dead_code)]
@@ -117,8 +128,20 @@ impl Record {
             .strip_suffix('\n')
             .ok_or_else(|| bad("no final line feed"))?;
         let lines: Vec<&str> = body.split('\n').collect();
-        if lines.len() != KEYS.len() {
+        if lines.len() < KEYS.len() {
             return Err(bad("wrong number of lines"));
+        }
+        if lines.len() == KEYS.len() && bytes.len() > MAX_PLAIN {
+            return Err(bad("too long"));
+        }
+        let mut deps = Vec::new();
+        for l in &lines[KEYS.len()..] {
+            let x = value(l, "dependency").ok_or_else(|| bad("wrong number of lines"))?;
+            let p: Vec<&str> = x.split(' ').collect();
+            let [name, version, hash, signer] = p[..] else {
+                return Err(bad("bad dependency"));
+            };
+            deps.push(Dep { name: name.into(), version: version.into(), hash: hash.into(), signer: signer.into() });
         }
         let mut v = Vec::new();
         for (k, l) in KEYS.iter().zip(lines) {
@@ -140,6 +163,7 @@ impl Record {
             program_sha3_512: v[5].clone(),
             seglc: v[6].clone(),
             cranelift: v[7].clone(),
+            deps,
         };
         r.check()?;
         Ok(r)
@@ -250,4 +274,141 @@ pub fn tree_hash(t: &Tree) -> [u8; 64] {
         out.extend(sha3_512(b));
     }
     sha3_512(&out)
+}
+
+/// One library in `segl.lock` (`D5`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dep {
+    pub name: String,
+    pub version: String,
+    pub hash: String,
+    pub signer: String,
+}
+
+#[allow(dead_code)]
+impl Dep {
+    pub fn numbers(&self) -> [u64; 3] {
+        numbers(&self.version)
+    }
+}
+
+#[allow(dead_code)]
+pub fn numbers(v: &str) -> [u64; 3] {
+    let mut out = [0; 3];
+    for (o, p) in out.iter_mut().zip(v.split('.')) {
+        *o = p.parse().unwrap_or(0);
+    }
+    out
+}
+
+#[allow(dead_code)]
+pub fn version_text(v: [u64; 3]) -> String {
+    format!("{}.{}.{}", v[0], v[1], v[2])
+}
+
+#[allow(dead_code)]
+pub fn unhex(s: &str) -> [u8; 64] {
+    let mut out = [0; 64];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = s.get(2 * i..2 * i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).unwrap_or(0);
+    }
+    out
+}
+
+pub fn name_ok(n: &str) -> bool {
+    n.len() <= 64
+        && n.starts_with(|c: char| c.is_ascii_alphabetic())
+        && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// `L12`.
+pub fn key_ok(v: &str) -> bool {
+    v.len() == 128 && v.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F'))
+}
+
+/// Whether version `v` fits the minimum `min` of a `use` clause (`D1`).
+#[allow(dead_code)]
+pub fn fits(min: &str, v: [u64; 3]) -> bool {
+    semver(&format!("{min}.0")) && {
+        let m = numbers(min);
+        v[0] == m[0] && v[1] >= m[1]
+    }
+}
+
+fn value<'a>(l: &'a str, k: &str) -> Option<&'a str> {
+    l.strip_prefix(k)?.strip_prefix(" = \"")?.strip_suffix('"')
+}
+
+fn deps_ok(ds: &[Dep]) -> Result<(), String> {
+    if ds.len() > MAX_DEPS {
+        return Err(format!("more than {MAX_DEPS} dependencies"));
+    }
+    for (i, d) in ds.iter().enumerate() {
+        if !name_ok(&d.name) {
+            return Err("bad name".into());
+        }
+        let what = if !semver(&d.version) {
+            "version"
+        } else if !digest(&d.hash) {
+            "manifest_sha3_512"
+        } else if !key_ok(&d.signer) {
+            "signer"
+        } else if i > 0 && ds[i - 1].name >= d.name {
+            "order or a duplicate name"
+        } else {
+            continue;
+        };
+        return Err(format!("{} has a bad {what}", d.name));
+    }
+    Ok(())
+}
+
+const LOCK_KEYS: [&str; 4] = ["name", "version", "manifest_sha3_512", "signer"];
+
+/// `D14`.
+#[allow(dead_code)]
+pub fn lock_text(ds: &[Dep]) -> Result<String, String> {
+    deps_ok(ds)?;
+    let parts: Vec<String> = ds
+        .iter()
+        .map(|d| {
+            let mut t = String::from("[[dependency]]\n");
+            for (k, v) in LOCK_KEYS.iter().zip([&d.name, &d.version, &d.hash, &d.signer]) {
+                t += &format!("{k} = \"{v}\"\n");
+            }
+            t
+        })
+        .collect();
+    Ok(parts.join("\n"))
+}
+
+#[allow(dead_code)]
+pub fn parse_lock(bytes: &[u8]) -> Result<Vec<Dep>, String> {
+    let bad = |m: &str| format!("segl.lock is damaged: {m}");
+    if bytes.len() as u64 > MAX_LOCK {
+        return Err(bad("too long"));
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| bad("not UTF-8"))?;
+    let body = text.strip_suffix('\n').ok_or_else(|| bad("no entries or no final line feed"))?;
+    let lines: Vec<&str> = body.split('\n').collect();
+    let mut out = Vec::new();
+    for (n, part) in lines.chunks(6).enumerate() {
+        let at = n * 6 + 1;
+        if part[0] != "[[dependency]]" {
+            return Err(bad(&format!("line {at} is not [[dependency]]")));
+        }
+        let mut v = Vec::new();
+        for (i, k) in LOCK_KEYS.iter().enumerate() {
+            let x = part.get(i + 1).and_then(|l| value(l, k));
+            v.push(x.ok_or_else(|| bad(&format!("line {} is not {k}", at + i + 1)))?.to_string());
+        }
+        if part.len() == 6 && (!part[5].is_empty() || lines.len() == n * 6 + 6) {
+            return Err(bad(&format!("line {} is unexpected", at + 5)));
+        }
+        let mut v = v.into_iter();
+        let mut next = || v.next().unwrap_or_default();
+        out.push(Dep { name: next(), version: next(), hash: next(), signer: next() });
+    }
+    deps_ok(&out).map_err(|m| bad(&m))?;
+    Ok(out)
 }

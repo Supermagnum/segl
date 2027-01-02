@@ -4,7 +4,7 @@ use crate::container::{parse_header, parse_signatures};
 use crate::error::{Error, Result};
 use crate::format::{upper, Entry, Id, Pair};
 use crate::keys::{embedded_test_keys, is_listed_test_key, TestKey};
-use crate::manifest::parse_manifest;
+use crate::manifest::{dependencies, describe_deps, parse_manifest, DepEntry, Manifest};
 use crate::openpgp;
 use crate::policy::{matching_rule, parse_policy};
 use crate::registry::{AlgStatus, BuildKind, Registry};
@@ -27,11 +27,31 @@ pub struct VerifyInput<'a> {
     pub registry: &'a Registry,
 }
 
+fn report(v: Verified<'_>) -> String {
+    let mut out = "accepted\ncontainer rollback check not done\npolicy rollback check not done\ndependencies not done\nsource_hash not checked\n".to_string();
+    out += &describe_deps(&v.deps);
+    out
+}
+
 pub fn verify(input: VerifyInput<'_>) -> Result<String> {
-    verify_inner(input, true)
+    verify_inner(input, true).map(report)
 }
 
 pub fn verify_without_target(input: VerifyInput<'_>) -> Result<String> {
+    verify_inner(input, false).map(report)
+}
+
+/// What was verified, taken from the same bytes (`D9`, `J56`).
+pub struct Verified<'a> {
+    pub manifest: Manifest,
+    pub manifest_bytes: &'a [u8],
+    pub signers: Vec<Id>,
+    pub deps: Vec<DepEntry>,
+    pub files: Vec<(String, &'a [u8])>,
+}
+
+/// Steps 1 to 7, for a library that `seglc` compiles.
+pub fn verify_library(input: VerifyInput<'_>) -> Result<Verified<'_>> {
     verify_inner(input, false)
 }
 
@@ -86,7 +106,7 @@ fn both_parts(_: &Entry, _: &Pair, _: &openpgp::Signature<'_>, _: (&str, &str), 
     Err(Error::Sig)
 }
 
-fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<String> {
+fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<Verified<'_>> {
     use crate::format::{CONTAINER_ECDSA, CONTAINER_XMSS, POLICY_ECDSA, POLICY_XMSS};
     // Step 1
     let header = parse_header(input.container)?;
@@ -157,10 +177,18 @@ fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<String> {
         }
     }
 
-    Ok(
-        "accepted\ncontainer rollback check not done\npolicy rollback check not done\ndependencies not done\nsource_hash not checked\n"
-            .to_string(),
-    )
+    // `L26`.
+    let deps = dependencies(manifest_bytes)?;
+    if deps.iter().any(|d| policy.revoked.contains(&d.signer)) {
+        return Err(Error::Policy);
+    }
+
+    let payload = slice(input.container, header.payload_off, header.payload_len)?;
+    let mut files = Vec::new();
+    for f in &manifest.files {
+        files.push((f.path.clone(), slice(payload, f.offset, f.size)?));
+    }
+    Ok(Verified { manifest, manifest_bytes, signers: counted, deps, files })
 }
 
 fn expected_purpose(kind: BuildKind) -> &'static str {

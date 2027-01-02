@@ -11,13 +11,18 @@ pub fn check_own(prog: &Program) -> Result<(), Vec<Error>> {
         let m = "a secret cannot be Copy or hold this type";
         return Err(vec![Error::new("E0201", m, prog.path.clone(), p.line, p.column)]);
     }
+    if let Err((code, msg, pos)) = border(prog) {
+        let (path, line) = prog.place_of(pos);
+        return Err(vec![Error::new(code, msg, path, line, pos.column)]);
+    }
     for f in &prog.functions {
         if let Err((code, msg, pos)) = check_fn(prog, f) {
+            let (path, line) = prog.place_of(pos);
             errs.push(Error::new(
                 code,
                 msg,
-                prog.path.clone(),
-                pos.line,
+                path,
+                line,
                 pos.column,
             ));
         }
@@ -35,6 +40,137 @@ pub fn check_one(prog: &Program, i: usize) -> Result<(), (&'static str, String, 
 }
 
 type Fail = (&'static str, String, Pos);
+
+/// `J63`: calls, access and permissions across the border between containers.
+fn border(prog: &Program) -> Result<(), Fail> {
+    let b = &prog.shared.border;
+    if b.units.is_empty() && b.fns.is_empty() && b.defs.is_empty() {
+        return Ok(());
+    }
+    let fail = |code, m: &str, p| Err((code, m.to_string(), p));
+    let top = Pos { line: 1, column: 1 };
+    let n = b.units.len();
+    if n == 0
+        || b.fns.len() != prog.functions.len()
+        || b.defs.len() != prog.defs.len()
+        || b.fns.iter().any(|o| o.unit >= n)
+        || b.defs.iter().any(|o| o.unit >= n)
+        || b.units.iter().enumerate().any(|(i, u)| u.uses.iter().any(|&x| x == 0 || x == i || x >= n))
+        || b.units[0].permissions != prog.shared.permissions
+    {
+        return fail("E0201", "malformed table of containers", top);
+    }
+    for u in &b.units {
+        for &x in &u.uses {
+            if b.units[x].permissions.iter().any(|g| !u.permissions.contains(g))
+            {
+                return fail("E0603", "a permission of a library is missing", top);
+            }
+        }
+    }
+    let closed = |t: &Ty, here: usize| matches!(t, Ty::Def(d) if b.defs.get(*d).is_some_and(|o| o.closed && o.unit != here));
+    fn holds(prog: &Program, t: &Ty, here: usize, depth: u32) -> bool {
+        let Ty::Def(d) = t else { return false };
+        let o = prog.shared.border.defs[*d];
+        if o.closed && o.unit != here {
+            return true;
+        }
+        if depth > 64 {
+            return true;
+        }
+        match &prog.defs[*d].kind {
+            DefKind::Record { fields, .. } => fields.iter().any(|f| holds(prog, &f.1, here, depth + 1)),
+            DefKind::Enum { variants } => {
+                variants.iter().any(|v| v.1.iter().any(|f| holds(prog, f, here, depth + 1)))
+            }
+            DefKind::Range { .. } | DefKind::New { .. } => false,
+        }
+    }
+    for (f, o) in prog.functions.iter().zip(&b.fns) {
+        let here = o.unit;
+        let inv = f.kind == FnKind::Invariant;
+        if here > 0 && !matches!(f.kind, FnKind::User | FnKind::Invariant) {
+            return fail("E0201", "this kind of function cannot come from a library", f.pos);
+        }
+        for i in f.blocks.iter().flat_map(|b| &b.insts) {
+            let k = &i.kind;
+            if let InstKind::Call { callee, .. } = k {
+                match callee {
+                    Callee::Fn(t) | Callee::Locked(_, t) => {
+                        let to = b.fns[*t];
+                        if prog.functions[*t].kind != FnKind::Invariant && to.unit != here {
+                            if !to.public {
+                                return fail("E0101", "call of a private function of another container", i.pos);
+                            }
+                            if !b.units[here].uses.contains(&to.unit) {
+                                return fail("E0101", "call into a container that is not used", i.pos);
+                            }
+                        }
+                    }
+                    Callee::Sys(Sys::Io(op, area)) => {
+                        if let Some(id) = op.permission() {
+                            let g = Grant { id: id.into(), area: op.has_area().then(|| area.clone()) };
+                            if !b.units[here].permissions.contains(&g) {
+                                return fail("E0601", "the container of this call has no such permission", i.pos);
+                            }
+                        }
+                    }
+                    Callee::Sys(Sys::Send(_) | Sys::Receive(_) | Sys::Select(_)) if here > 0 => {
+                        return fail("E0201", "a library cannot use channels", i.pos);
+                    }
+                    Callee::Sys(Sys::Now | Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_))
+                    | Callee::Builtin(_) => {}
+                }
+            }
+            if inv {
+                continue;
+            }
+            let places = k.ops().into_iter().filter_map(|o| o.place()).chain(k.dst()).chain(k.inspected());
+            for p in places {
+                for j in 0..p.proj.len() {
+                    let q = Place { slot: p.slot, proj: p.proj[..j].to_vec() };
+                    if prog.place_ty(f, &q).is_some_and(|t| closed(&t, here)) {
+                        return fail("E0101", "access to a private type of another container", i.pos);
+                    }
+                }
+            }
+            let opened = match k {
+                InstKind::Make { dst, .. } => Some(dst),
+                InstKind::IsVariant { place, .. } => Some(place),
+                InstKind::Cmp { a, .. } => {
+                    if a.place().and_then(|p| prog.place_ty(f, p)).is_some_and(|t| holds(prog, &t, here, 0)) {
+                        return fail("E0201", "comparison of a private type of another container", i.pos);
+                    }
+                    None
+                }
+                InstKind::Assign { .. }
+                | InstKind::Borrow { .. }
+                | InstKind::Slice { .. }
+                | InstKind::Len { .. }
+                | InstKind::Arith { .. }
+                | InstKind::Float { .. }
+                | InstKind::Not { .. }
+                | InstKind::Convert { .. }
+                | InstKind::Call { .. }
+                | InstKind::Drop { .. }
+                | InstKind::End { .. }
+                | InstKind::CheckRange { .. }
+                | InstKind::CheckOverflow { .. }
+                | InstKind::CheckDivZero { .. }
+                | InstKind::CheckBounds { .. }
+                | InstKind::Check { .. }
+                | InstKind::Jump(_)
+                | InstKind::Branch { .. }
+                | InstKind::Return(_)
+                | InstKind::Fault(_) => None,
+            };
+            if opened.and_then(|p| prog.place_ty(f, p)).is_some_and(|t| closed(&t, here)) {
+                return fail("E0101", "access to a private type of another container", i.pos);
+            }
+        }
+    }
+    Ok(())
+}
 
 /// A borrowed place. The path stops at the first index (`M29`).
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]

@@ -13,7 +13,11 @@ use crate::sir::*;
 mod conc;
 #[path = "generic.rs"]
 mod generic;
+#[path = "units.rs"]
+mod units;
 pub use conc::Conc;
+#[cfg(feature = "test-signing")]
+pub use units::{check_units, uses_of};
 pub use generic::{Env, Extra, Gen};
 
 pub struct E {
@@ -52,6 +56,32 @@ pub fn check_source(src: Source) -> Result<Checked, Vec<Error>> {
     } else {
         src.spec_path.clone()
     };
+    let mut cx = new_cx(&src);
+    let mut errs: Vec<Error> = Vec::new();
+    let mut at = main_path.clone();
+    let r = cx.run(&src, &mut at, &mut errs);
+    if let Err(e) = r {
+        errs.push(Error::new(e.code, e.msg, at, e.pos.line, e.pos.column));
+    }
+    if !errs.is_empty() {
+        let sp = src.spec_path.clone();
+        errs.sort_by_key(|e| (e.path != sp, e.line, e.column));
+        return Err(errs);
+    }
+    Ok(Checked {
+        program: cx.prog,
+        targets: src.targets,
+        dir: src.dir,
+        read: src.read,
+    })
+}
+
+fn new_cx(src: &Source) -> Cx {
+    let main_path = if src.body.is_some() {
+        src.body_path.clone()
+    } else {
+        src.spec_path.clone()
+    };
     let any = src.spec.as_ref().or(src.body.as_ref());
     let name = any.map(|f| f.name.clone()).unwrap_or_default();
     let version = src
@@ -63,7 +93,7 @@ pub fn check_source(src: Source) -> Result<Checked, Vec<Error>> {
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_default();
-    let mut cx = Cx {
+    Cx {
         prog: Program {
             name,
             version,
@@ -89,24 +119,8 @@ pub fn check_source(src: Source) -> Result<Checked, Vec<Error>> {
         inv_base: 0,
         gen: Gen::default(),
         conc: Conc::default(),
-    };
-    let mut errs: Vec<Error> = Vec::new();
-    let mut at = main_path.clone();
-    let r = cx.run(&src, &mut at, &mut errs);
-    if let Err(e) = r {
-        errs.push(Error::new(e.code, e.msg, at, e.pos.line, e.pos.column));
+        units: units::Units::default(),
     }
-    if !errs.is_empty() {
-        let sp = src.spec_path.clone();
-        errs.sort_by_key(|e| (e.path != sp, e.line, e.column));
-        return Err(errs);
-    }
-    Ok(Checked {
-        program: cx.prog,
-        targets: src.targets,
-        dir: src.dir,
-        read: src.read,
-    })
 }
 
 #[derive(Clone)]
@@ -117,6 +131,8 @@ pub struct Sig {
     pub ret: Ty,
     pub ret_from: Option<usize>,
     pub public: bool,
+    /// The type of the `impl` that holds this method.
+    pub owner: Option<String>,
     pub decl: FnDecl,
 }
 
@@ -137,6 +153,7 @@ pub struct Cx {
     inv_base: usize,
     pub gen: Gen,
     pub conc: Conc,
+    pub units: units::Units,
 }
 
 const BUILTINS: &[&str] = &[
@@ -409,6 +426,11 @@ fn delta_ok(e: &Expr) -> bool {
 
 impl Cx {
     fn run(&mut self, src: &Source, at: &mut String, errs: &mut Vec<Error>) -> R<()> {
+        self.declare(src, at)?;
+        self.bodies(at, errs)
+    }
+
+    fn declare(&mut self, src: &Source, at: &mut String) -> R<()> {
         let empty: Vec<Decl> = vec![];
         let spec_decls = src.spec.as_ref().map(|f| &f.decls).unwrap_or(&empty);
         let body_decls = src.body.as_ref().map(|f| &f.decls).unwrap_or(&empty);
@@ -451,7 +473,14 @@ impl Cx {
                         return unsupported("encrypted disks are planned (DK20)", *pos)
                     }
                     Clause::Requires(p) => self.add_permission(p, *pos)?,
-                    Clause::Use { .. } => return unsupported("dependencies", *pos),
+                    Clause::Use { .. } if self.many() => {}
+                    Clause::Use { name, .. } => {
+                        return if cfg!(feature = "test-signing") {
+                            unsupported(&format!("dependencies without --policy, --root-key and --library for {name}"), *pos)
+                        } else {
+                            unsupported("dependencies need a test build of seglc, because release signatures do not exist", *pos)
+                        }
+                    }
                 }
             }
         }
@@ -600,9 +629,10 @@ impl Cx {
                 Decl::Type(t) if !t.generics.is_empty() => {
                     if let TypeDef::Enum(vs) = &t.def {
                         for (i, v) in vs.iter().enumerate() {
+                            let key = self.variant_key(&t.name, &v.name);
                             self.gen
                                 .variants
-                                .entry(v.name.clone())
+                                .entry(key)
                                 .or_default()
                                 .push((t.name.clone(), i));
                         }
@@ -657,6 +687,7 @@ impl Cx {
         }
         for id in 0..self.prog.defs.len() {
             *at = path_of(&self.prog.defs[id].name);
+            self.gen.def_paths.insert(id, at.clone());
             self.resolve_def(id)?;
         }
         for id in 0..self.prog.defs.len() {
@@ -886,6 +917,7 @@ impl Cx {
                                 .is_some_and(|t| spec_names.contains_key(t.as_str()));
                         let mut sig = self.signature(f, Some(Ty::Def(id)), p)?;
                         sig.name = format!("{}.{}", self.prog.defs[id].name, f.sig.name);
+                        sig.owner = Some(self.prog.defs[id].name.clone());
                         self.methods.insert(key, self.sigs.len());
                         self.sigs.push(sig);
                     }
@@ -947,6 +979,12 @@ impl Cx {
                 tests.push(t);
             }
         }
+        self.keep_tests(tests);
+        Ok(())
+    }
+
+    fn bodies(&mut self, at: &mut String, errs: &mut Vec<Error>) -> R<()> {
+        let (tests, lib_tests) = self.kept_tests();
         let mut push =
             |e: E, path: &str| errs.push(Error::new(e.code, e.msg, path, e.pos.line, e.pos.column));
         let n = self.sigs.len();
@@ -966,6 +1004,12 @@ impl Cx {
                 Err(e) => push(e, at),
             }
         }
+        // Tests of a used library are checked but not run (`D19`).
+        for t in &lib_tests {
+            if let Err(e) = lower::test(self, t) {
+                push(e, at);
+            }
+        }
         // Check every invariant even when no function uses it.
         for (id, _) in self.invs.clone() {
             self.invariant_fn(&Ty::Def(id));
@@ -976,8 +1020,8 @@ impl Cx {
                 Ok(f) => extra.push(f),
                 Err(e) => {
                     let p = match &self.gen.extra[k] {
-                        Extra::Inv(Ty::Def(d)) if !self.gen.of.contains_key(d) => {
-                            path_of(&self.prog.defs[*d].name)
+                        Extra::Inv(Ty::Def(d)) if !self.gen.of.contains_key(d) && !self.many() => {
+                            self.gen.def_paths.get(d).cloned().unwrap_or_else(|| at.clone())
                         }
                         _ => at.clone(),
                     };
@@ -1123,6 +1167,7 @@ impl Cx {
             ret,
             ret_from,
             public,
+            owner: None,
             decl: f.clone(),
         })
     }
@@ -1198,8 +1243,9 @@ impl Cx {
                         fs.push(self.member(ty)?);
                     }
                     if !self.gen.of.contains_key(&id) {
+                        let key = self.variant_key(&t.name, &v.name);
                         self.variants
-                            .entry(v.name.clone())
+                            .entry(key)
                             .or_default()
                             .push((id, out.len()));
                     }

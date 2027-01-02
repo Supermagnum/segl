@@ -390,6 +390,77 @@ pub struct Shared {
     pub channels: Vec<Channel>,
     /// The `requires` clauses of the container (`A8`, `A9`).
     pub permissions: Vec<Grant>,
+    /// Empty when the program has no libraries.
+    pub border: Border,
+}
+
+/// Which container each function and type comes from (`J63`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Border {
+    /// The container being built comes first.
+    pub units: Vec<Unit>,
+    pub fns: Vec<Origin>,
+    pub defs: Vec<DefOrigin>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Unit {
+    pub name: String,
+    pub version: String,
+    pub file: String,
+    /// Paths of the specification and body files, for compile errors.
+    pub spec_path: String,
+    pub body_path: String,
+    /// SHA3-512 of the manifest and the key identifier, for the build record.
+    pub hash: String,
+    pub signer: String,
+    pub uses: Vec<usize>,
+    pub permissions: Vec<Grant>,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Origin {
+    pub unit: usize,
+    pub public: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DefOrigin {
+    pub unit: usize,
+    /// The content is closed outside `unit`.
+    pub closed: bool,
+}
+
+/// Bits of `Pos::line` above this name the container and file of a library.
+pub const LINE_BITS: u32 = 22;
+
+/// The container a position belongs to.
+pub fn unit_of(p: Pos) -> usize {
+    (p.line >> (LINE_BITS + 1)) as usize
+}
+
+pub fn line_of(p: Pos) -> u32 {
+    p.line & ((1 << LINE_BITS) - 1)
+}
+
+pub fn unit_pos(p: Pos, unit: usize, spec: bool) -> Pos {
+    if unit == 0 {
+        return p;
+    }
+    Pos { line: p.line | ((unit as u32) << (LINE_BITS + 1)) | ((spec as u32) << LINE_BITS), column: p.column }
+}
+
+impl Program {
+    /// Path and line of a position for a compile error.
+    pub fn place_of(&self, p: Pos) -> (String, u32) {
+        match self.shared.border.units.get(unit_of(p)) {
+            Some(u) if unit_of(p) > 0 => {
+                let spec = p.line & (1 << LINE_BITS) != 0;
+                (if spec { u.spec_path.clone() } else { u.body_path.clone() }, line_of(p))
+            }
+            _ => (self.path.clone(), line_of(p)),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -617,7 +688,7 @@ impl Program {
     }
     /// Whether a call may stand in a function of this kind.
     pub fn io_allowed(&self, op: IoOp, area: &str, kind: FnKind) -> bool {
-        if self.kind != Kind::Program || area_ok(area) != op.has_area() {
+        if !matches!(self.kind, Kind::Program | Kind::Library) || area_ok(area) != op.has_area() {
             return false;
         }
         if !op.has_area() && !area.is_empty() {
@@ -987,6 +1058,9 @@ impl Program {
         Some(t)
     }
     pub fn fault_text(&self, code: Fault, pos: Pos) -> String {
+        if let Some(u) = self.shared.border.units.get(unit_of(pos)).filter(|_| unit_of(pos) > 0) {
+            return format!("{} {} {} {}:{}:{}", code.name(), u.name, u.version, u.file, line_of(pos), pos.column);
+        }
         format!(
             "{} {} {} {}:{}:{}",
             code.name(),
@@ -1531,6 +1605,18 @@ impl Program {
     pub fn display(&self) -> String {
         let mut o = String::new();
         let _ = writeln!(o, "container {} {}", self.name, self.version);
+        let b = &self.shared.border;
+        for (i, u) in b.units.iter().enumerate() {
+            let _ = writeln!(o, "unit #{i} {} {} uses {:?} {} {}", u.name, u.version, u.uses, u.hash, u.signer);
+            if i > 0 {
+                for x in &u.permissions {
+                    let _ = writeln!(o, "unit #{i} permission {} {}", x.id, x.area.as_deref().unwrap_or(""));
+                }
+            }
+        }
+        for (d, x) in self.defs.iter().zip(&b.defs) {
+            let _ = writeln!(o, "unit #{} type {}{}", x.unit, d.name, if x.closed { " closed" } else { "" });
+        }
         for d in &self.defs {
             let body = match &d.kind {
                 DefKind::Range { base, lo, hi } => format!(
@@ -1562,7 +1648,7 @@ impl Program {
             let _ = writeln!(
                 o,
                 "type {} = {body}  -- {}:{}",
-                d.name, d.pos.line, d.pos.column
+                d.name, line_of(d.pos), d.pos.column
             );
         }
         for (i, x) in self.shared.objects.iter().enumerate() {
@@ -1610,14 +1696,17 @@ impl Program {
                 .enumerate()
                 .map(|(n, s)| format!("_{n}: {}", self.ty_name(&s.ty)))
                 .collect();
+            if let Some(x) = b.fns.get(i) {
+                let _ = write!(o, "\nunit #{} {} @{i}", x.unit, if x.public { "public" } else { "private" });
+            }
             let _ = writeln!(
                 o,
                 "\nfn @{i} {:?}({}) -> {}  -- {}:{}:{}",
                 f.name,
                 ps.join(", "),
                 self.ty_name(&f.ret),
-                self.file,
-                f.pos.line,
+                b.units.get(unit_of(f.pos)).map_or(&self.file, |u| &u.file),
+                line_of(f.pos),
                 f.pos.column
             );
             for (n, s) in f.slots.iter().enumerate().skip(f.params) {
@@ -1626,7 +1715,7 @@ impl Program {
                     "  _{n}: {}  -- {} {}:{}",
                     self.ty_name(&s.ty),
                     s.name,
-                    s.pos.line,
+                    line_of(s.pos),
                     s.pos.column
                 );
             }
@@ -1637,7 +1726,7 @@ impl Program {
                         o,
                         "    {}  -- {}:{}",
                         self.inst_text(ins),
-                        ins.pos.line,
+                        line_of(ins.pos),
                         ins.pos.column
                     );
                 }

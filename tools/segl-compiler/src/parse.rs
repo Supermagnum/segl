@@ -1803,7 +1803,16 @@ impl Parser {
             return Ok(self.expr(pos, ExprKind::Array(es)));
         }
         if matches!(self.kind(), Some(Kind::Name(_))) {
-            let name = self.eat_name()?;
+            let mut name = self.eat_name()?;
+            if self.check_sym(".") {
+                // A record of a library (`D15`).
+                let save = self.i;
+                self.bump();
+                match self.eat_name() {
+                    Ok(n) if self.check_sym("{") => name = format!("{name}.{n}"),
+                    _ => self.i = save,
+                }
+            }
             if self.check_sym("{") {
                 self.enter()?;
                 self.bump();

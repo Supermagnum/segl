@@ -68,6 +68,7 @@ pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
     let mut out = String::from(
         "accepted\ncontainer rollback check not done\npolicy rollback check not done\ndependencies not done\n",
     );
+    out.push_str(&crate::manifest::describe_deps(&crate::manifest::dependencies(manifest_bytes)?));
     out.push_str("the result is true only for the moment of the check\n");
     out.push_str("the files match what the publisher signed\n");
     out.push_str("this does not show that the code is good\n");

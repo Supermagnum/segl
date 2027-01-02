@@ -255,7 +255,7 @@ fn run4_run5_refusals_start_nothing() {
         |a| a.kind = "library".into(),
         |a| a.profile = "embedded".into(),
         |a| a.permissions = 1,
-        |a| a.dependencies = 1,
+        |a| a.dependencies = 17,
         |a| a.bridges = 1,
         |a| a.hardening_off = 1,
         |a| a.builds = 2,

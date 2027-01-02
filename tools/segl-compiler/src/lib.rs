@@ -7,6 +7,8 @@ mod ast;
 mod build_record;
 mod check;
 mod codegen;
+#[cfg(feature = "test-signing")]
+pub mod deps;
 mod error;
 mod interp;
 #[path = "../../segl-rt/src/io.rs"]
@@ -71,7 +73,10 @@ pub fn on_big_stack<T: Send>(
 
 /// Checks types, lowers to SIR, checks the SIR and checks ownership.
 pub fn compile(path: &Path) -> Result<Checked, Vec<Error>> {
-    let c = check_path(path)?;
+    finish(check_path(path)?)
+}
+
+fn finish(c: Checked) -> Result<Checked, Vec<Error>> {
     check_sir(&c.program)?;
     on_big_stack(|| check_own(&c.program))?;
     on_big_stack(|| recheck(&c.program))?;

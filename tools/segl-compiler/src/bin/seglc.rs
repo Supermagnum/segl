@@ -12,6 +12,10 @@ fn usage(m: &str) -> ExitCode {
     eprintln!("usage: seglc check|emit-sir|test|build <folder or file>");
     eprintln!("       seglc new <name>");
     eprintln!("       seglc check --previous <specification file> <folder or file>");
+    if cfg!(feature = "test-signing") {
+        eprintln!("       seglc check|emit-sir|test|build|lock <folder> --policy <p> --root-key <k> --library <file>...");
+        eprintln!("       seglc lock also takes --allow-new-signer <name> and --allow-downgrade <name>");
+    }
     ExitCode::from(2)
 }
 
@@ -34,6 +38,12 @@ fn main() -> ExitCode {
         }
         eprintln!("{p}:1:1: not supported yet: {what}");
         return ExitCode::from(1);
+    }
+    if let [cmd, path, rest @ ..] = args.as_slice() {
+        let libs = rest.first().is_some_and(|o| matches!(o.as_str(), "--policy" | "--root-key" | "--library"));
+        if cmd == "lock" || libs {
+            return with_libraries(cmd, path, rest);
+        }
     }
     let (cmd, path, previous) = match args.as_slice() {
         [cmd, path] => (cmd, path, None),
@@ -60,10 +70,65 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     }
-    let checked = match compile(Path::new(path)) {
-        Ok(c) => c,
+    match compile(Path::new(path)) {
+        Ok(c) => run(cmd, path, previous, c, &[]),
+        Err(e) => print_errs(&e),
+    }
+}
+
+#[cfg(not(feature = "test-signing"))]
+fn with_libraries(_: &str, path: &str, _: &[String]) -> ExitCode {
+    eprintln!("{path}:1:1: not supported yet: dependencies need a test build of seglc, because release signatures do not exist");
+    ExitCode::from(1)
+}
+
+#[cfg(feature = "test-signing")]
+fn with_libraries(cmd: &str, path: &str, rest: &[String]) -> ExitCode {
+    use segl_compiler::deps::{self, Given, Relock};
+    if !matches!(cmd, "check" | "emit-sir" | "test" | "build" | "lock") {
+        return usage("unknown command");
+    }
+    let (mut policy, mut root) = (None, None);
+    let mut libs = Vec::new();
+    let mut allow = Relock::default();
+    for pair in rest.chunks(2) {
+        let [o, v] = pair else { return usage("an option has no value") };
+        match o.as_str() {
+            "--policy" if policy.is_none() => policy = Some(v),
+            "--root-key" if root.is_none() => root = Some(v),
+            "--library" => libs.push(v.into()),
+            "--allow-new-signer" if cmd == "lock" => allow.new_signer.push(v.clone()),
+            "--allow-downgrade" if cmd == "lock" => allow.downgrade.push(v.clone()),
+            _ => return usage("unknown or repeated option"),
+        }
+    }
+    let (Some(policy), Some(root)) = (policy, root) else {
+        return usage("--policy and --root-key are required");
+    };
+    if !Path::new(path).exists() {
+        eprintln!("{path}: no such file or folder");
+        return ExitCode::from(2);
+    }
+    let given = match Given::read(policy, root, libs) {
+        Ok(g) => g,
         Err(e) => return print_errs(&e),
     };
+    if cmd == "lock" {
+        return match deps::lock(Path::new(path), &given, &allow) {
+            Ok(f) => {
+                println!("wrote {}", f.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => print_errs(&e),
+        };
+    }
+    match deps::compile(Path::new(path), &given) {
+        Ok(c) => run(cmd, path, None, c, rest),
+        Err(e) => print_errs(&e),
+    }
+}
+
+fn run(cmd: &str, path: &str, previous: Option<&String>, checked: segl_compiler::Checked, rest: &[String]) -> ExitCode {
     if cmd == "build" {
         return match segl_compiler::native::build(&checked) {
             Ok(out) => {
@@ -90,10 +155,10 @@ fn main() -> ExitCode {
         print!("{}", prog.display());
         return ExitCode::SUCCESS;
     }
-    cmd_test(path, &prog)
+    cmd_test(path, &prog, rest)
 }
 
-fn cmd_test(path: &str, prog: &Program) -> ExitCode {
+fn cmd_test(path: &str, prog: &Program, rest: &[String]) -> ExitCode {
     if let Ok(name) = env::var("SEGLC_TEST") {
         return match run_one(prog, &name) {
             Ok(r) if r.ok => ExitCode::SUCCESS,
@@ -125,6 +190,7 @@ fn cmd_test(path: &str, prog: &Program) -> ExitCode {
     for name in tests {
         match Command::new(&exe)
             .args(["test", path])
+            .args(rest)
             .env("SEGLC_TEST", name)
             .output()
         {

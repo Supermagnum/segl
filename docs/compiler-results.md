@@ -19,6 +19,7 @@ Every crate and its licence is listed in `docs/decisions.md`.
 ```sh
 cd tools/segl-compiler
 cargo test --locked
+cargo test --locked --features test-signing --test libraries
 ```
 
 The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tools/segl-rt` and `tools/segl-loader` has a `// SAFETY:` comment (`R4`).
@@ -42,10 +43,11 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/recheck.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
 | `tools/segl-compiler/tests/secret.rs` | 9 | 9 |
-| `tools/segl-compiler/tests/suite.rs` | 18 | 18 |
+| `tools/segl-compiler/tests/suite.rs` | 19 | 19 |
 | `tools/segl-compiler/tests/tasks.rs` | 11 | 11 |
+| `tools/segl-compiler/tests/libraries.rs` | 16 | 16 |
 
-All 141 Rust tests passed. None was ignored. One test in `io.rs` only serves as a child process for the others.
+All 158 Rust tests passed. None was ignored. One test in `io.rs` only serves as a child process for the others.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them, except native programs with tasks (see Other limits). A test with its `drop` removed is caught.
@@ -102,7 +104,7 @@ No example needs an unsupported feature. `examples/first_program`, `examples/not
 | RUN-2 | `main` returns `Err` | Exit code 1 | Exit code 1 |
 | RUN-3 | `main` faults | Exit code 1 and the fault report | Exit code 1 and the fault report |
 | RUN-4 | Any container that `verify` refuses | Same code, nothing started | Same code, nothing started |
-| RUN-5 | Container with a permission that `J38` does not accept, a dependency or a bridge, or a service or library | Exit code 2, nothing started | Exit code 2, nothing started |
+| RUN-5 | Container with a permission that `J38` does not accept, hardening turned off or a bridge, or a service or library | Exit code 2, nothing started | Exit code 2, nothing started |
 | RUN-6 | Program opens a file, creates a socket or process, starts another program, uses `ptrace`, maps writable and executable memory, or writes to an inherited descriptor | Ended by the sandbox, exit code 5 | Ended by the sandbox, exit code 5 |
 | RUN-7 | Program looks at its environment and arguments | None | None |
 | RUN-8 | One sandbox layer missing | `L-SANDBOX`, exit code 3 | `L-SANDBOX`, exit code 3 |
@@ -166,9 +168,35 @@ On a computer that does not allow the sandbox, these tests check only the refusa
 
 `seglc` keeps the overwriting in the program by calling the runtime, which is compiled separately. Cranelift cannot remove that call. The runtime overwrites with the assembly instruction `rep stosb`, which the Rust compiler must keep.
 
+## Signed libraries
+
+`tools/segl-compiler/tests/libraries.rs` covers section 16.11, `A4-1`, `D4-1` and `D-1`. It needs `--features test-signing`. `LIB-17` is in `tests/suite.rs` and runs only without that feature.
+
+| ID | Case | Expected | Actual |
+|---|---|---|---|
+| LIB-1 | One byte of a library changed | `E0701` | `E0701` |
+| LIB-2 | Library signed by another allowed key, by an unknown key, or with purpose `release` | `E0701` | `E0701` |
+| LIB-3 | Library file replaced after `seglc` read it | The verified bytes are compiled | The verified bytes are compiled |
+| LIB-4 | Older version, wrong hash, missing, extra or damaged line in `segl.lock` | `E0701` | `E0701` |
+| LIB-5 | `seglc lock` with another signer or a lower version | Refused without the extra option | Refused without the extra option |
+| LIB-6 | Library calls `Console` without its own permission, directly or through a second library | `E0601` | `E0601` |
+| LIB-7 | Permission of an indirect library missing | `E0603` naming the library | `E0603` naming the library |
+| LIB-8 | Use of a private item or the content of a `private` type | `E0101` | `E0101` |
+| LIB-9 | Declaration or variable named like a used library | `E0102` | `E0102` |
+| LIB-10 | Too many libraries, too deep a chain, two versions of one library | `E1003`, `E1003`, `E0701` | `E1003`, `E1003`, `E0701` |
+| LIB-11 | Revoked library key at build time and at start | `E0701`, `L-POLICY` | `E0701`, `L-POLICY` |
+| LIB-12 | Values moved, borrowed and dropped across the border | Same result in the interpreter and native code, no leaks | Same result in the interpreter and native code, no leaks |
+| LIB-13 | Contracts, ranges, invariants and generics across the border | Same result in the interpreter and native code | Same result in the interpreter and native code |
+| LIB-14 | Build record and manifest list every library. `verify` shows them | Lists agree. A changed record is `E1102` | Lists agree. A changed record is `E1102` |
+| LIB-15 | Library with a bridge or hardening turned off | `E0701` | `E0701` |
+| LIB-16 | SIR that crosses the border wrongly | Refused by both ownership checks | Refused by both ownership checks |
+| LIB-17 | `use` in a normal build of `seglc` | Refused with a message about release signatures | Refused with a message about release signatures |
+
+`LIB-3` replaces the file after `seglc` has read it and before it verifies the bytes. A replacement during the read itself was not tested. `LIB-2` uses a container with purpose `release` that carries a test signature, because release signatures do not exist.
+
 ## Supported
 
-Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `Secret<T>` and `Console.read_secret`, `test` blocks and `main`.
+Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `Secret<T>` and `Console.read_secret`, signed libraries in a test build of `seglc`, `test` blocks and `main`.
 
 ## Not supported yet
 
@@ -176,7 +204,8 @@ These give `not supported yet` with a position and exit code 1.
 
 - Service calls
 - Protected objects, tasks and channels in a specification file, a library or a service
-- Bridges, dependencies, permissions other than console and storage, and any permission in a library or service
+- Bridges, dependencies in a normal build of `seglc` or in a service, permissions other than console and storage, and any permission in a service
+- A `private` type of a used library that is not a record or enum
 - Encrypted disks and `disk.control` (`DK20`)
 - The `embedded` profile
 - Fixed-point types and record layout
@@ -196,7 +225,7 @@ These give `not supported yet` with a position and exit code 1.
 ## Other limits
 
 - `C6` (`E0404`) is checked only with `seglc check --previous`. It compares `pre` and `post` only.
-- Built programs are unsigned and not sandboxed when started directly. Only `segl-test` packs them, and only programs. A build record is not signed (`J20`). The only sandbox is the one `segl-test run` applies to test programs without dependencies or bridges, with no permissions or only console and storage permissions. It has had no independent review and stores no version counter. There is no release loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
+- Built programs are unsigned and not sandboxed when started directly. Only `segl-test` packs them. A build record is not signed (`J20`). The only sandbox is the one `segl-test run` applies to test programs without bridges, with no permissions or only console and storage permissions. It has had no independent review and stores no version counter. There is no release loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
 - `seglc` has no `--json` and does not run files in a project's `tests/` folder.
 - `seglc test` uses the interpreter. There, and in native test runs, `Console` and `Storage` use an imitation in memory without folders (`T48`).
 - `Console` and `Storage` handle only text. A program started directly gets `Unavailable`. Only programs with tasks, channels or a clock get the runtime with the note for tasks (`J53`).
@@ -213,6 +242,8 @@ These give `not supported yet` with a position and exit code 1.
 - A secret can only be moved, held and compared for equality. The time of a comparison shows whether the lengths are equal and, when they are, how long the content is (`M37`). The timing was not measured.
 - Overwriting secrets has limits (`M41`). Copies can remain in processor registers, on the stack, in the kernel, in swap space and in memory after a sudden power loss. The interpreter overwrites only as far as safe Rust allows. `emit-sir` and the program file hold literals from the source. The overwriting at the end of the process (`F5`) was run but its result was not inspected.
 - `Console.read_secret` was tested in the broker and in built programs with a stand-in broker. No test sends it from a built program through the real broker.
+- Signed libraries work only in a test build of `seglc` with test containers. `C6` cannot be checked together with libraries. Traits and protected objects do not cross the border (`D20`).
+- `verify` cannot prove that a program was built from the libraries it lists (`J60`). `J62` describes a repeated build. No tool does this in one step.
 
 ## Not run
 
@@ -223,7 +254,8 @@ Section 16.3 tests that are not stored:
 - `M38-2`, `M40-1`: kept inside `tools/segl-compiler/tests/secret.rs`.
 - `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
 - `P13-1`, `P14-1`, `P15-1`, `P34-2`: need services.
-- `A2-1`, `A3-1`, `A4-1`, `D4-1`: need other permissions, bridges or dependencies.
+- `A4-1`, `D4-1`, `D-1`, `LIB-1` to `LIB-16`: kept inside `tools/segl-compiler/tests/libraries.rs`. `LIB-17` is in `tests/suite.rs`.
+- `A2-1`, `A3-1`: need other permissions or bridges.
 
 Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other machines or with other linkers.
 

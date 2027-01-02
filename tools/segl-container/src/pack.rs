@@ -23,6 +23,9 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
     if container_kind == "program" && kind == BuildKind::Test {
         return pack_program(dir, &t17_stem(&name));
     }
+    if kind == BuildKind::Test && (container_kind == "library" || read_toml_string(&toml, "kind").is_none()) {
+        return pack_library(dir, &t17_stem(&name));
+    }
     if container_kind == "service" {
         return Err(refusal("E1104", "packing a service is not supported yet"));
     }
@@ -267,7 +270,7 @@ fn refuse<T>(m: impl Into<String>) -> Result<T> {
 }
 
 /// Reads `kind` and `targets` of a program's `segl.toml` strictly.
-fn program_targets(toml: &str) -> Result<Vec<String>> {
+fn program_targets(toml: &str, want: &str) -> Result<Vec<String>> {
     let mut kind = None;
     let mut targets = None;
     let mut section = String::new();
@@ -321,8 +324,8 @@ fn program_targets(toml: &str) -> Result<Vec<String>> {
         }
     }
     match (kind, targets) {
-        (Some(Some(k)), Some(t)) if k == "program" => Ok(t),
-        _ => refuse("segl.toml does not describe a program"),
+        (Some(Some(k)), Some(t)) if k == want => Ok(t),
+        _ => refuse(format!("segl.toml does not describe a {want}")),
     }
 }
 
@@ -423,36 +426,134 @@ fn permissions(spec: &str, mentioned: usize) -> Result<Vec<crate::manifest::Perm
     Ok(out)
 }
 
-/// Packs a program with its build record (section 14.6).
-fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
+/// `segl.lock` checked against the `use` clauses (`J59`).
+fn locked(spec: &str, mentioned: usize, lock: Option<&Vec<u8>>) -> Result<Vec<crate::build_record::Dep>> {
     use crate::build_record as br;
+    let deps = match lock {
+        None if mentioned == 0 => return Ok(Vec::new()),
+        None => return refuse("a use clause needs segl.lock"),
+        Some(_) if mentioned == 0 => return refuse("segl.lock without a use clause"),
+        Some(b) => br::parse_lock(b).map_err(|m| refusal("E1105", m))?,
+    };
+    let mut seen: Vec<&str> = Vec::new();
+    for line in spec.lines().map(|l| without_comment(l).trim()) {
+        if !line.starts_with("use ") {
+            continue;
+        }
+        let p: Vec<&str> = line.split(' ').collect();
+        let ["use", name, min, "signed_by", key] = p[..] else {
+            return refuse("a use clause must stand alone on one line");
+        };
+        let key = key.strip_prefix('"').and_then(|k| k.strip_suffix('"')).unwrap_or("");
+        let fits = deps.iter().any(|d| d.name == name && d.signer == key && br::fits(min, d.numbers()));
+        if !fits || seen.contains(&name) {
+            return refuse(format!("the use clause for {name} does not fit segl.lock"));
+        }
+        seen.push(name);
+    }
+    if seen.len() != mentioned {
+        return refuse("a use clause must stand alone on one line");
+    }
+    Ok(deps)
+}
+
+fn words(text: &str) -> Vec<&str> {
+    text.lines()
+        .flat_map(|l| without_comment(l).split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')))
+        .collect()
+}
+
+struct Source {
+    tree: crate::build_record::Tree,
+    targets: Vec<String>,
+    name: String,
+    version: [u64; 3],
+    profile: String,
+    granted: Vec<crate::manifest::PermissionEntry>,
+    deps: Vec<crate::build_record::Dep>,
+}
+
+fn dep_entries(deps: &[crate::build_record::Dep]) -> Vec<crate::manifest::DepEntry> {
+    use crate::build_record::unhex;
+    deps.iter()
+        .map(|d| crate::manifest::DepEntry {
+            name: d.name.clone(),
+            version: d.numbers(),
+            hash: unhex(&d.hash),
+            signer: unhex(&d.signer),
+        })
+        .collect()
+}
+
+/// Reads a source tree strictly.
+fn source(dir: &Path, stem: &str, kind: &str) -> Result<Source> {
     let no = |m: String| refusal("E1105", m);
-    let bad = |m: String| refusal("E1101", m);
-    let other = |m: &str| Err(refusal("E1102", m));
-    let tree = br::tree(dir, stem).map_err(no)?;
+    let tree = crate::build_record::tree(dir, stem).map_err(no)?;
     let text = |n: &str| -> Result<&str> {
         std::str::from_utf8(&tree[n]).map_err(|_| no(format!("{n} is not UTF-8")))
     };
-    let targets = program_targets(text("segl.toml")?)?;
+    let targets = program_targets(text("segl.toml")?, kind)?;
     let spec = text(&format!("{stem}.spec.segl"))?;
     let (name, version, profile) = parse_spec_header(spec)?;
     if t17_stem(&name) != stem {
         return refuse("the source changed while packing");
     }
-    let words: Vec<&str> = spec
-        .lines()
-        .flat_map(|l| without_comment(l).split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')))
-        .collect();
-    let count = |w: &str| words.iter().filter(|x| **x == w).count();
+    let w = words(spec);
+    let count = |x: &str| w.iter().filter(|y| **y == x).count();
     if count("container") != 1 || count("profile") != 1 || profile != "server" {
         return refuse("the specification needs one header and profile server");
     }
-    if count("use") + count("bridge") > 0
-        || tree.keys().any(|k| k == "segl.lock" || k.starts_with("bridges/"))
-    {
-        return Err(refusal("E1104", "dependencies and bridges are not supported yet"));
+    let in_body = kind == "library" && words(text(&format!("{stem}.segl"))?).contains(&"bridge");
+    if count("bridge") > 0 || in_body || tree.keys().any(|k| k.starts_with("bridges/")) {
+        return Err(refusal("E1104", "bridges are not supported yet"));
     }
     let granted = permissions(spec, count("requires"))?;
+    let deps = locked(spec, count("use"), tree.get("segl.lock"))?;
+    Ok(Source { tree, targets, name, version, profile, granted, deps })
+}
+
+fn finish(dir: &Path, bytes: &[u8], payload: &[u8]) -> Result<PathBuf> {
+    if bytes.len() > crate::MAX_MANIFEST {
+        return refuse("the manifest is too large");
+    }
+    crate::manifest::parse_manifest(bytes, BuildKind::Test)
+        .map_err(|_| refusal("E1105", "the manifest would be invalid"))?;
+    if let Some(folder) = dir.file_name().and_then(|s| s.to_str()) {
+        let out = dir.join(format!("{folder}.sbx"));
+        if fs::symlink_metadata(&out).is_ok_and(|m| !m.is_file()) {
+            return refuse("the output path is not a regular file");
+        }
+    }
+    write_container(dir, bytes, payload)
+}
+
+/// Packs a library strictly (`J58`).
+fn pack_library(dir: &Path, stem: &str) -> Result<PathBuf> {
+    let s = source(dir, stem, "library")?;
+    let source_hash = crate::build_record::tree_hash(&s.tree);
+    let files: Vec<(String, Vec<u8>)> = s.tree.into_iter().collect();
+    let (payload, files) = lay_out(&files);
+    let manifest = Manifest {
+        purpose: "test".into(),
+        name: s.name,
+        version: s.version,
+        kind: "library".into(),
+        profile: s.profile,
+        builds: Vec::new(),
+        files,
+        unsafe_bridges: Vec::new(),
+        source_hash,
+    };
+    let bytes = crate::manifest::encode_manifest_deps(&manifest, &s.granted, &dep_entries(&s.deps), source_hash, crate::VERSION, "none");
+    finish(dir, &bytes, &payload)
+}
+
+/// Packs a program with its build record (section 14.6).
+fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
+    use crate::build_record as br;
+    let bad = |m: String| refusal("E1101", m);
+    let other = |m: &str| Err(refusal("E1102", m));
+    let Source { tree, targets, name, version, profile, granted, deps } = source(dir, stem, "program")?;
 
     let rec_bytes = br::read_plain(&dir.join(format!("{stem}.build")), br::MAX_RECORD)
         .map_err(|m| bad(format!("cannot read the build record: {m}")))?;
@@ -468,6 +569,9 @@ fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
     }
     if targets != [rec.target.clone()] {
         return other("target in the build record does not match segl.toml");
+    }
+    if rec.deps != deps {
+        return other("dependencies in the build record do not match segl.lock");
     }
     if rec.source_hash != br::hex(&source_hash) {
         return other("source_hash in the build record does not match");
@@ -496,23 +600,13 @@ fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
         unsafe_bridges: Vec::new(),
         source_hash,
     };
-    let bytes = crate::manifest::encode_manifest_with(
+    let bytes = crate::manifest::encode_manifest_deps(
         &manifest,
         &granted,
+        &dep_entries(&deps),
         source_hash,
         &rec.seglc,
         &format!("cranelift {}", rec.cranelift),
     );
-    if bytes.len() > crate::MAX_MANIFEST {
-        return refuse("the manifest is too large");
-    }
-    crate::manifest::parse_manifest(&bytes, BuildKind::Test)
-        .map_err(|_| no("the manifest would be invalid".into()))?;
-    if let Some(folder) = dir.file_name().and_then(|s| s.to_str()) {
-        let out = dir.join(format!("{folder}.sbx"));
-        if fs::symlink_metadata(&out).is_ok_and(|m| !m.is_file()) {
-            return refuse("the output path is not a regular file");
-        }
-    }
-    write_container(dir, &bytes, &payload)
+    finish(dir, &bytes, &payload)
 }

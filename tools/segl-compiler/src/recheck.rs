@@ -86,24 +86,208 @@ fn must(ok: bool, m: &'static str) -> R<()> {
 }
 
 pub fn recheck(prog: &Program) -> Result<(), Vec<Error>> {
-    if let Err((m, p)) = shared(prog) {
+    if let Err((m, p)) = shared(prog).and_then(|_| borders(prog)) {
+        let (path, line) = prog.place_of(p);
         return Err(vec![Error::new(
             INTERNAL,
             format!("second check: {m}"),
-            prog.path.clone(),
-            p.line,
+            path,
+            line,
             p.column,
         )]);
     }
     for f in &prog.functions {
         if let Err((m, p)) = function(prog, f) {
+            let (path, line) = prog.place_of(p);
             return Err(vec![Error::new(
                 INTERNAL,
                 format!("second check in {}: {m}", f.name),
-                prog.path.clone(),
-                p.line,
+                path,
+                line,
                 p.column,
             )]);
+        }
+    }
+    Ok(())
+}
+
+const CROSSES: &str = "the border between containers is crossed";
+
+/// `J63`, checked apart from the first ownership check.
+fn borders(prog: &Program) -> Result<(), (&'static str, Pos)> {
+    let tab = &prog.shared.border;
+    let start = Pos { line: 1, column: 1 };
+    if *tab == Border::default() {
+        return Ok(());
+    }
+    let count = tab.units.len();
+    must(count > 0 && tab.fns.len() == prog.functions.len() && tab.defs.len() == prog.defs.len(), BAD)
+        .map_err(|m| (m, start))?;
+    must(tab.units[0].permissions == prog.shared.permissions, BAD).map_err(|m| (m, start))?;
+    for (u, unit) in tab.units.iter().enumerate() {
+        for &dep in &unit.uses {
+            must(dep > 0 && dep < count && dep != u, BAD).map_err(|m| (m, start))?;
+            for need in &tab.units[dep].permissions {
+                must(unit.permissions.contains(need), CROSSES).map_err(|m| (m, start))?;
+            }
+        }
+    }
+    must(tab.defs.iter().all(|d| d.unit < count) && tab.fns.iter().all(|o| o.unit < count), BAD)
+        .map_err(|m| (m, start))?;
+    // For each container, the types whose content it may not see or compare.
+    for me in 0..count {
+        let shut: Vec<bool> = tab.defs.iter().map(|d| d.closed && d.unit != me).collect();
+        let mut hides = shut.clone();
+        loop {
+            let mut more = false;
+            for (d, def) in prog.defs.iter().enumerate() {
+                let has = |t: &Ty| matches!(t, Ty::Def(x) if hides.get(*x) == Some(&true));
+                let now = match &def.kind {
+                    DefKind::Record { fields, .. } => fields.iter().any(|f| has(&f.1)),
+                    DefKind::Enum { variants } => variants.iter().flat_map(|v| &v.1).any(has),
+                    DefKind::Range { .. } | DefKind::New { .. } => false,
+                };
+                if now && !hides[d] {
+                    hides[d] = true;
+                    more = true;
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+        let is = |set: &[bool], t: &Ty| matches!(t, Ty::Def(x) if set.get(*x) == Some(&true));
+        for (f, o) in prog.functions.iter().zip(&tab.fns) {
+            if o.unit != me {
+                continue;
+            }
+            let checker = f.kind == FnKind::Invariant;
+            must(me == 0 || checker || f.kind == FnKind::User, CROSSES).map_err(|m| (m, f.pos))?;
+            // Walks a place and gives the type at its end.
+            let walk = |p: &Place| -> R<Ty> {
+                let mut t = f.slots.get(p.slot).ok_or(BAD)?.ty.clone();
+                for step in &p.proj {
+                    must(checker || !is(&shut, &t), CROSSES)?;
+                    t = match (step, t) {
+                        (Proj::Deref, Ty::Ref(_, x)) => *x,
+                        (Proj::Index(_), Ty::Array(x, _) | Ty::Vec(x) | Ty::Slice(x) | Ty::SliceMut(x)) => *x,
+                        (Proj::Field(i), Ty::Tuple(mut xs)) if *i < xs.len() => xs.swap_remove(*i),
+                        (Proj::Variant(_, i), Ty::Option(x)) if *i == 0 => *x,
+                        (Proj::Variant(v, i), Ty::Result(x, y)) if *i == 0 => {
+                            if *v == 0 { *x } else { *y }
+                        }
+                        (Proj::Field(i), Ty::Def(d)) => match &prog.defs.get(d).ok_or(BAD)?.kind {
+                            DefKind::Record { fields, .. } => fields.get(*i).ok_or(BAD)?.1.clone(),
+                            DefKind::Enum { .. } | DefKind::Range { .. } | DefKind::New { .. } => return Err(BAD),
+                        },
+                        (Proj::Variant(v, i), Ty::Def(d)) => match &prog.defs.get(d).ok_or(BAD)?.kind {
+                            DefKind::Enum { variants } => variants.get(*v).ok_or(BAD)?.1.get(*i).ok_or(BAD)?.clone(),
+                            DefKind::Record { .. } | DefKind::Range { .. } | DefKind::New { .. } => return Err(BAD),
+                        },
+                        (Proj::Deref | Proj::Index(_) | Proj::Field(_) | Proj::Variant(..), _) => return Err(BAD),
+                    };
+                }
+                Ok(t)
+            };
+            let op = |o: &Op| -> R<Ty> {
+                match o {
+                    Op::Const(_) => Ok(Ty::Unit),
+                    Op::Load(p) | Op::Move(p) => walk(p),
+                }
+            };
+            for inst in f.blocks.iter().flat_map(|b| &b.insts) {
+                let r = (|| -> R<()> {
+                    match &inst.kind {
+                        InstKind::Assign { dst, src } => {
+                            walk(dst)?;
+                            op(src)?;
+                        }
+                        InstKind::Make { dst, fields, .. } => {
+                            must(checker || !is(&shut, &walk(dst)?), CROSSES)?;
+                            for x in fields {
+                                op(x)?;
+                            }
+                        }
+                        InstKind::IsVariant { dst, place, .. } => {
+                            walk(dst)?;
+                            must(checker || !is(&shut, &walk(place)?), CROSSES)?;
+                        }
+                        InstKind::Borrow { dst, place, .. } | InstKind::Len { dst, place } => {
+                            walk(dst)?;
+                            walk(place)?;
+                        }
+                        InstKind::Slice { dst, place, lo, hi } => {
+                            walk(dst)?;
+                            walk(place)?;
+                            op(lo)?;
+                            op(hi)?;
+                        }
+                        InstKind::Cmp { dst, a, b, .. } => {
+                            walk(dst)?;
+                            must(checker || !(is(&hides, &op(a)?) || is(&hides, &op(b)?)), CROSSES)?;
+                        }
+                        InstKind::Arith { dst, a, b, .. } | InstKind::Float { dst, a, b, .. } => {
+                            walk(dst)?;
+                            op(a)?;
+                            op(b)?;
+                        }
+                        InstKind::Not { dst, a } | InstKind::Convert { dst, a, .. } => {
+                            walk(dst)?;
+                            op(a)?;
+                        }
+                        InstKind::Call { dst, callee, args } => {
+                            walk(dst)?;
+                            for x in args {
+                                op(x)?;
+                            }
+                            match callee {
+                                Callee::Fn(t) | Callee::Locked(_, t) => {
+                                    let to = tab.fns.get(*t).ok_or(BAD)?;
+                                    if to.unit != me && prog.functions[*t].kind != FnKind::Invariant {
+                                        must(to.public && tab.units[me].uses.contains(&to.unit), CROSSES)?;
+                                    }
+                                }
+                                Callee::Sys(Sys::Io(c, area)) => {
+                                    let need = match c {
+                                        IoOp::Write => Some("console.write"),
+                                        IoOp::ReadLine | IoOp::ReadSecret => Some("console.read"),
+                                        IoOp::Read => Some("storage.read"),
+                                        IoOp::Create | IoOp::Replace => Some("storage.write"),
+                                        IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => None,
+                                    };
+                                    if let Some(need) = need {
+                                        let mine = &tab.units[me].permissions;
+                                        must(
+                                            mine.iter().any(|g| g.id == need && g.area.clone().unwrap_or_default() == *area),
+                                            CROSSES,
+                                        )?;
+                                    }
+                                }
+                                Callee::Sys(Sys::Send(_) | Sys::Receive(_) | Sys::Select(_)) => must(me == 0, CROSSES)?,
+                                Callee::Sys(Sys::Now | Sys::Tick) | Callee::Builtin(_) => {}
+                            }
+                        }
+                        InstKind::CheckBounds { idx, place } => {
+                            op(idx)?;
+                            walk(place)?;
+                        }
+                        InstKind::CheckOverflow { a, b, .. } => {
+                            op(a)?;
+                            op(b)?;
+                        }
+                        InstKind::CheckRange { val, .. }
+                        | InstKind::CheckDivZero { val }
+                        | InstKind::Check { val, .. }
+                        | InstKind::Branch { cond: val, .. }
+                        | InstKind::Return(val) => {
+                            op(val)?;
+                        }
+                        InstKind::Drop { .. } | InstKind::End { .. } | InstKind::Jump(_) | InstKind::Fault(_) => {}
+                    }
+                    Ok(())
+                })();
+                r.map_err(|m| (m, inst.pos))?;
+            }
         }
     }
     Ok(())

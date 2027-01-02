@@ -46,6 +46,19 @@ pub struct PermissionEntry {
 }
 
 pub fn encode_manifest_with(m: &Manifest, permissions: &[PermissionEntry], hash: [u8; 64], segl: &str, backend: &str) -> Vec<u8> {
+    encode_manifest_deps(m, permissions, &[], hash, segl, backend)
+}
+
+/// One entry of `dependencies` (`N17`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DepEntry {
+    pub name: String,
+    pub version: [u64; 3],
+    pub hash: [u8; 64],
+    pub signer: [u8; 64],
+}
+
+pub fn encode_manifest_deps(m: &Manifest, permissions: &[PermissionEntry], deps: &[DepEntry], hash: [u8; 64], segl: &str, backend: &str) -> Vec<u8> {
     let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     pairs.push(text_pair("format", "segl-manifest-2"));
     pairs.push(text_pair("purpose", &m.purpose));
@@ -81,7 +94,22 @@ pub fn encode_manifest_with(m: &Manifest, permissions: &[PermissionEntry], hash:
     }));
     pairs.push((text_key("dependencies"), {
         let mut v = Vec::new();
-        encode_array_header(&mut v, 0);
+        encode_array_header(&mut v, deps.len() as u64);
+        for d in deps {
+            // Canonical order of the keys.
+            encode_map_header(&mut v, 4);
+            encode_text(&mut v, "name");
+            encode_text(&mut v, &d.name);
+            encode_text(&mut v, "signer");
+            encode_bytes(&mut v, &d.signer);
+            encode_text(&mut v, "version");
+            encode_array_header(&mut v, 3);
+            for n in d.version {
+                encode_uint(&mut v, n);
+            }
+            encode_text(&mut v, "manifest_sha3_512");
+            encode_bytes(&mut v, &d.hash);
+        }
         v
     }));
     pairs.push((text_key("builds"), {
@@ -244,7 +272,7 @@ pub fn parse_manifest(bytes: &[u8], kind: BuildKind) -> Result<Manifest> {
     }
 
     skip_array_maps(bytes, &keys, "permissions")?;
-    skip_array_maps(bytes, &keys, "dependencies")?;
+    read_deps(bytes, &keys).map_err(|_| Error::Manifest)?;
     let builds = read_builds(bytes, &keys)?;
     let files = read_files(bytes, &keys)?;
     let unsafe_bridges = read_text_array(bytes, &keys, "unsafe_bridges")?;
@@ -464,4 +492,87 @@ pub fn set_source_hash(manifest_bytes: &mut Vec<u8>, hash: [u8; 64]) -> Result<(
     // Re-encode is simpler than patching. Caller rebuilds the manifest.
     let _ = (manifest_bytes, hash);
     Ok(())
+}
+
+fn read_deps(bytes: &[u8], keys: &[(String, usize)]) -> Result<Vec<DepEntry>> {
+    let mut dec = Decoder::new(bytes);
+    dec.seek(map_get(keys, "dependencies").ok_or(Error::Manifest)?)?;
+    let n = dec.array_len()?;
+    if n > crate::build_record::MAX_DEPS as u64 {
+        return Err(Error::Manifest);
+    }
+    let mut out: Vec<DepEntry> = Vec::new();
+    for _ in 0..n {
+        let inner = dec.map_start()?;
+        require_keys(&inner, &["name", "version", "manifest_sha3_512", "signer"], &[])?;
+        let name = read_text(bytes, &inner, "name")?;
+        if !valid_name(&name) || out.last().is_some_and(|p| p.name >= name) {
+            return Err(Error::Manifest);
+        }
+        let digest = |k: &str| -> Result<[u8; 64]> {
+            read_digest(bytes, &inner, k)?.try_into().map_err(|_| Error::Manifest)
+        };
+        out.push(DepEntry {
+            name,
+            version: read_version(bytes, &inner)?,
+            hash: digest("manifest_sha3_512")?,
+            signer: digest("signer")?,
+        });
+    }
+    Ok(out)
+}
+
+/// The dependencies of a manifest (`N17`).
+pub fn dependencies(bytes: &[u8]) -> Result<Vec<DepEntry>> {
+    let keys = Decoder::new(bytes).map_start().map_err(|_| Error::Manifest)?;
+    read_deps(bytes, &keys).map_err(|_| Error::Manifest)
+}
+
+/// `hardening_off` of a manifest.
+pub fn hardening_off(bytes: &[u8]) -> Result<Vec<String>> {
+    let keys = Decoder::new(bytes).map_start()?;
+    read_text_array(bytes, &keys, "hardening_off")
+}
+
+/// The permissions of a manifest, when each has the form this tool writes.
+pub fn permissions(bytes: &[u8]) -> Result<Vec<PermissionEntry>> {
+    let keys = Decoder::new(bytes).map_start()?;
+    let at = |k: &[(String, usize)], n: &str| -> Result<Decoder<'_>> {
+        let mut d = Decoder::new(bytes);
+        d.seek(map_get(k, n).ok_or(Error::Manifest)?)?;
+        Ok(d)
+    };
+    let mut d = at(&keys, "permissions")?;
+    let mut out = Vec::new();
+    for _ in 0..d.array_len()? {
+        let inner = d.map_start()?;
+        require_keys(&inner, &["id", "args"], &[])?;
+        let id = read_text(bytes, &inner, "id")?;
+        let args = at(&inner, "args")?.map_start()?;
+        require_keys(&args, &[], &["area"])?;
+        let area = match args.first() {
+            Some((_, pos)) => Some(read_text_at(bytes, *pos)?),
+            None => None,
+        };
+        out.push(PermissionEntry { id, area });
+    }
+    Ok(out)
+}
+
+/// The lines that `verify` and `segl-test run` show (`J60`, `J61`).
+pub fn describe_deps(deps: &[DepEntry]) -> String {
+    let mut out = String::new();
+    for d in deps {
+        out += &format!(
+            "dependency: {} {} manifest_sha3_512 {} signer {}\n",
+            d.name,
+            crate::build_record::version_text(d.version),
+            crate::build_record::hex(&d.hash),
+            crate::format::upper(&d.signer)
+        );
+    }
+    if !deps.is_empty() {
+        out += "this check cannot prove that the program was built from these libraries\n";
+    }
+    out
 }
