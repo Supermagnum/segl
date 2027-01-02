@@ -143,6 +143,23 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B55 | The specification is 0.12.0 (draft). `seglc`, `segl-rt`, `segl-loader` and `segl-keyholder` use the same number. | 15.2 `Z6` | Used |
 | B56 | Tools are GPL-3.0-or-later. `tools/segl-rt` and `examples/` are Apache-2.0 WITH LLVM-exception. The specification and documentation are CC-BY-4.0. The OIN logo is excluded. Answers `Q24` in part. | 15.4 | Used |
 
+## Decisions applied after 0.12.0
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| B57 | `V156` to `V176` are accepted, except `V158`, which `B59` replaces. `Q54` stays open until there is a real board. | `docs/decisions.md` | Used |
+| B58 | A service call carries the types of the old `P17` list. Answers `Q45`. | `P34`, `P34-1` | Used |
+| B59 | XMSS-SHAKE256_16_256 with 65,536 signatures. Answers `Q46`. | 11.7, 11.8 | Used |
+| B60 | Camellia-256-XTS stays, with advice from a cryptographer before release use. Answers `Q47`. | `K27` | Used |
+| B61 | AES is allowed only inside OpenPGP encryption and key files. Answers `Q48`. | `K15` | Used |
+| B62 | Keys are identified by SHA3-512 over a purpose text and both public keys. Answers `Q49`. | `K26` | Used |
+| B63 | Exception for outside platforms. A FIDO2 slot can't be alone in a group. Answers `Q50`. | `K15`, `E13` | Used |
+| B64 | Presence checks use HMAC-SHA3-512. Answers `Q51` and closes `Q31`. | `U14` to `U17` | Used |
+| B65 | CatKDF is the combiner. Answers `Q52`. | `K19` | Used |
+| B66 | Disk messages need the FrodoKEM layer before real use. Answers `Q53`. | `DK10`, `DK11` | Used |
+| B67 | Orderly shutdown, forced after 30 seconds. Answers `Q55`. | `DK15` | Used |
+| B68 | ECDSA's origin is listed in `K15`. | `K15` | Used |
+
 ## Open questions
 
 | ID | Question | Options | Recommendation | Sections | Status |
@@ -160,21 +177,12 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q28 | Supervisor binary name and `reboot` behaviour | Name the binary and the reboot action | Name them before step 2 | 6.3, 8.5 | Waiting for the owner |
 | Q29 | How a process finds a running service | Socket path or Xous name | Define one lookup rule per target | 7, 8.2 | Waiting for the owner |
 | Q30 | Base container file for section 16.4 | Publish one signed test container after test signing is decided | Wait for Q1 | 16.4 | Waiting for the owner |
-| Q31 | Byte form of `presence_key` | Raw public key bytes, or an OpenPGP or COSE encoding | Choose one form per slot type before sealing is implemented | 12.3, 12.5 `U10` | Waiting for the owner |
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
 | Q34 | Own linker or included linker | Use a linker already on the computer, ship a linker, or let `seglc` write the program itself | Keep `ld` from `PATH` for now. The goal is that `seglc` later writes the finished program itself (`B21`) | 14.1 | Waiting for the owner |
-| Q45 | Which types may a service call carry now that `P17` is withdrawn? | A new rule with the old list of `P17`, or another list | A new rule with the old list | 7 | Waiting for the owner |
-| Q46 | Keep XMSS-SHAKE_16_512 without two qualifying reviews? | Keep it, or use XMSS-SHAKE256_16_256 from SP 800-208 as a new exception | Decide before XMSS code is written | 11.7 | Waiting for the owner |
-| Q47 | Keep Camellia-256-XTS without a review of the combination? | Keep it, look for more reviews, or choose another disk cipher | Ask a cryptographer before release use | 11.6, 11.8 | Waiting for the owner |
-| Q48 | Allow AES inside OpenPGP encryption? | Add an exception, or drop OpenPGP encryption | Add a narrow exception for OpenPGP ECDH key wrap and data | 11.6 `K15` | Waiting for the owner |
-| Q49 | May SHA-1 fingerprints be used in `D1` and `L12`? | Widen `K15`, or name keys by a SHA3-512 identifier | Widen `K15` to identifiers defined by OpenPGP | 8.2, 10.4 | Waiting for the owner |
-| Q50 | What happens to FIDO2, TPM, TLS and the LUKS2 SHA-256 checksum? | Exceptions for outside platforms, or drop them | A narrow exception for platforms Segl does not control | 10, 12.2, 13.1 | Waiting for the owner |
-| Q51 | How is presence checked without using up XMSS signatures? | A MAC with a key from the hybrid agreement, or a classical-only exception | A MAC with a key derived at unlock | 12.5 | Waiting for the owner |
-| Q52 | Which combiner and which library? | CatKDF or another published combiner. Botan or several Rust crates | Evaluate CatKDF and Botan | 11.6 `K19` | Waiting for the owner |
-| Q53 | Is the classical-only OpenPGP message for disks acceptable under `K13`? | Accept it as an exception, or require the FrodoKEM layer | Require the FrodoKEM layer before real use | 12.7 `DK11` | Waiting for the owner |
-| Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Decide with a real board | 12.7 | Waiting for the owner |
-| Q55 | Should `shutdown` be orderly or immediate? | Orderly shutdown, or immediate power-off | Orderly, with a short time limit | 12.7 `DK15` | Waiting for the owner |
+| Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
+| Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
+| Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -183,6 +191,8 @@ Questions answered in 0.10.0: Q35 to Q39 (`B22` to `B26`).
 Questions answered in 0.11.0: Q40 to Q42 (`B40` to `B42`) and Q9 in part (`B45`).
 
 Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`) and Q24 in part (`B56`).
+
+Questions answered after 0.12.0: Q31 and Q45 to Q53, Q55 (`B58` to `B67`).
 
 ## Conflicts and notes
 
@@ -193,7 +203,7 @@ Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`) and Q24 in part (`B56`)
 - Classic McEliece 6688128 is `suspended`, as the work request asked.
 - `covers_parameter_set` stays `false` until a maintainer checks the document.
 - Recovery keys, seal MACs and other current formats still name SHA-256, HMAC-SHA-256 or ChaCha20-Poly1305. Those algorithms stay `proposed`, so a release tool still cannot use them until they are `active`. This is the same signing blocker as before. It is not a new weakening.
-- `presence_key` is required by the owner's presence rules. Its byte form is still open (`Q31`). Two implementations could disagree until that form is chosen.
+- `presence_key` is replaced by a key derived at unlock (`B64`).
 - The software token is named, but Argon2id parameters and the file format are still open (`Q27`, `Q32`).
 - Section 12 changes in this draft still need approval from two maintainers (`Z3`).
 - The container tool now requires `--target` on an unknown host, as `L22` says.
@@ -208,7 +218,9 @@ Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`) and Q24 in part (`B56`)
 - `segl new` moved to `seglc new` (`B43`).
 - The fixed cipher set (`B53`) partly replaces the earlier NO to the CESS ban. Conflicts are listed in `docs/proposals/cipher-migration.md`.
 - The withdrawn `Q1` is the specification rule. Question `Q1` in this file is a different item and stays.
-- The OpenPGP message for disks is classical only and conflicts with `K13` (`Q53`).
+- The simulated key holder has no FrodoKEM layer. `DK11` allows that only for tests.
+- The simulator still compares an OpenPGP fingerprint, because its test key has no FrodoKEM half for `K26`.
+- `P14` also encodes `str` and slices, which `P34` does not list.
 - The simulated key holder uses algorithms outside the fixed set (`V169`, `V170`). It is test-only.
 - `tools/segl-keyholder` depends directly on `pgp` 0.23.1, `rand` 0.10.5, `snow` 0.10.3 and `zeroize` 1.9, all MIT or Apache-2.0.
 - Dependency licences were checked from `cargo metadata`. `minicbor` in `tools/segl-container` uses BlueOak-1.0.0, which the FSF licence list does not mention.
@@ -388,27 +400,34 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V153 | Channels keep their order. A timeout of 0 tries once. Capacity below 1 is `E0202`. Above 65536, or more than 16 MiB for all channels, is `E1003` (`P30`). | Accepted |
 | V154 | In `select`, `receive()` takes no arguments, the pattern binds `T`, and the first ready `when` wins (`P31`). | Accepted |
 | V155 | `Channel_Error` is `Copy`. A user variant of the same name is allowed and wins when no type is expected (`P32`). | Accepted |
-| V156 | `P17` and `P17-2` are withdrawn whole, although `P17-2` named a service function. `P13` to `P15` stay for service calls. A withdrawn variant is an unknown name (`E0101`). | Provisional |
-| V157 | The formats in sections 9, 10 and 12 stay as they are during the transition. `Q2`, `Q3` and `Q5` are withdrawn with `Q1`. | Provisional |
-| V158 | XMSS-SHAKE_16_512 is chosen for its strength and 65,536 signatures. | Provisional |
-| V159 | Signed bytes are purpose text, a zero byte, header and manifest. The policy is signed the same way, and one policy entry binds a key pair. | Provisional |
-| V160 | The OpenPGP signature uses SHA-512. FrodoKEM uses the standard variant. HMAC-SHA3-512 is added for the header MAC. | Provisional |
-| V161 | Registry fields `cipher_set` and `opened`. SHA-384 and SHA-512 are `openpgp-only`. Other old entries are `outside`. | Provisional |
-| V162 | A second root pair on a separate device replaces a lost root XMSS key. | Provisional |
-| V163 | The combiner is left open. | Provisional |
-| V164 | Encrypted disk rules use the prefix `DK` in section 12.7. | Provisional |
-| V165 | The key password is typed on the loading device and sent inside the protected connection. | Provisional |
-| V166 | After an alarm no key is accepted until reset. Pairings survive power loss. | Provisional |
-| V167 | The host checks every second and counts two missed checks as loss. The default for a system disk is `shutdown`. | Provisional |
-| V168 | Names `disk.control`, `Encrypted_Disk`, `Disk_State` and `Disk_Error`. The disk name is required. | Provisional |
-| V169 | The simulator uses brainpoolP384r1 as a test-only stand-in and accepts GnuPG OCB packets. | Provisional |
-| V170 | The simulator connection is test-only Noise with X25519, ChaCha20-Poly1305 and BLAKE2b. | Provisional |
-| V171 | Simulator protocol details: status bytes 0 and 1, 16 KiB frames, `lock` only when loaded. | Provisional |
-| V172 | `tools/build_record.rs`, `tools/version.rs` and all of `tests/` are GPL-3.0-or-later. | Provisional |
-| V173 | `crypto/`, `AGENTS.md`, `CLAUDE.md` and the root configuration files are CC-BY-4.0. | Provisional |
-| V174 | Material from `seglc` placed in its output is available under Apache-2.0 WITH LLVM-exception. | Provisional |
-| V175 | No rights are claimed in the starter text of `seglc new`, and it carries no licence. | Provisional |
-| V176 | The copyright notice names "The Segl contributors". Licences are listed in section 15.4. | Provisional |
+| V156 | `P17` and `P17-2` are withdrawn whole, although `P17-2` named a service function. `P13` to `P15` stay for service calls. A withdrawn variant is an unknown name (`E0101`). | Accepted |
+| V157 | The formats in sections 9, 10 and 12 stay as they are during the transition. `Q2`, `Q3` and `Q5` are withdrawn with `Q1`. | Accepted |
+| V158 | XMSS-SHAKE_16_512 is chosen for its strength and 65,536 signatures. | Replaced by `B59` |
+| V159 | Signed bytes are purpose text, a zero byte, header and manifest. The policy is signed the same way, and one policy entry binds a key pair. | Accepted |
+| V160 | The OpenPGP signature uses SHA-512. FrodoKEM uses the standard variant. HMAC-SHA3-512 is added for the header MAC. | Accepted |
+| V161 | Registry fields `cipher_set` and `opened`. SHA-384 and SHA-512 are `openpgp-only`. Other old entries are `outside`. | Accepted |
+| V162 | A second root pair on a separate device replaces a lost root XMSS key. | Accepted |
+| V163 | The combiner is left open. | Accepted |
+| V164 | Encrypted disk rules use the prefix `DK` in section 12.7. | Accepted |
+| V165 | The key password is typed on the loading device and sent inside the protected connection. | Accepted |
+| V166 | After an alarm no key is accepted until reset. Pairings survive power loss. | Accepted |
+| V167 | The host checks every second and counts two missed checks as loss. The default for a system disk is `shutdown`. | Accepted |
+| V168 | Names `disk.control`, `Encrypted_Disk`, `Disk_State` and `Disk_Error`. The disk name is required. | Accepted |
+| V169 | The simulator uses brainpoolP384r1 as a test-only stand-in and accepts GnuPG OCB packets. | Accepted |
+| V170 | The simulator connection is test-only Noise with X25519, ChaCha20-Poly1305 and BLAKE2b. | Accepted |
+| V171 | Simulator protocol details: status bytes 0 and 1, 16 KiB frames, `lock` only when loaded. | Accepted |
+| V172 | `tools/build_record.rs`, `tools/version.rs` and all of `tests/` are GPL-3.0-or-later. | Accepted |
+| V173 | `crypto/`, `AGENTS.md`, `CLAUDE.md` and the root configuration files are CC-BY-4.0. | Accepted |
+| V174 | Material from `seglc` placed in its output is available under Apache-2.0 WITH LLVM-exception. | Accepted |
+| V175 | No rights are claimed in the starter text of `seglc new`, and it carries no licence. | Accepted |
+| V176 | The copyright notice names "The Segl contributors". Licences are listed in section 15.4. | Accepted |
+| V177 | `P34` covers parameters and results and allows `()` as a result. `seglc` does not enforce it yet. | Provisional |
+| V178 | XMSS-SHAKE256_16_256 has its own row in `K15`, because NIST defined that set. | Provisional |
+| V179 | Byte layout and text form of the key identifier in `K26`. `D5`, `N11`, `L7` and `L12` keep the old form for existing test tools. | Provisional |
+| V180 | Registry entries `CatKDF-HKDF-SHA3-512`, `AES-OpenPGP` and `XTS-AES`. | Provisional |
+| V181 | A group of only FIDO2 slots is also refused (`E13`). | Provisional |
+| V182 | `U9` to `U12` and their tests are withdrawn. `presence` replaces `presence_key` and `key_id` replaces `fpr`. | Provisional |
+| V183 | CatKDF takes the ECDH secret first. The encoding of its inputs stays open. | Provisional |
 
 ## Crates used by the compiler
 

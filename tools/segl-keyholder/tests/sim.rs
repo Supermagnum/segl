@@ -483,3 +483,17 @@ fn release_build_refuses_simulation() {
     assert!(!o.status.success());
     assert!(String::from_utf8_lossy(&o.stderr).contains("test-only"));
 }
+
+#[test]
+fn shutdown_is_forced_after_30_seconds() {
+    let mut s = Disk::new(DiskKind::System, None).unwrap();
+    s.unlock().unwrap();
+    assert_eq!(s.shutdown_tick(), Action::None);
+    s.check(false);
+    assert_eq!(s.check(false), Action::Shutdown);
+    for _ in 0..29 {
+        assert_eq!(s.shutdown_tick(), Action::None);
+    }
+    assert_eq!(s.shutdown_tick(), Action::ForceShutdown);
+    assert_eq!(s.shutdown_tick(), Action::None);
+}

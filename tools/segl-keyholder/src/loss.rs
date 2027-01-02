@@ -27,6 +27,7 @@ pub enum Action {
     None,
     Suspend,
     Shutdown,
+    ForceShutdown,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,6 +41,7 @@ pub struct Disk {
     policy: Policy,
     state: DiskState,
     misses: u8,
+    waited: Option<u8>,
 }
 
 impl Disk {
@@ -56,6 +58,7 @@ impl Disk {
             policy,
             state: DiskState::Closed,
             misses: 0,
+            waited: None,
         })
     }
 
@@ -99,6 +102,21 @@ impl Disk {
         self.go(from, DiskState::Closed)
     }
 
+    /// One second after an orderly shutdown began. Forces it after 30.
+    pub fn shutdown_tick(&mut self) -> Action {
+        match self.waited {
+            Some(29) => {
+                self.waited = None;
+                Action::ForceShutdown
+            }
+            Some(n) => {
+                self.waited = Some(n + 1);
+                Action::None
+            }
+            None => Action::None,
+        }
+    }
+
     /// One check, made once a second. The action is reported once.
     pub fn check(&mut self, present: bool) -> Action {
         if self.state != DiskState::Open || self.misses >= 2 {
@@ -118,7 +136,10 @@ impl Disk {
                 self.state = DiskState::Suspended;
                 Action::Suspend
             }
-            Policy::Shutdown => Action::Shutdown,
+            Policy::Shutdown => {
+                self.waited = Some(0);
+                Action::Shutdown
+            }
         }
     }
 }

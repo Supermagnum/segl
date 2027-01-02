@@ -8,7 +8,7 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, the 0.9.0 `N8`, `T27` and own-compiler rules, the 0.10.0 rules for ownership, packing programs, floats, `Duration` and generics, the 0.11.0 rules for the test sandbox, tasks and channels, and the 0.12.0 drafts for a fixed cipher set and encrypted disks. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox is accepted for test builds and programs without permissions only. The rest of it and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are chosen. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code. `seglc build` reading a library from a verified container is specified, not built. Programs can be packed into test containers (section 14.6). Services and release programs cannot. Only `segl-test run` starts a program from a container (section 14.7). The old design that translated Segl to Rust is replaced.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, the 0.9.0 `N8`, `T27` and own-compiler rules, the 0.10.0 rules for ownership, packing programs, floats, `Duration` and generics, the 0.11.0 rules for the test sandbox, tasks and channels, and the 0.12.0 drafts for a fixed cipher set and encrypted disks. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox is accepted for test builds and programs without permissions only. The rest of it and the bridge interfaces are proposals only. The software-token file format, Xous build format and Xous counter storage stay open. Licences are chosen. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code. `seglc build` reading a library from a verified container is specified, not built. Programs can be packed into test containers (section 14.6). Services and release programs cannot. Only `segl-test run` starts a program from a container (section 14.7). The old design that translated Segl to Rust is replaced.
 
 ## Build steps
 
@@ -18,7 +18,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | 2. Linux x86-64 loader | Only after a signed container exists. | No | `tools/segl-loader` starts test programs without permissions in a sandbox. No release loader, no permissions, no version counter. TPM object names wait for the owner. |
 | 3. Xous loader | Only after step 2. | No | Hosted mode is development only. Xous image format and token I/O stay open. |
 | 4. Post-quantum signatures and rollback | Only after step 1. | No | Hybrid algorithms are `proposed`. The fixed cipher set needs new formats and XMSS state storage. Linux TPM records are named. Xous storage stays open. |
-| 5. Sealing | Only after a loader path exists. | No | Slot message and recovery text are defined. `presence_key` bytes, Argon2id parameters and real-token settings still wait. |
+| 5. Sealing | Only after a loader path exists. | No | Slot message and recovery text are defined. CatKDF inputs, Argon2id parameters and real-token settings still wait. |
 | 6. Lexer and parser | Yes. | Yes for parse of current examples. | A lexer and parser exist. Examples and complete specification examples parse. |
 | 7. Names, types, ranges, SIR, ownership and contracts | Yes. | No | Names, types, ranges, SIR, ownership and contracts are built. Contract tests `C1-1`, `C1-2`, `C3-1`, `C4-1` and `C5-1` pass. `C6` (`E0404`) is checked with `seglc check --previous`. Run and fault tests pass in the interpreter. |
 | 8. Machine code for `linux-x86_64` | Yes. | Yes for supported features | Interpreter and native results agree for every stored test. See `docs/compiler-results.md`. |
@@ -41,10 +41,10 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | blocker | 9.3 N6, D3, N7 | Source tree and library payload. | Already defined. | closed | `N8`, `N9` |
 | blocker | D1, 9.3, 10.2, 12.1 | Fingerprint encodings. | Already defined. | closed | `L12`, `L13`, `N11` |
 | blocker | 4.1, 9.3 | Missing `profile`. | Apply decision 2. | closed | `T22`, `D8` |
-| blocker | 12.3, 12.4, U6 | Sealed encodings. | Apply decisions 14 and 15. | partly closed | `E10`, `E11`, `U6`. `presence_key` byte form waits. |
+| blocker | 12.3, 12.4, U6 | Sealed encodings. | Apply decisions 14 and 15. | partly closed | `E10`, `E11`, `U6`. The sealed format for the fixed set waits. |
 | blocker | 16.4 S-2 | Two error codes. | Already defined. | closed | `L14` |
 | blocker | 13.1, build step 10 | Bridge interfaces and shared tests. | Owner decision on the proposal. | waiting for a decision | `docs/proposals/bridges.md` |
-| blocker | 7, between containers | CBOR and service messages. | Channel types now match decision 6. | partly closed | `P13` to `P15`. With `P17` withdrawn, no rule lists the types a service call may carry (`Q45`). |
+| blocker | 7, between containers | CBOR and service messages. | Channel types now match decision 6. | closed | `P13` to `P15`, `P34` |
 | major | 3.1 | Character classes. | Already defined. | closed | 3.1 |
 | major | 3.1, 3.3 | Lexer match rules. | Already defined. | closed | `X6` to `X8` |
 | major | 4, 7, 13.1, 16 | Fragment examples. | Mark fragments and the wrap rule. | closed | 5.4, 7, 8.4, 13.1 |
@@ -72,7 +72,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 10.3 steps 8 to 11 | Build file format. | Apply decision 9 for Linux. Xous stays open. | partly closed | `L16`. Q25 |
 | major | 11.4, 11.2 | Hybrid mode needs `active` algorithms. | Keep the rule. | partly closed | `L15`. Activation waits for maintainers. |
 | major | 12.1, 12.2 | `seal.toml` schema. | Describe every field. | closed | 12.1 |
-| major | U2, U5 | Challenge and seal commands. | Write numbered rules and commands. | partly closed | `U7` to `U13`, 14.5.1. `presence_key` bytes wait. |
+| major | U2, U5 | Challenge and seal commands. | Write numbered rules and commands. | partly closed | `U7` to `U13`, 14.5.1. `U14` to `U17`. Real tokens can't answer yet. |
 | major | 13.1 R2, R6 | Generated trait and bridge tests. | Wait for the bridge proposal. | waiting for a decision | `docs/proposals/bridges.md` |
 | major | 13.2 | `usize` and later loaders. | Already defined. | closed | 13.2 |
 | major | 14.3 | Missing error codes. | Add codes for new rules. | partly closed | 14.3. `E0405` names an extra or wrongly named top-level `.segl` file. `M32` refuses a program and names no new code (`V29`). Some old rules still share a general code. |
@@ -113,10 +113,11 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | `P17` | No form declares a channel between containers. | Owner decision. | closed | `P33`, `B50` |
 | major | 7 | The locks and channels in `tools/segl-rt` have had no independent review. Tests do not prove that there are no race conditions. | Human review. | open | `docs/ownership-review.md` |
 | minor | `J30` | The loader cannot check that a program with tasks forbids further threads before `main`. | Find a way to enforce it from outside. | open | `docs/proposals/linux-sandbox.md` |
-| blocker | 11.6 to 11.9 | The fixed cipher set is not built, and the formats in sections 9, 10 and 12 still use the old algorithms. | Follow the migration order. | waiting for a decision | `docs/proposals/cipher-migration.md`, `Q46` to `Q52` |
-| major | 11.8 | Fewer than two qualifying reviews for XMSS-SHAKE_16_512 and Camellia-256-XTS. No review is opened. | Owner decision and maintainer review. | waiting for a decision | `Q46`, `Q47` |
-| major | `K19` | The combiner for ECDH and FrodoKEM is not chosen. | Choose a published combiner. | waiting for a decision | `Q52` |
-| major | 12.7 | Encrypted disks exist only as a simulation. Pairing, the real connection, firmware and the disk service are missing. | Decide with real hardware. | waiting for a decision | `Q53` to `Q55`, `docs/proposals/encrypted-disks.md` |
+| blocker | 11.6 to 11.9 | The fixed cipher set is not built, and the formats in sections 9, 10 and 12 still use the old algorithms. | Follow the migration order. | open | `docs/proposals/cipher-migration.md` |
+| major | 11.8 | Camellia-256-XTS has no review of the combination. No review is opened. | Advice from a cryptographer and maintainer review. | open | `K27` |
+| major | `K19` | ETSI TS 103 744 does not list the algorithms CatKDF would combine here. | Fix the encoding. | waiting for a decision | `Q56` |
+| major | `U16` | Ordinary tokens can't compute HMAC-SHA3-512. | Choose suitable hardware. | waiting for a decision | `Q57` |
+| major | 12.7 | Encrypted disks exist only as a simulation. Pairing, the real connection, firmware and the disk service are missing. | Decide with real hardware. | waiting for a decision | `Q54`, `docs/proposals/encrypted-disks.md` |
 
 ## Rules without a test
 
@@ -127,14 +128,14 @@ Section 16.3 tests that are not stored:
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
 - `M8-1`: deferred in the specification.
 - `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
-- `P13-1`, `P14-1`, `P15-1`: need services.
+- `P13-1`, `P14-1`, `P15-1`, `P34-2`: need services.
 - `A2-1`, `A3-1`, `A4-1`, `D4-1`: need permissions, bridges or dependencies.
 
 ## Owner decisions
 
 Used in this draft: language decisions 1 to 8, platform decisions 9 to 12, signing and sealing decisions 13 to 16, repository decision 17, and the CESS candidate list.
 
-Waiting: Linux sandbox for programs with permissions, bridge proposal, `presence_key` bytes, software-token parameters and file format, Linux TPM object names, Xous format, Xous storage, supervisor name, service lookup, and the section 18 items.
+Waiting: Linux sandbox for programs with permissions, bridge proposal, software-token parameters and file format, Linux TPM object names, Xous format, Xous storage, supervisor name, service lookup, and the section 18 items.
 
 Used in 0.5.0: test signing for test builds only.
 
@@ -151,6 +152,8 @@ Waiting from 0.9.0: the linker (`Q34`).
 Used in 0.11.0: acceptance of `V91` to `V128`, generic `impl` blocks, error codes for limits and refused packing, `seglc new`, a second SIR check, the test sandbox, declared channels, and tasks (`B40` to `B47`). `V129` to `V155` are accepted (`B49`).
 
 Used in 0.12.0: no channels between containers, `Two_Tasks` in the test policy, XMSS, the draft cipher set and the draft for encrypted disks (`B49` to `B55`) and the licences (`B56`). Waiting: `Q45` to `Q55`.
+
+Used after 0.12.0: the answers to `Q45` to `Q53` and `Q55` (`B57` to `B68`). Waiting: `Q54`, `Q56`, `Q57`.
 
 ## Gaps found by the porting guides
 

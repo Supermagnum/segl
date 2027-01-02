@@ -1,0 +1,9 @@
+container body Test
+
+   fn echo(text: String) -> String is
+      return text
+   end
+
+   fn main() is
+   end
+end

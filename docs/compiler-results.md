@@ -30,7 +30,7 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tests/compile-pass` files | 130 | 130 |
 | `tests/compile-fail` files | 578 | 578 |
 | `tests/run` files, 167 of them expecting a fault | 296 | 296 |
-| `tests/projects` folders, with 66 `.segl` files | 28 | 28 |
+| `tests/projects` folders, with 68 `.segl` files | 29 | 29 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/loader.rs` | 9 | 9 |
@@ -163,7 +163,7 @@ Section 16.3 tests that are not stored:
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
 - `M8-1`: deferred in the specification.
 - `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
-- `P13-1`, `P14-1`, `P15-1`: need services.
+- `P13-1`, `P14-1`, `P15-1`, `P34-2`: need services.
 - `A2-1`, `A3-1`, `A4-1`, `D4-1`: need permissions, bridges or dependencies.
 
 Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other machines or with other linkers.
@@ -1206,6 +1206,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | P26-3 | run-pass, main 0 | run-pass, main 0 |
 | P26-7 | run-pass, main 1 | run-pass, main 1 |
 | P26-8 | fault F-ASSERT, main F-ASSERT | fault F-ASSERT, main F-ASSERT |
+| P34-1 | compile-pass | compile-pass |
 | T34-11 | E0402 at 7:4 | E0402 at 7:4 |
 | W1-1 | run-pass | run-pass |
 | W2-1 | E0901 at 4:1 | E0901 at 4:1 |

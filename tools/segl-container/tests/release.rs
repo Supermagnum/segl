@@ -86,7 +86,8 @@ fn k3_cipher_set_is_proposed_and_reviews_are_not_opened() {
         "BrainpoolP512r1",
         "ECDSA-BrainpoolP512r1",
         "FrodoKEM-1344-SHAKE",
-        "XMSS-SHAKE_16_512",
+        "XMSS-SHAKE256_16_256",
+        "CatKDF-HKDF-SHA3-512",
         "ChaCha20-Poly1305",
         "SHA3-512",
         "SHAKE128",
@@ -124,4 +125,13 @@ fn k4_old_algorithms_are_only_for_existing_tests() {
     ] {
         assert!(Registry::parse(&text).is_err(), "{text}");
     }
+}
+
+#[test]
+fn k5_answers_of_0_13_are_in_the_registry() {
+    let xmss = registry_entry("XMSS-SHAKE256_16_256");
+    assert!(xmss.contains("14888-4:2024") && xmss.contains("TR-02102-1"));
+    assert!(registry_entry("XMSS-SHAKE_16_512").contains("cipher_set = \"outside\""));
+    assert!(registry_entry("AES-OpenPGP").contains("cipher_set = \"openpgp-only\""));
+    assert!(registry_entry("Camellia-256-XTS").contains("cryptographer"));
 }

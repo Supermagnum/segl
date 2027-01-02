@@ -662,6 +662,7 @@ Between containers, service calls carry deterministic CBOR (RFC 8949, section 4.
 - **P31.** In `select`, each `when` is `<Name>.receive()` without arguments, because `within` gives the one timeout. A `receive` with arguments there is `E0201`. `within` takes a `Duration`. The pattern binds the received value of type `T` and must cover every case (`E0203`). Without a pattern the value is dropped. When several channels hold a message, the first `when` in the source is taken. If none arrives within the timeout, the `within` branch runs.
 - **P32.** `Channel_Error` is `Copy`. A program may declare a variant with the same name as one of its variants. The expected type then decides, and without one the program's own variant is meant. `Channel_Error.Timeout` always names the built-in variant.
 - **P33.** Version 1 has no channels between containers. Containers communicate only through service calls (`P13` to `P15`).
+- **P34.** The parameters and the result of a service call can carry `bool`, numbers, range and fixed-point types, `String`, and arrays, `Vec`, `Option`, `Result`, records and enums made of these. They cannot carry `Secret`, references or `Instant`. Such a type is `E0201`. `()` is allowed as a result. `seglc` does not check this rule yet.
 
 ---
 
@@ -694,7 +695,7 @@ on_fault = "restart"
 
 ### 8.2 Dependencies
 
-- **D1.** `use Sensors 1.4 signed_by "<fingerprint>"` accepts version 1.4.0 or later within major version 1, signed by that key.
+- **D1.** `use Sensors 1.4 signed_by "<key identifier>"` accepts version 1.4.0 or later within major version 1, signed by the key pair with that identifier (`K26`).
 - **D2.** `segl.lock` records the exact version and the SHA-256 of each dependency's manifest. A build fails if they don't match.
 - **D3.** A library ships its source and is compiled into the importing container. A service ships native builds and runs as its own process.
 - **D4.** Cyclic dependencies are a compile error.
@@ -769,7 +770,7 @@ manifest_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abc
 signer = "00112233445566778899AABBCCDDEEFF00112233"
 ```
 
-- **D5.** `version` is `SEMVER`. `manifest_sha256` is 64 lowercase hexadecimal digits. `signer` is the fingerprint text in section 10.4.
+- **D5.** `version` is `SEMVER`. `manifest_sha256` is 64 lowercase hexadecimal digits. `signer` is the key identifier text in `K26`. Until migration, existing test tools use the fingerprint text in `L12`.
 - **D6.** Dependencies are sorted by `name`. A duplicate name is refused.
 - **D7.** A cyclic dependency is `E0702`.
 
@@ -860,7 +861,7 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 - **N8.** A container has exactly one specification file and one body file. They are named after the container as `T17` says: `<stem>.spec.segl` and `<stem>.segl`. The source tree is `segl.toml`, `segl.lock` when it exists, those two files, and every regular file under `tests/`, `assets/` and `bridges/`. Any other `.segl` file in the top folder is refused. `verify-source` refuses it with `L-SOURCE`. The compiler refuses it with `E0405`. Other files are left out. Paths use the rules in `N4`.
 - **N9.** A library payload holds the source-tree files. It holds no native build. A program or service payload holds each build file named in `builds` and every file under `assets/`.
 - **N10.** A reader MUST refuse a manifest that does not match the CDDL in this section, including a wrong type or a missing required key.
-- **N11.** A fingerprint in `signer` is a CBOR byte string of the fingerprint octets.
+- **N11.** A fingerprint in `signer` is a CBOR byte string of the fingerprint octets. After migration, `signer` is the 64-byte key identifier of `K26`.
 - **N12.** `"purpose"` is required. It MUST be `"release"` or `"test"`. A missing or other value is `L-MANIFEST`. Header `flags` stay 0.
 - **N13.** After rules N1 to N7 pass, a test build MUST refuse a purpose other than `"test"`, and a release build MUST refuse a purpose other than `"release"`. That refusal is `L-PURPOSE`.
 - **N14.** `segl verify-source` reads the source tree in the given folder as `N8` defines it, calculates `source_hash` as `N6` defines it, and compares that hash with the signed manifest. It compares exact bytes. Git can change line endings on checkout. A repository SHOULD keep a `.gitattributes` file that turns that conversion off for Segl source files and test data. A `.segl` file in the top folder that is not the specification file or the body file named by `N8` is `L-SOURCE`.
@@ -894,7 +895,7 @@ policy = {
   "crypto":  "classical" / "hybrid",  ; withdrawn by K13. Read only by existing test tools
   "keys":    { * keyid => bstr },     ; OpenPGP public keys
   "rules":   [* rule],
-  "revoked": [* bstr]                 ; fingerprints
+  "revoked": [* bstr]                 ; fingerprints. Key identifiers of K26 after migration
 }
 keyid = tstr
 rule  = { "containers": tstr,         ; exact name, or prefix ending in "*"
@@ -928,7 +929,7 @@ The loader does these in order, and any failure stops the load with the code sho
 | 11 | Store the new highest version, then start | `L-COUNTER` |
 
 - **L6.** The bytes that run MUST be the bytes that were verified. They are held in private memory, or in storage locked against writing before step 3.
-- **L7.** Every refusal is logged with the container name (if step 4 passed), the error code and the key fingerprint.
+- **L7.** Every refusal is logged with the container name (if step 4 passed), the error code and the key fingerprint. After migration, the key identifier of `K26` is logged.
 - **L8.** On Linux, a sealed `memfd` or fs-verity meets L6. On Xous, the image is mapped read-only and no other process can write to it.
 
 ### 10.4 Policy files and fingerprints
@@ -936,7 +937,7 @@ The loader does these in order, and any failure stops the load with the code sho
 - **L9.** A trust policy is deterministic CBOR of the CDDL in section 10.2. A reader MUST refuse any other encoding, an unknown key, or trailing bytes.
 - **L10.** The policy signature is a detached OpenPGP signature over the exact policy bytes. The signature file is the policy path with `.sig` added.
 - **L11.** `segl verify` takes `--policy <p>` and `--root-key <k>`. There is no default path in this draft. A missing required option is exit code 2.
-- **L12.** A fingerprint in text is uppercase hexadecimal with no spaces. A version 4 fingerprint is 40 digits. A version 6 fingerprint is 64 digits. Any other text is refused.
+- **L12.** A fingerprint in text is uppercase hexadecimal with no spaces. A version 4 fingerprint is 40 digits. A version 6 fingerprint is 64 digits. Any other text is refused. This applies only to existing test tools. After migration, `K26` replaces it.
 - **L13.** A policy `keys` value is a binary OpenPGP transferable public key. A reader MUST refuse any other packet form.
 - **L14.** Loading step 3 verifies each signature. A container signature from a key that is not in the policy `keys` is `L-SIG`. A valid signature that the rules, threshold or revoked list do not allow is `L-POLICY`.
 - **L15.** A release loader refuses a `proposed`, `suspended` or `removed` algorithm with `L-SIG`.
@@ -1076,15 +1077,20 @@ This is a draft (`Z3`). No tool implements it yet.
 | SHA3-512, SHAKE128, SHAKE256 | Everywhere the set names them | Keccak was designed by cryptographers outside NIST and NSA. NIST selected it in 2012 and standardised SHA-3 and SHAKE. FrodoKEM and XMSS need SHAKE, or an alternative with more NSA or NIST influence (AES or SHA-2) |
 | SHA-2 and SHA-1 | Only inside OpenPGP data | GnuPG's format needs them. A version 4 fingerprint is SHA-1, and GnuPG 2.4 offers no SHA-3. Nothing else in Segl may depend on them |
 | XTS mode | Disk encryption | It is the mode Linux disk encryption supports. IEEE specified it in 1619-2007, and NIST approved it later in SP 800-38E |
+| AES | Only inside OpenPGP encryption and OpenPGP key files | OpenPGP ECDH wraps the session key with AES, and GnuPG uses AES for messages and exported keys |
+| Algorithms of outside platforms | Only inside TPM, TLS, secure boot and the LUKS2 header checksum | Segl does not control these platforms |
+| ECDSA | The classical half of the container signature | ECDSA comes from DSA, which was designed at NSA |
+| XMSS-SHAKE256_16_256 | The post-quantum half of the container signature | XMSS was designed outside NIST. NIST SP 800-208 named this parameter set |
 
-Because of these exceptions, the set is not completely free of NIST and NSA influence. ECDSA is also derived from DSA, which was designed at NSA. Section 11.9 lists further conflicts.
+Because of these exceptions, the set is not completely free of NIST and NSA influence. Section 11.9 lists further conflicts.
 
 - **K16.** The set for this version:
 
 | Purpose | Algorithm |
 |---|---|
 | Key agreement | ECDH on brainpoolP512r1 together with FrodoKEM-1344-SHAKE, the standard variant of ISO/IEC 18033-2:2006/Amd 2:2026 |
-| Container signature | An OpenPGP signature with ECDSA on brainpoolP512r1, and a separate XMSS-SHAKE_16_512 signature |
+| Combiner | CatKDF from ETSI TS 103 744 with HKDF-SHA3-512 (`K19`) |
+| Container signature | An OpenPGP signature with ECDSA on brainpoolP512r1, and a separate XMSS-SHAKE256_16_256 signature |
 | Data encryption | ChaCha20-Poly1305 |
 | Hash | SHA3-512 |
 | Key derivation | HKDF with HMAC-SHA3-512 |
@@ -1094,17 +1100,17 @@ Because of these exceptions, the set is not completely free of NIST and NSA infl
 
 - **K17.** Both container signatures cover the same header and manifest bytes. Each has its own slot and its own purpose text. The signed bytes are the purpose text, one zero byte, the 64 header bytes and the manifest. The purpose texts are `segl-container-2 ecdsa` and `segl-container-2 xmss`. The trust policy is signed in the same way with `segl-policy-2 ecdsa` and `segl-policy-2 xmss`. One entry in the policy binds one OpenPGP key to one XMSS key, and `threshold` counts such pairs.
 - **K18.** The OpenPGP signature uses SHA-512. RFC 9580 requires a hash of at least 512 bits for this curve, and GnuPG 2.4 offers only SHA-512 of that size. GnuPG 2.4.4 made such a signature in a trial on 2 January 2027.
-- **K19.** The two secrets of a key agreement are combined with a published combiner that uses HKDF-SHA3-512 and binds both public keys and both ciphertexts. The combiner is not chosen yet. CatKDF from ETSI TS 103 744 is a candidate.
+- **K19.** The two secrets of a key agreement are combined with CatKDF from [ETSI TS 103 744 V1.2.1](https://www.etsi.org/deliver/etsi_ts/103700_103799/103744/01.02.01_60/ts_103744v010201p.pdf), clause 8.2.3, using HKDF-SHA3-512. The ECDH secret comes first. The inputs bind both public keys and both ciphertexts. That version of the ETSI text lists only SHA-256, SHA-384 and KMAC for its KDFs, and does not list brainpoolP512r1 or FrodoKEM. BSI TR-02102-1 allows CatKDF with other post-quantum schemes that BSI recommends. The exact encoding of the inputs is open, and no key agreement may be built before it is fixed.
 
 ### 11.7 XMSS state (draft)
 
-The parameter set is `XMSS-SHAKE_16_512` from RFC 8391, identifier `0x0000000B`. It uses SHAKE256 with 64-byte values and a tree height of 16. One key can make **65,536 signatures**.
+The parameter set is `XMSS-SHAKE256_16_256`, identifier `0x00000011`. [NIST SP 800-208](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-208.pdf), table 14, named it. It uses SHAKE256 with 32-byte values and a tree height of 16. One key can make **65,536 signatures**.
 
-- The `_256` sets of RFC 8391 use SHAKE128. [Erratum 6024](https://errata.rfc-editor.org/eid6024/) corrects their strength to 128 bits classical and 86 bits post-quantum. The `_512` sets give 256 and 170 bits.
+- BSI TR-02102-1 recommends all parameter sets of SP 800-208. The SHAKE sets of RFC 8391 are not among them.
 - Height 10 gives 1,024 signatures, which a project that signs every build can use up. Height 20 gives 1,048,576, but key generation costs about 16 times as much as height 16. 65,536 is about 18 signatures a day for ten years.
-- A signature is 9,476 bytes and a public key 132 bytes with its 4-byte identifier.
+- A signature is 2,692 bytes and a public key 68 bytes with its 4-byte identifier.
 
-NIST SP 800-208 does not approve any SHAKE set from RFC 8391, and BSI and ECCG recommend only the SP 800-208 sets. Fewer than two qualifying reviews were found for this set.
+A maintainer must check that ISO/IEC 14888-4:2024 lists exactly this set.
 
 - **K20.** A signature number MUST never be used twice. The signer MUST store the next number durably, and check that it was stored, before the signature leaves the signer. Only one signing operation per key runs at a time. When all numbers are used, the key is retired.
 - **K21.** An XMSS signing key MUST NOT be copied, backed up, or used in a virtual machine with snapshots. If the state is lost, damaged or uncertain, the key is retired.
@@ -1120,12 +1126,15 @@ NIST SP 800-208 does not approve any SHAKE set from RFC 8391, and BSI and ECCG r
 
 - **K24.** Ed25519, X25519, ML-KEM, ML-DSA, AES and SHA-256 leave the set. Their registry entries stay `proposed` and are marked `only for existing tests` until the replacement works. Release programs MUST NOT accept them. Only the transition in existing test tools may use them.
 - **K25.** Every review in the registry is marked `opened = false` until a maintainer has opened it.
+- **K26.** A key pair is identified by SHA3-512 over these bytes: the purpose text `segl-key-2`, one zero byte, the length of the first public key as a 4-byte little-endian number, the first public key, and the second public key. For signing, the first key is the body of the OpenPGP public key packet of the signing key and the second is the 68-byte XMSS public key. For key agreement, the first is the body of the OpenPGP encryption key packet and the second is the FrodoKEM public key. In text the identifier is 128 uppercase hexadecimal digits. `D1`, `D5`, `N11`, `L7`, `L12`, the trust policy, sealing slots and every other place that pins a key use it. An OpenPGP fingerprint MAY be shown to help people. It MUST NOT decide whether a key is trusted.
+- **K27.** Camellia-256-XTS is used only by Linux disk encryption. Camellia and XTS mode have separate candidate reviews. The combination has none. Advice from a cryptographer is required before release use.
 
 | Algorithm | Candidate reviews | Note |
 |---|---|---|
 | brainpoolP512r1 (ECDH and ECDSA) | NIST SP 800-186; ECCG Agreed Cryptographic Mechanisms 2.0; ANSSI-PA-120 (ECDH in IPsec) | BSI does not count, see below. NIST allows the curve only for interoperability |
 | FrodoKEM-1344-SHAKE | BSI TR-02102-1; ISO/IEC 18033-2:2006/Amd 2:2026; ECCG 2.0; ANSSI 2023 | BSI cites the 2021 specification |
-| XMSS-SHAKE_16_512 | RFC 8391; ANSSI 2023 | Fewer than two qualifying reviews |
+| XMSS-SHAKE256_16_256 | ISO/IEC 14888-4:2024; BSI TR-02102-1 | Named by NIST SP 800-208. A maintainer must check that ISO lists exactly this set |
+| CatKDF with HKDF-SHA3-512 | ETSI TS 103 744 V1.2.1; BSI TR-02102-1 | Neither covers this exact combination |
 | ChaCha20-Poly1305 | RFC 8439; CRYPTREC | Not in BSI TR-02102-1 or ECCG 2.0 |
 | SHA3-512 | NIST FIPS 202; BSI TR-02102-1; CRYPTREC | |
 | SHAKE128, SHAKE256 | NIST FIPS 202; CRYPTREC | Check `K2` for NIST |
@@ -1133,7 +1142,8 @@ NIST SP 800-208 does not approve any SHAKE set from RFC 8391, and BSI and ECCG r
 | HKDF-SHA3-512 | BSI TR-02102-1; ECCG 2.0 | Both recommend HKDF in general |
 | Argon2id | BSI TR-02102-1; ACN 2026; RFC 9106; ANSSI R29 | Parameters are not fixed |
 | Camellia-256 | CRYPTREC; NESSIE 2003 | |
-| Camellia-256-XTS | None | Fewer than two qualifying reviews. Known XTS reviews cover AES |
+| XTS mode | NIST SP 800-38E; BSI TR-02102-1 | Both cover XTS with AES. BSI attaches conditions |
+| Camellia-256-XTS | None | The combination has no review (`K27`) |
 
 **BSI and Brainpool.** RFC 5639 was written by Manfred Lochter of BSI and Johannes Merkle of secunet. [Lochter's biography](https://icmconference.org/speaker/manfred-lochter/) says he was responsible for generating and standardising the curves. BSI therefore took part in the design, and its review does not count under `K2`. ECCG includes BSI and ANSSI, so maintainers must also check `K3`.
 
@@ -1154,13 +1164,14 @@ All three put the move to post-quantum cryptography first. A [joint US statement
 | FrodoKEM-1344 private key | 43,088 |
 | FrodoKEM-1344 shared secret | 32 |
 | brainpoolP512r1 public point, uncompressed | 129 |
-| XMSS-SHAKE_16_512 public key | 132 |
-| XMSS-SHAKE_16_512 signature | 9,476 |
+| XMSS-SHAKE256_16_256 public key | 68 |
+| Key identifier (`K26`) | 64 |
+| XMSS-SHAKE256_16_256 signature | 2,692 |
 | SHA3-512 digest | 64 |
 
 | Place | Needed change |
 |---|---|
-| 9.1 header | New `major`. `sigs_len` and `payload_off` depend on the signatures, so they can't be signed as they are. Fix their values or leave them out. Eight XMSS signatures need 75,808 bytes and fit in 262,144 |
+| 9.1 header | New `major`. `sigs_len` and `payload_off` depend on the signatures, so they can't be signed as they are. Fix their values or leave them out. Eight XMSS signatures need 21,536 bytes and fit in 262,144 |
 | 9.2, `S1` | Two slots per pair. Sign purpose text, header and manifest |
 | `S2` | Only SHA-512 |
 | `S3`, `S5` | Name the fixed set. The token must support brainpoolP512r1 and XMSS |
@@ -1173,21 +1184,20 @@ All three put the move to post-quantum cryptography first. A [joint US statement
 | `L10`, `L11`, `L20`, `L21`, `L24` | Second signature file and second root key |
 | `L12`, `L13`, `L14` | Identifier and encoding of an XMSS key. Check both signatures |
 | `L15` | Also refuse entries that are not members |
-| `L4`, `L17` | TPM 2.0 algorithms are chosen by the TPM |
+| `L4`, `L17` | Covered by the exception for outside platforms (`K15`) |
 | `K8`, `K9`, `K10` | Test keys for both algorithms. Remove `K9` after migration |
-| 12.1, 12.2 | `openpgp` slots need a FrodoKEM part and a place for its key. `fido2` uses P-256, SHA-256 and AES. `chip` depends on the chip |
+| 12.1, 12.2 | `openpgp` slots need a FrodoKEM part and a place for its key. `chip` depends on the chip |
 | 12.3 | New `version`. Remove `aead` 2. `slots_len` of 65,536 holds at most three FrodoKEM ciphertexts. `mac` and the `data` offset change if the MAC grows to 64 bytes |
 | 12.4 | HKDF-SHA3-512, HMAC-SHA3-512 and the combiner of `K19` |
 | `E9`, `E10`, `E11` | Add the FrodoKEM ciphertext. OpenPGP ECDH wraps with AES-256 and SHA-512. GnuPG 2.4 writes an OCB packet by default |
 | `U6` | SHA3-512 checksum |
-| `U9`, `U10`, `U12` | A presence signature every second would use up an XMSS key in under a day |
 | `U13` | Fix Argon2id parameters |
 | Outside 9 to 12 | `D1`, `D2`, `D5`, 13.1 network and token bridges, 14.4, `segl manifest`, `segl attach`, `J16`, `J18`, `Z2` |
 | Tests 16.4 | `B-1` to `B-5`, `S-1` to `S-5`, `H-1`, `P-1` to `P-3`, `Q-1` to `Q-3`, `K-1`, `K-2`, `T-1` to `T-10`, `D-1`, `N-6`, `VS-1` to `VS-14`, the byte-change test and fuzzing of the XMSS parser |
-| Tests 16.5 | `E-1` to `E-15`, `U-3`, `U-4`, `U-10` to `U-14`, `U-18`, `U-20` |
+| Tests 16.5 | `E-1` to `E-15`, `U-3`, `U-4`, `U-13`, `U-14`, `U-18` |
 | Tests 16.8, 16.9 | `PB-1` to `PB-10` and the `RUN` tests need newly signed containers |
 
-Open conflicts: AES inside OpenPGP ECDH, fingerprints (SHA-1) used in `D1` and `L12`, SHA-256 in the LUKS2 header checksum, FIDO2, TPM, TLS in the network bridge, and presence signatures. `docs/proposals/cipher-migration.md` describes them.
+Open conflicts: the ETSI text for CatKDF does not list the algorithms of this set (`K19`), and ordinary OpenPGP and FIDO2 tokens can't compute HMAC-SHA3-512 (`U16`). `docs/proposals/cipher-migration.md` describes them.
 
 ---
 
@@ -1212,7 +1222,7 @@ on_removal = "lock"          # keep, lock or halt
 [[slot]]
 id = "daily"
 type = "openpgp"
-fingerprint = "<fingerprint>"
+key_id = "<key identifier>"
 
 [[slot]]
 id = "device"
@@ -1237,11 +1247,13 @@ Any one group in `any_of` opens the container, and every slot in that group is n
 | `on_removal` | string | `keep`, `lock` or `halt` | `lock` | Refuse the file |
 | `slot.id` | string | Non-empty ASCII, unique | None. Required | Refuse the file |
 | `slot.type` | string | `openpgp`, `fido2`, `chip` or `recovery` | None. Required | Refuse the file |
-| `slot.fingerprint` | string | Fingerprint text from section 10.4 | Optional | Refuse a bad fingerprint |
+| `slot.key_id` | string | Key identifier text from `K26` | Optional | Refuse a bad identifier |
 | `slot.key` | string | Chip key name | Required for `chip` | Refuse the file |
 | `unlock.any_of` | array of arrays of slot ids | Each id names a slot | None. Required | Refuse the file |
 
 A `chip` slot MUST name `key`. A `recovery` slot has no extra field.
+
+- **E13.** A `fido2` slot uses P-256, so it MUST NOT be the only slot in a group. Every group with a `fido2` slot also needs a slot of another type. A policy that breaks this is refused, and a sealed file that breaks it is `L-SEAL`.
 
 ### 12.2 Slot types
 
@@ -1256,7 +1268,7 @@ A `chip` slot MUST name `key`. A `recovery` slot has no extra field.
 - A `chip` slot by itself doesn't protect a stolen device, because the device can still unlock itself.
 - The Baochip-1x developer signing key is [published, and accepted until it is revoked with `lockdown`](https://github.com/betrusted-io/xous-core/blob/dev/README-baochip.md). A `chip` slot MUST NOT be created before that.
 
-**Post-quantum:** an `openpgp` slot is quantum-resistant only if the token supports ML-KEM-768+X25519. A `fido2` slot stores no public-key ciphertext on disk, so it is the better choice for long-term secrecy until tokens support ML-KEM.
+**Post-quantum:** an `openpgp` slot needs a FrodoKEM part (`K13`). A `fido2` slot stores no public-key ciphertext on disk, but its protocol uses P-256 (`E13`).
 
 ### 12.3 File format
 
@@ -1283,8 +1295,8 @@ slots = {
   "slots":      [+ slot],
   "groups":     [+ group]
 }
-slot = { "id": tstr, "type": "openpgp", ? "fpr": bstr, "message": bstr, ? "presence_key": bstr }
-     / { "id": tstr, "type": "fido2", "credential": bstr, "salt": bstr .size 32, ? "presence_key": bstr }
+slot = { "id": tstr, "type": "openpgp", ? "key_id": bstr .size 64, "message": bstr, ? "presence": true }
+     / { "id": tstr, "type": "fido2", "credential": bstr, "salt": bstr .size 32, ? "presence": true }
      / { "id": tstr, "type": "chip", "key": tstr }
      / { "id": tstr, "type": "recovery" }
 group = { "slots": [+ tstr], "wrapped": bstr .size 48 }
@@ -1318,14 +1330,14 @@ nonce_i     = i as 11 bytes, big-endian || last
 - **E2.** `data_key` and `salt` MUST be new whenever the container content or the set of groups changes. This keeps every key and nonce pair unique.
 - **E3.** Removing a slot re-encrypts the whole file. A copy made earlier can still be opened with the old slot.
 - **E4.** The final chunk MUST be marked as last, and nothing may follow it.
-- **E5.** Leaving out `fpr` hides which key opens the slot. The loader then tries each connected token.
+- **E5.** Leaving out `key_id` hides which key opens the slot. The loader then tries each connected token.
 - **E6.** Sealing never replaces signing. After decryption, the loader continues from step 1 with the inner container.
 - **E7.** `u32(g)` and `u64(length of .sbx)` are little-endian.
 - **E8.** Each payload chunk is AEAD ciphertext followed by a 16-byte tag. A reader MUST refuse any other layout.
 - **E9.** A `slots` value that does not match the CDDL, including an unknown key, is refused with `L-SEAL`.
 - **E10.** An OpenPGP slot `message` is binary, not ASCII-armored. It holds exactly one encrypted session key packet and one integrity-protected data packet. Inside is one binary literal packet with exactly 32 bytes, an empty file name and a zero date. Compression, signatures and extra packets are refused.
 - **E11.** For a version 4 key, the session key packet is PKESK version 3 and the data packet is SEIPD version 1. For a version 6 key, the session key packet is PKESK version 6 and the data packet is SEIPD version 2. These pairs come from RFC 9580. Any other pair is refused.
-- **E12.** `presence_key` is covered by the header `mac`.
+- **E12.** `presence` is covered by the header `mac`.
 
 ### 12.5 Unlocking and locking
 
@@ -1343,11 +1355,15 @@ nonce_i     = i as 11 bytes, big-endian || last
 - **U6.** A recovery key is shown once and isn't stored. The encoded bytes are the 32 key bytes followed by the 3 checksum bytes. The checksum is the first 3 bytes of SHA-256(`"segl-recovery-1"` || key). Those 35 bytes are encoded with the RFC 4648 Base32 alphabet, without padding, which gives 56 characters. A writer prints 14 groups of 4 characters, separated by spaces. Readers accept lower case and ignore spaces and hyphens, and refuse everything else.
 - **U7.** Unlocking needs the PIN and touch when `pin` or `touch` is true. Later presence checks need neither.
 - **U8.** The loader reacts to a USB removal event at once. It also sends a new random 32-byte challenge every second and allows 500 ms for the answer. Together these MUST meet the 2-second limit in `U2`.
-- **U9.** The token signs the bytes of the ASCII text `"segl-presence-1"` followed by the 32 challenge bytes. An OpenPGP token uses its authentication key. A FIDO2 token uses an assertion without touch, with the challenge in the client data hash.
-- **U10.** The slot stores the public key for this check in `presence_key`. `segl seal` writes that field when the token can answer `U9`. The byte form of `presence_key` is not settled in this draft.
-- **U11.** A group without a slot that has `presence_key` can only use `on_removal = "keep"`. Any other `on_removal` is refused.
-- **U12.** An OpenPGP token needs an authentication key that can sign without a PIN after unlock, if the token allows that setting. A FIDO2 token needs assertions without user presence. Both settings MUST be confirmed on real hardware.
+- **U9.** Withdrawn. Not reused.
+- **U10.** Withdrawn. Not reused.
+- **U11.** Withdrawn. Not reused.
+- **U12.** Withdrawn. Not reused.
 - **U13.** The software token is for tests only. It is an OpenPGP key in a file, protected with Argon2id. A release loader refuses it (`L18`).
+- **U14.** Presence checks use HMAC-SHA3-512. At unlock, the loader and the token both derive `presence_secret = HKDF-SHA3-512(slot secret, "segl-presence-2 key")` with the header `salt` and a 64-byte output. It is kept only in memory and wiped at `lock`.
+- **U15.** Every challenge is new and random. The answer is HMAC-SHA3-512(`presence_secret`, `"segl-presence-2"` || challenge). The loader compares it in constant time.
+- **U16.** The token computes the answer itself. Ordinary OpenPGP and FIDO2 tokens have no such command, so they can't answer `U15` today.
+- **U17.** `segl seal` writes `"presence": true` when the token can answer `U15`. A group without such a slot can only use `on_removal = "keep"`. Any other `on_removal` is refused.
 
 > ⚠️ If every token and recovery key is lost, the data can't be recovered.
 
@@ -1372,15 +1388,15 @@ This section is a draft (`Z3`). No firmware and no disk service exist. `docs/pro
 - **DK3.** The USB controller of the Baochip-1x works only as a [USB device](https://baochip.github.io/baochip-1x/ch05-00-usb.html), so it can't read a USB stick. The loading device MUST be the USB host, or use serial. The key holder MUST keep power when the loading device is removed.
 - **DK4.** The loading device and the host are each paired with the key holder before use. Pairing stores each side's identity on the other side and records the role. Both sides check each other on every connection. The key and the password travel only inside a connection encrypted to the key holder, because USB and serial can be listened to. That connection follows `K13` and `K16`.
 - **DK5.** The key is a password-protected private key exported by ordinary GnuPG. The user enters the password on the loading device. The loading device sends the protected key and the password inside the protected connection, and the key holder opens the key. The password MUST NOT be sent unprotected or stored.
-- **DK6.** The key holder compares the key's fingerprint with its stored policy and refuses any other key. After a successful load it reports that the loading device can be removed. No command returns the private key.
+- **DK6.** The key holder compares the key's identifier (`K26`) with its stored policy and refuses any other key. After a successful load it reports that the loading device can be removed. No command returns the private key.
 
 #### Unlocking
 
 - **DK7.** Each disk has its own random 64-byte secret as LUKS2 passphrase. It is stored only as an OpenPGP message encrypted to the GnuPG key. Ordinary GnuPG MUST be able to make and open that message.
 - **DK8.** The host sends the message to the key holder. The key holder decrypts it and returns the 64 bytes only over a protected connection to a paired host. It refuses a message that is changed, has another content length, or arrives in a repeated or cut frame.
 - **DK9.** The host passes the secret to `cryptsetup` through a pipe, read as a key file of exactly 64 bytes. The secret MUST NOT be written to disk, a command line, an environment variable or a log, and is wiped after use.
-- **DK10.** Every disk MUST have a second, separate recovery key slot. Its passphrase does not depend on the GnuPG key or the key holder.
-- **DK11.** The OpenPGP message is only as strong as its brainpoolP512r1 key. It is not safe against a quantum computer. This is an unresolved conflict with `K13`. A second FrodoKEM layer could wrap the OpenPGP message, as the proposal describes. That layer is not part of this draft.
+- **DK10.** Every disk MUST have a second, separate recovery key slot. Its passphrase does not depend on the GnuPG key or the key holder, and opens the disk without Segl, the key holder or GnuPG.
+- **DK11.** The OpenPGP message alone is only as strong as its brainpoolP512r1 key and is not safe against a quantum computer. Before real use, the message MUST be wrapped in a second layer that uses FrodoKEM-1344-SHAKE, as the proposal describes. The format of that layer is open. Without the layer, only tests are allowed.
 
 #### Erasing
 
@@ -1392,7 +1408,7 @@ Today's Baochip-1x does not do this. In the [Xous firmware read on 2 January 202
 
 - **DK13.** While a disk is open, Linux keeps the disk key in the computer's memory. The key holder can't protect that copy.
 - **DK14.** The host checks every second, over the protected connection, that the key holder is present and still holds its key. Two missed checks in a row count as loss.
-- **DK15.** The policy for each disk chooses `keep`, `suspend` or `shutdown`. `keep` leaves the disk open. `suspend` runs `cryptsetup luksSuspend`, which wipes the key from kernel memory and blocks all access. Cached file contents and file system metadata can remain. `shutdown` powers the computer off. The default is `suspend` for a data disk and `shutdown` for a system disk.
+- **DK15.** The policy for each disk chooses `keep`, `suspend` or `shutdown`. `keep` leaves the disk open. `suspend` runs `cryptsetup luksSuspend`, which wipes the key from kernel memory and blocks all access. Cached file contents and file system metadata can remain. `shutdown` starts an orderly shutdown and forces power off if the computer is still running after 30 seconds. The default is `suspend` for a data disk and `shutdown` for a system disk.
 - **DK16.** A disk that holds `cryptsetup`, the disk service or the running system MUST NOT be suspended. A policy that asks for it is refused. For such a disk use `shutdown`.
 
 #### Language support (planned)
@@ -2105,6 +2121,8 @@ end
 | P30-1 | `send` on a full channel and `receive` on an empty one | `Err(Timeout)`, `run-pass` |
 | P30-2 | `channel C: i32 capacity 0` | `E0202` |
 | P31-1 | `select` over two channels and a timeout | `run-pass` |
+| P34-1 | Service function that takes and returns a `String` | `compile-pass` |
+| P34-2 | Service function with a parameter of type `Instant` | `E0201` |
 | T39-1 | `Instant.now()` twice and add a `Duration` | `run-pass` |
 | T39-2 | Add two `Instant` values | `E0201` |
 | T39-3 | Subtract a later `Instant` from an earlier one | `F-OVERFLOW` |
@@ -2247,14 +2265,14 @@ Use a software token in automated tests, and real tokens before a release.
 | U-3 | Recovery key with a wrong checksum | Unlock refused |
 | U-4 | Recovery key in lower case with hyphens | Accepted if the key is right |
 | U-5 | USB removal during `halt` | Process ends within 2 seconds |
-| U-6 | Group with no `presence_key` and `on_removal = "lock"` | Refused, exit code 2 |
+| U-6 | Withdrawn. Not reused | None |
 | U-7 | `segl seal` with a PIN on the command line | Exit code 2 |
 | U-8 | `segl seal` when the output file exists and `--force` is absent | Exit code 2 |
 | U-9 | `seal.toml` with `on_removal = "stop"` | File refused |
-| E-14 | `presence_key` changed after sealing | `L-SEAL` |
+| E-14 | Withdrawn. Not reused | None |
 | U-10 | Presence check after unlock, with `pin` and `touch` true | Check succeeds with no PIN and no touch |
 | U-11 | Challenge with no answer for 500 ms | Presence treated as lost |
-| U-12 | OpenPGP presence reply that signs other bytes | Presence treated as lost |
+| U-12 | Withdrawn. Not reused | None |
 | U-13 | Recovery key with padding character `=` | Unlock refused |
 | U-14 | Recovery key shorter than 56 letters after spaces are removed | Unlock refused |
 | U-15 | `segl unseal` when the output file exists and `--force` is absent | Exit code 2 |
@@ -2267,7 +2285,12 @@ Use a software token in automated tests, and real tokens before a release.
 | U-19 | Unlock with `pin = true` and no PIN entered | Unlock refused |
 | L-7 | Linux build that is a dynamic ELF file | `L-TARGET` |
 | E-15 | OpenPGP slot message with a compressed packet | `L-SEAL` |
-| U-20 | Group with a `presence_key` slot and `on_removal = "lock"` | Accepted if the rest of the policy is valid |
+| U-20 | Withdrawn. Not reused | None |
+| E-16 | Group with only a `fido2` slot | `L-SEAL` |
+| E-17 | `presence` changed after sealing | `L-SEAL` |
+| U-21 | Group with no `presence` slot and `on_removal = "lock"` | Refused, exit code 2 |
+| U-22 | Presence answer over other bytes, or an old answer | Presence treated as lost |
+| U-23 | Group with a `presence` slot and `on_removal = "lock"` | Accepted if the rest of the policy is valid |
 
 ### 16.6 Leak tests and illegal operations
 
@@ -2364,8 +2387,8 @@ Further questions from the 0.4.0 draft are in `docs/decisions.md`. The licences 
 
 | Question | Recommendation |
 |---|---|
-| XMSS-SHAKE_16_512 and Camellia-256-XTS have fewer than two qualifying reviews | Find more reviews, or choose another set |
-| Which combiner joins ECDH and FrodoKEM? | Evaluate CatKDF from ETSI TS 103 744 |
+| Who advises on Camellia-256-XTS? | Ask a cryptographer before release use (`K27`) |
+| How are CatKDF inputs encoded for this set? | Fix the encoding with a cryptographer (`K19`) |
 | How does a Xous device talk to a token? | Confirm USB host support first. Many microcontrollers can only act as a USB device. The alternatives are a smartcard interface or a token chip on the board |
 | Which tokens support brainpoolP512r1 and XMSS? | Check before choosing hardware |
 | Which OpenPGP library should the loader use? | rPGP 0.23.1 does not support brainpoolP512r1. See `docs/proposals/cipher-migration.md` |

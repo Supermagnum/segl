@@ -31,7 +31,7 @@ kind = "library"
 targets = ["linux-x86_64"]
 ```
 
-The Segl library is in `examples/porting/cmake/clamp/`. It has `clamp.spec.segl`, `clamp.segl` and `segl.toml`. The folder name matches the container, as `T17` requires. Tests live in `test` blocks in the body. There is no `find_package`. A later program would write `use Clamp 1.0 signed_by "<fingerprint>"` after a signed container exists.
+The Segl library is in `examples/porting/cmake/clamp/`. It has `clamp.spec.segl`, `clamp.segl` and `segl.toml`. The folder name matches the container, as `T17` requires. Tests live in `test` blocks in the body. There is no `find_package`. A later program would write `use Clamp 1.0 signed_by "<key identifier>"` after a signed container exists.
 
 ## Gradual move
 

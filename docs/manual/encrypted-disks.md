@@ -2,7 +2,7 @@
 
 This manual explains the draft design for unlocking an encrypted Linux disk with a small chip. You need to know Linux. You do not need to know cryptography.
 
-**This is a draft.** No real key holder exists yet. Practise only with the image file described below.
+**This is a draft.** No real key holder exists yet. Real use also requires a second, post-quantum layer around the GnuPG file, which is not designed in detail. Practise only with the image file described below.
 
 ## How it works
 
@@ -71,7 +71,7 @@ Pairing teaches the devices to recognise each other. It happens once, in a place
 
 1. Pair the loading device with the key holder.
 2. Pair the host with the key holder.
-3. Store the fingerprint of your GnuPG key in the key holder.
+3. Store the identifier of your key in the key holder.
 
 How you confirm pairing on real hardware, for example with a button and a code, is not decided. There is no command for it.
 
@@ -136,7 +136,7 @@ The Baochip-1x can only act as a USB device. It cannot read a USB stick, so the 
 3. The two devices check each other and open an encrypted connection.
 4. Type the key password on the loading device.
 5. The loading device sends the protected key and the password through that connection.
-6. The key holder opens the key and checks its fingerprint.
+6. The key holder opens the key and checks its identifier.
 7. The key holder reports that the key is loaded. Remove the loading device.
 8. The host connects to the key holder. Both check each other.
 9. The host sends `disk.secret.gpg` and receives the disk secret.
@@ -175,7 +175,7 @@ The host checks the key holder every second. After two missed checks it acts acc
 |---|---|---|
 | `keep` | The disk stays open | Nothing |
 | `suspend` | `cryptsetup luksSuspend` removes the disk key from kernel memory. Access waits until the disk is resumed | Data disks |
-| `shutdown` | The computer powers off | System disks |
+| `shutdown` | The computer shuts down in an orderly way. After 30 seconds it is forced off | System disks |
 
 Never suspend the disk that holds `cryptsetup`, the watching service or the running system. The computer would freeze and could not resume.
 
@@ -222,7 +222,7 @@ cryptsetup luksErase disk.img
 | Malware runs as root on the host | No. It can read open files and ask the key holder for the secret |
 | The disk is suspended | Partly. Cached file contents can remain in memory |
 | The loading device is compromised | No. It sees the key file and the password |
-| A future quantum computer | No. The GnuPG file depends on one classical key |
+| A future quantum computer | Not with the GnuPG file alone. Real use requires a second, post-quantum layer, which is not built |
 
 ## What exists today
 
@@ -236,6 +236,7 @@ cryptsetup luksErase disk.img
 | Encrypted connection | Simulated with test-only algorithms |
 | Real key holder, firmware, pairing and boot support | Planned |
 | Disk service and Segl interface | Planned |
+| Post-quantum layer around the disk secret | Planned. Required before real use |
 
 ## Try the simulator
 

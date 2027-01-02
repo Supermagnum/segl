@@ -120,7 +120,7 @@ Not supported yet: Service calls, bridges, permissions, dependencies, the `embed
 
 A Segl container holds a manifest and the files. The manifest lists a hash of every file. A signature covers the manifest. If a file or the manifest is changed after signing, verification fails and the container is refused.
 
-A library ships its source inside a signed container. A program that uses the library writes `use Name version signed_by "<fingerprint>"`. That ties the dependency to a key. `segl.lock` records the exact version and the hash of the dependency manifest. `source_hash` records the source a program was built from.
+A library ships its source inside a signed container. A program that uses the library writes `use Name version signed_by "<key identifier>"`. That ties the dependency to a key pair. `segl.lock` records the exact version and the hash of the dependency manifest. `source_hash` records the source a program was built from.
 
 If a signed file was changed, the container is refused. If a dependency does not match `segl.lock` or its signer, the build fails with `E0701`.
 

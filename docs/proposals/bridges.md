@@ -74,7 +74,7 @@ bridge Token
 end
 ```
 
-`Token_Info` holds the token kind and fingerprint text. The bridge returns slot secrets as `Secret`. It does not return a PIN.
+`Token_Info` holds the token kind and the key identifier (`K26`). The bridge returns slot secrets as `Secret`. It does not return a PIN.
 
 Xous token I/O is still an open decision in specification section 18. This proposal does not settle that.
 

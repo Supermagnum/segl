@@ -1,0 +1,7 @@
+-- test: P34-1
+-- expect: compile-pass
+container Test version 1.0.0
+   profile server
+
+   fn echo(text: String) -> String
+end
