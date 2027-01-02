@@ -19,7 +19,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
 | ID | Decision | Sections | Status |
 |---|---|---|---|
-| 1 | Signing before approval | 11.2, 11.3, 17 | Waiting for the owner |
+| 1 | Signing before approval | 11.2, 11.3, 17 | Accepted for test builds (`Q1`). The owner confirmed this again on 2 January 2027 |
 | 2 | Keep two independent organizations and two maintainers | 11.1, 11.2, 11.5 | Used in the draft |
 | 3 | Program start and end with `main` | 8.4, 14.5, 16.3 | Used in the draft |
 | 4 | Define the built-in names already used | 5.5 | Used in the draft |
@@ -176,7 +176,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q27 | Argon2id parameters for the software test token | Memory, time and parallelism values | Choose values before the test token is built | 12.5 `U13` | Waiting for the owner |
 | Q28 | Supervisor binary name and `reboot` behaviour | Name the binary and the reboot action | Name them before step 2 | 6.3, 8.5 | Waiting for the owner |
 | Q29 | How a process finds a running service | Socket path or Xous name | Define one lookup rule per target | 7, 8.2 | Waiting for the owner |
-| Q30 | Base container file for section 16.4 | Publish one signed test container after test signing is decided | Wait for Q1 | 16.4 | Waiting for the owner |
+| Q30 | Base container file for section 16.4 | Publish one signed test container | `Q1` is decided. Wait for the new signatures (`Q58`, `Q59`) | 16.4 | Waiting for the owner |
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
 | Q34 | Own linker or included linker | Use a linker already on the computer, ship a linker, or let `seglc` write the program itself | Keep `ld` from `PATH` for now. The goal is that `seglc` later writes the finished program itself (`B21`) | 14.1 | Waiting for the owner |
