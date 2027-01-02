@@ -157,6 +157,27 @@ fn elf_ok(b: &[u8]) -> bool {
     })
 }
 
+/// Whether a `PT_NOTE` segment holds the note for tasks (`J30`).
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn wants_tasks(b: &[u8]) -> bool {
+    let q = |h: &[u8], i: usize| -> usize {
+        let mut o = [0u8; 8];
+        o.copy_from_slice(&h[i..i + 8]);
+        usize::try_from(u64::from_le_bytes(o)).unwrap_or(usize::MAX)
+    };
+    if !elf_ok(b) {
+        return false;
+    }
+    let off = q(b, 32);
+    let n = u16::from_le_bytes([b[56], b[57]]) as usize;
+    b[off..off + n * 56].chunks(56).any(|h| {
+        let (at, len) = (q(h, 8), q(h, 32));
+        h[..4] == [4, 0, 0, 0]
+            && len == filter::NOTE.len()
+            && b.get(at..at.saturating_add(len)) == Some(filter::NOTE)
+    })
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn start(program: &[u8]) -> Result<Outcome, Refusal> {
     sys::run(program, None)

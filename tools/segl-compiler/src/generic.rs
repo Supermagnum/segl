@@ -16,6 +16,7 @@ pub enum Extra {
     Inv(Ty),
     Copy(usize),
     Init(usize),
+    Task(usize),
 }
 
 /// A generic `impl` block (`T38`).
@@ -591,6 +592,10 @@ impl Cx {
             let r = match self.gen.extra[k].clone() {
                 Extra::Inv(t) => lower::invariant(self, &t),
                 Extra::Init(i) => lower::init(self, i),
+                Extra::Task(i) => {
+                    let t = self.task_decl(i);
+                    lower::task(self, &t)
+                }
                 Extra::Copy(i) => {
                     if self.gen.checking {
                         // In the separate check only stand-in bodies are lowered.

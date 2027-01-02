@@ -1,0 +1,8 @@
+-- test: P27-2
+-- expect: compile-fail
+-- error: E1006 at 6:4
+container body Test
+
+   task T stack 2147483648 is
+   end
+end

@@ -1,0 +1,16 @@
+-- test: P28-4
+-- expect: compile-fail
+-- error: E0503 at 8:10
+container body Test
+
+   protected D is
+      fn g(&self) is
+         h()
+      end
+   end
+   fn h() is
+      loop every 1ms
+         break
+      end
+   end
+end

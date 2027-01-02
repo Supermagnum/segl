@@ -95,6 +95,17 @@ pub fn test(cx: &mut Cx, t: &TestDecl) -> R<Function> {
     }
 }
 
+pub fn task(cx: &mut Cx, t: &TaskDecl) -> R<Function> {
+    let mut infer = BTreeMap::new();
+    loop {
+        let mut l = L::new(cx, &t.name, FnKind::Task, Ty::Unit, t.pos, &infer);
+        let r = l.block(&t.body).and_then(|_| l.do_return(unit().0, t.pos));
+        if let Some(r) = l.finish(r, &mut infer) {
+            return r;
+        }
+    }
+}
+
 /// A function with only its signature, used while a generic body is checked alone.
 pub fn stub(sig: &Sig) -> Function {
     let pos = sig.decl.sig.pos;
@@ -980,13 +991,52 @@ impl<'a> L<'a> {
                 self.dead = !live;
             }
             Stmt::Loop { every, body, .. } => {
-                if let Some(e) = every {
-                    return unsupported("loop every", e.pos);
-                }
                 let (head, done) = (self.new_block(), self.new_block());
+                let mut cont = head;
+                let mut tick = None;
+                if let Some(e) = every {
+                    let dur = Ty::Int(IntK::Dur);
+                    let (d, _) = self.expr_as(e, &dur)?;
+                    if self.cx.const_duration(e) == Some(0) {
+                        return err("E0202", "loop every needs a period above 0", e.pos);
+                    }
+                    let keep = Place::new(self.temp(dur, pos));
+                    self.emit(
+                        InstKind::Assign {
+                            dst: keep.clone(),
+                            src: d,
+                        },
+                        pos,
+                    );
+                    self.release_temps(m, pos);
+                    let at = Place::new(self.temp(Ty::Int(IntK::Inst), pos));
+                    self.emit(
+                        InstKind::Call {
+                            dst: at.clone(),
+                            callee: Callee::Sys(Sys::Now),
+                            args: vec![],
+                        },
+                        pos,
+                    );
+                    cont = self.new_block();
+                    tick = Some((at, keep));
+                }
                 self.goto(head, pos);
                 self.start(head);
-                let brk = self.loop_body(body, done, head, pos)?;
+                let brk = self.loop_body(body, done, cont, pos)?;
+                if let Some((at, d)) = tick {
+                    self.start(cont);
+                    let args = vec![Op::Load(at.clone()), Op::Load(d)];
+                    self.emit(
+                        InstKind::Call {
+                            dst: at,
+                            callee: Callee::Sys(Sys::Tick),
+                            args,
+                        },
+                        pos,
+                    );
+                    self.goto(head, pos);
+                }
                 if !brk {
                     self.left.push((head, 0));
                 }
@@ -1085,6 +1135,26 @@ impl<'a> L<'a> {
         let cur = self.fix((Op::Load(p.clone()), t.clone()), at);
         let hint = self.arith_hint(&t);
         let (b, bt) = self.expr(rhs, Some(&hint))?;
+        if t == Ty::Int(IntK::Inst) {
+            let (src, _) = self.instant(a, (cur, t.clone()), (b, bt), at)?;
+            let src = self
+                .coerce(
+                    (
+                        src,
+                        if a == Arith::Add {
+                            t.clone()
+                        } else {
+                            Ty::Int(IntK::Dur)
+                        },
+                    ),
+                    &t,
+                    at,
+                    None,
+                )?
+                .0;
+            self.emit(InstKind::Assign { dst: p, src }, at);
+            return Ok(());
+        }
         let (rt, rk) = self.arith_ty(&t, &bt, at)?;
         self.dur_op(a, rk, at)?;
         let v = self.arith(a, Mode::Trap, rk, cur, b, rt, at);
@@ -1910,7 +1980,7 @@ impl<'a> L<'a> {
     fn index(&mut self, e: &Expr) -> R<Op> {
         let (op, t) = self.expr(e, None)?;
         let ok = match &t {
-            Ty::Int(k) => *k != IntK::Dur,
+            Ty::Int(k) => !k.time(),
             Ty::Def(d) => matches!(self.cx.prog.defs[*d].kind, DefKind::Range { .. }),
             _ => false,
         };
@@ -2035,7 +2105,7 @@ impl<'a> L<'a> {
     // ----- expressions -----
 
     fn literal(&self, v: i128, want: Option<&Ty>, pos: Pos) -> R<V> {
-        if let Some(w @ (Ty::Float(_) | Ty::Int(IntK::Dur))) = want {
+        if let Some(w @ (Ty::Float(_) | Ty::Int(IntK::Dur | IntK::Inst))) = want {
             return self.mismatch(w, &Ty::Int(IntK::I32), pos);
         }
         let t = match want {
@@ -2069,9 +2139,44 @@ impl<'a> L<'a> {
 
     fn number(&self, t: &Ty) -> Option<IntK> {
         match t {
-            Ty::Int(k) if *k != IntK::Dur => Some(*k),
+            Ty::Int(k) if !k.time() => Some(*k),
             _ => None,
         }
+    }
+
+    /// Arithmetic with an `Instant` (`T39`).
+    fn instant(&mut self, op: Arith, a: V, b: V, pos: Pos) -> R<V> {
+        let (i, d) = (Ty::Int(IntK::Inst), Ty::Int(IntK::Dur));
+        let rt = match op {
+            Arith::Add if a.1 == i && b.1 == d => i,
+            Arith::Sub if a.1 == i && b.1 == i => d,
+            _ => {
+                return err(
+                    "E0201",
+                    "Instant allows only Instant + Duration and Instant - Instant",
+                    pos,
+                )
+            }
+        };
+        let a = self.fix(a, pos);
+        let b = self.fix(b, pos);
+        Ok(self.arith(op, Mode::Trap, IntK::Inst, a, b, rt, pos))
+    }
+
+    fn sys(&mut self, s: Sys, args: Vec<Op>, t: Ty, pos: Pos) -> R<V> {
+        if matches!(self.ctx, Ctx::Pre | Ctx::Post) {
+            return err("E0401", "a contract cannot wait or read the clock", pos);
+        }
+        let (dst, out) = self.out(t, pos);
+        self.emit(
+            InstKind::Call {
+                dst,
+                callee: Callee::Sys(s),
+                args,
+            },
+            pos,
+        );
+        Ok(out)
     }
 
     fn dur_op(&self, op: Arith, k: IntK, pos: Pos) -> R<()> {
@@ -2785,6 +2890,9 @@ impl<'a> L<'a> {
                 if matches!(a.1, Ty::Float(_)) || matches!(b.1, Ty::Float(_)) {
                     return self.float(o, a, b, pos);
                 }
+                if a.1 == Ty::Int(IntK::Inst) || b.1 == Ty::Int(IntK::Inst) {
+                    return self.instant(o, a, b, pos);
+                }
                 let (rt, k) = self.arith_ty(&a.1, &b.1, pos)?;
                 self.dur_op(o, k, pos)?;
                 let a = self.fix(a, pos);
@@ -3266,6 +3374,12 @@ impl<'a> L<'a> {
         }
         match (tn, name) {
             ("Secret", _) => return unsupported("Secret", pos),
+            ("Instant", "now") => {
+                if !args.is_empty() {
+                    return err("E0201", "now takes no arguments", pos);
+                }
+                return self.sys(Sys::Now, vec![], Ty::Int(IntK::Inst), pos);
+            }
             ("String", "new") => {
                 none()?;
                 return Ok(self.builtin(Builtin::StrNew, vec![], Ty::String, pos));

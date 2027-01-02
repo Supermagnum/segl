@@ -1,0 +1,39 @@
+-- test: P26-1
+-- expect: run-pass
+container body Test
+
+   protected C is
+      n: i32 := 0
+      fn get(&self) -> i32 is
+         return self.n
+      end
+      fn add(&mut self, k: i32) is
+         self.n += k
+      end
+   end
+   fn wait_for(k: i32) is
+      loop every 1ms
+         if C.get() >= k then
+            break
+         end
+      end
+   end
+   task A is
+      for i in 1 .. 500 loop
+         C.add(1)
+      end
+   end
+   task B is
+      for i in 1 .. 500 loop
+         C.add(2)
+      end
+   end
+   test "t" is
+      wait_for(1500)
+      assert(C.get() == 1500)
+   end
+   test "again" is
+      wait_for(1500)
+      assert(C.get() == 1500)
+   end
+end

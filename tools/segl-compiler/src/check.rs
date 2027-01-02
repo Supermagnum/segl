@@ -210,6 +210,7 @@ fn decl_name(d: &Decl) -> Option<(&str, Pos)> {
         Decl::Fn(f) => Some((&f.sig.name, f.sig.pos)),
         Decl::Trait(t) => Some((&t.name, t.pos)),
         Decl::Protected(p) => Some((&p.name, p.pos)),
+        Decl::Task(t) => Some((&t.name, t.pos)),
         _ => None,
     }
 }
@@ -239,9 +240,16 @@ fn gate(d: &Decl) -> R<()> {
             err("E0903", "main cannot be generic", f.sig.pos)
         }
         Decl::Trait(t) => g(&t.generics, t.pos),
-        Decl::Task(t) => unsupported("tasks", t.pos),
         Decl::Bridge(b) => unsupported("bridges", b.pos),
         _ => Ok(()),
+    }
+}
+
+fn shared_decl(d: &Decl) -> Option<(&'static str, Pos)> {
+    match d {
+        Decl::Protected(p) => Some(("protected objects", p.pos)),
+        Decl::Task(t) => Some(("tasks", t.pos)),
+        _ => None,
     }
 }
 
@@ -450,12 +458,12 @@ impl Cx {
             *at = path.clone();
             for d in decls {
                 gate(d)?;
-                if let Decl::Protected(p) = d {
+                if let Some((what, pos)) = shared_decl(d) {
                     if is_spec {
-                        return unsupported("protected objects in a specification file", p.pos);
+                        return unsupported(&format!("{what} in a specification file"), pos);
                     }
                     if matches!(src.kind, Kind::Library | Kind::Service) {
-                        return unsupported("protected objects in a library or service", p.pos);
+                        return unsupported(&format!("{what} in a library or service"), pos);
                     }
                 }
                 if let Some((n, pos)) = decl_name(d) {
@@ -735,6 +743,7 @@ impl Cx {
         for d in body_decls {
             match d {
                 Decl::Protected(p) => self.add_object(p)?,
+                Decl::Task(t) => self.add_task(t)?,
                 Decl::Fn(f) if !f.sig.generics.is_empty() => {}
                 Decl::Fn(f) => {
                     let sig = self.signature(f, None, public(&f.sig.name))?;
@@ -1400,7 +1409,7 @@ impl Cx {
             "f32" => Ty::Float(FloatK::F32),
             "f64" => Ty::Float(FloatK::F64),
             "Duration" => Ty::Int(IntK::Dur),
-            "Instant" => return unsupported("Instant", pos),
+            "Instant" => Ty::Int(IntK::Inst),
             "Secret" => return unsupported("Secret", pos),
             "Channel_Error" => return unsupported("channels", pos),
             "str" => Ty::Str,
@@ -1447,6 +1456,9 @@ impl Cx {
             return err("E0201", "constant refers to itself", pos);
         };
         let t = self.resolve(&c.ty)?;
+        if t == Ty::Int(IntK::Inst) {
+            return err("E0201", "a constant cannot be an Instant", c.value.pos);
+        }
         if self.prog.int_kind(&t).is_none()
             && t != Ty::Bool
             && t != Ty::Str
@@ -1464,7 +1476,7 @@ impl Cx {
         let v = match v {
             Const::Int(v, vt) => {
                 let (lo, hi) = self.prog.bounds(t).unwrap_or((0, 0));
-                if vt == Ty::Unknown && *t == Ty::Int(IntK::Dur) {
+                if vt == Ty::Unknown && matches!(t, Ty::Int(IntK::Dur | IntK::Inst)) {
                     return err("E0201", "constant type mismatch", pos);
                 }
                 if vt != *t && vt != Ty::Unknown && !self.storable(&vt, t) {

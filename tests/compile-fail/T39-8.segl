@@ -1,0 +1,7 @@
+-- test: T39-8
+-- expect: compile-fail
+-- error: E0201 at 6:31
+container body Test
+
+   const K: Instant := Instant.now()
+end

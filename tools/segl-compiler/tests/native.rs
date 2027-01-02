@@ -87,7 +87,17 @@ fn compare(prog: &Program) -> Result<usize, String> {
     let exe = t.0.join("prog");
     link_tests(prog, &entries, &exe).map_err(show)?;
     for (i, w) in want.iter().enumerate() {
-        let o = start(Command::new(&exe).arg(i.to_string())).map_err(|e| e.to_string())?;
+        let o = if prog.needs_tasks() {
+            start(
+                Command::new("timeout")
+                    .args(["-s", "KILL", "10"])
+                    .arg(&exe)
+                    .arg(i.to_string()),
+            )
+        } else {
+            start(Command::new(&exe).arg(i.to_string()))
+        }
+        .map_err(|e| e.to_string())?;
         let got = outcome(o)?;
         if got != *w {
             return Err(format!("entry {i}: interpreter {w:?}, native {got:?}"));

@@ -731,6 +731,7 @@ impl C<'_> {
                         }
                         None
                     }
+                    Callee::Sys(Sys::Now | Sys::Tick) => None,
                     Callee::Builtin(b) => b.returns_ref().then_some(0),
                 };
                 if tracks {

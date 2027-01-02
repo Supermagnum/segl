@@ -311,3 +311,30 @@ fn loader_follows_the_unsafe_rule() {
             .contains("unsafe {"));
     }
 }
+
+#[test]
+fn run11_tasks_run_in_the_sandbox() {
+    let pre = "protected C is
+n: i32 := 0
+fn get(&self) -> i32 is
+return self.n
+end
+fn add(&mut self) is
+self.n += 1
+end
+end
+task A is
+C.add()
+end
+task B is
+C.add()
+end
+fn main() -> Result<(), Count_Error> is
+loop every 1ms
+if C.get() == 2 then
+break
+end
+end";
+    let t = Tmp::new("fn main() -> Result<(), Count_Error> is", pre);
+    expect("run11", go(&t.sbx(), &|| ()), Outcome::Exit(0));
+}

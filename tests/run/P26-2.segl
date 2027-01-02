@@ -1,0 +1,13 @@
+-- test: P26-2
+-- expect: fault
+-- fault: F-ASSERT
+container body Test
+
+   task A is
+      assert(false)
+   end
+   test "t" is
+      loop every 1ms
+      end
+   end
+end

@@ -1,0 +1,10 @@
+-- test: T39-5
+-- expect: compile-fail
+-- error: E0201 at 8:16
+container body Test
+
+   fn f() is
+      let a := Instant.now()
+      let b := u64.from(a)
+   end
+end

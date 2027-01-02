@@ -1,0 +1,10 @@
+-- test: T39-6
+-- expect: compile-fail
+-- error: E0401 at 7:11
+container body Test
+
+   fn g()
+      pre Instant.now() == Instant.now()
+   is
+   end
+end

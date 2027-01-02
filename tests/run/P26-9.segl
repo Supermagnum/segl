@@ -1,0 +1,35 @@
+-- test: P26-9
+-- expect: run-pass
+container body Test
+
+   protected L is
+      v: Vec<String> := Vec.new()
+      fn put(&mut self, s: String) is
+         self.v.push(s)
+      end
+      fn size(&self) -> usize is
+         return self.v.len()
+      end
+   end
+   fn work() is
+      for i in 1 .. 200 loop
+         let mut s := String.new()
+         s.push_str("abc")
+         L.put(s)
+      end
+   end
+   task A is
+      work()
+   end
+   task B is
+      work()
+   end
+   test "t" is
+      work()
+      loop every 1ms
+         if L.size() == 600 then
+            break
+         end
+      end
+   end
+end

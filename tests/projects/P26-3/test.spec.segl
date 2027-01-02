@@ -1,0 +1,7 @@
+-- test: P26-3
+-- expect: run-pass
+-- main: 0
+container Test version 1.0.0
+   profile server
+
+end

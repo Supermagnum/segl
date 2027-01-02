@@ -1,0 +1,16 @@
+-- test: P26-3
+-- expect: run-pass
+-- main: 0
+container body Test
+
+   task A is
+      loop every 1ms
+         let mut s := String.new()
+         s.push_str("x")
+      end
+   end
+   fn main() is
+   end
+   test "t" is
+   end
+end

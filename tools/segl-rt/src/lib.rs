@@ -8,6 +8,8 @@
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 compile_error!("segl-rt supports only linux-x86_64");
 
+#[cfg(tasks)]
+mod sync;
 mod sys;
 
 /// Exit code after a fault (`W10`).
@@ -55,6 +57,8 @@ pub fn compare(a: &[u8], b: &[u8]) -> i64 {
 }
 
 pub fn fault(text: &[u8]) -> ! {
+    #[cfg(tasks)]
+    sync::first_fault();
     report(text);
     sys::exit(FAULT_EXIT)
 }

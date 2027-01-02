@@ -1,0 +1,8 @@
+-- test: P10-1
+-- expect: compile-fail
+-- error: E0504 at 6:4
+container body Test
+
+   task T priority 32 is
+   end
+end

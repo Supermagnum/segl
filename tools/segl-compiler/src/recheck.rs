@@ -72,6 +72,14 @@ fn shared(prog: &Program) -> Result<(), (&'static str, Pos)> {
             todo.push(i);
         }
     }
+    for t in &prog.shared.tasks {
+        let g = prog.functions.get(t.f).ok_or((BAD, t.pos))?;
+        must(
+            g.kind == FnKind::Task && g.params == 0 && g.ret == Ty::Unit && seen.insert(t.f),
+            BAD,
+        )
+        .map_err(|m| (m, t.pos))?;
+    }
     let mut done = BTreeSet::new();
     while let Some(i) = todo.pop() {
         if !done.insert(i) {
@@ -85,8 +93,10 @@ fn shared(prog: &Program) -> Result<(), (&'static str, Pos)> {
             if let InstKind::Call { callee, .. } = &inst.kind {
                 match callee {
                     Callee::Fn(n) => todo.push(*n),
-                    Callee::Locked(..) => return Err(("a wait while a lock is held", inst.pos)),
-                    Callee::Builtin(_) => {}
+                    Callee::Locked(..) | Callee::Sys(Sys::Tick) => {
+                        return Err(("a wait while a lock is held", inst.pos))
+                    }
+                    Callee::Builtin(_) | Callee::Sys(Sys::Now) => {}
                 }
             }
         }
@@ -698,7 +708,7 @@ impl V<'_> {
                     Callee::Fn(i) => {
                         let g = self.prog.functions.get(*i).ok_or(BAD)?;
                         must(g.params == args.len(), BAD)?;
-                        must(g.kind != FnKind::Init, BAD)?;
+                        must(!matches!(g.kind, FnKind::Init | FnKind::Task), BAD)?;
                         g.ret_from
                     }
                     Callee::Locked(o, i) => {
@@ -706,6 +716,14 @@ impl V<'_> {
                         let g = self.prog.functions.get(*i).ok_or(BAD)?;
                         must(o.fns.contains(i) && g.params == args.len() + 1, BAD)?;
                         must(!self.ty(dst)?.tracks(), STALE)?;
+                        None
+                    }
+                    Callee::Sys(Sys::Now) => {
+                        must(args.is_empty(), BAD)?;
+                        None
+                    }
+                    Callee::Sys(Sys::Tick) => {
+                        must(args.len() == 2, BAD)?;
                         None
                     }
                     Callee::Builtin(x) => match x {

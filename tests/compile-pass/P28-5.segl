@@ -1,0 +1,10 @@
+-- test: P28-5
+-- expect: compile-pass
+container body Test
+
+   protected D is
+      fn g(&self) -> Instant is
+         return Instant.now()
+      end
+   end
+end

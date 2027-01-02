@@ -31,6 +31,21 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
             bad("malformed protected object", o.pos);
         }
     }
+    let mut stacks = 0u64;
+    for (n, t) in prog.shared.tasks.iter().enumerate() {
+        stacks = stacks.saturating_add(t.stack);
+        let ok = n < MAX_TASKS
+            && t.stack > 0
+            && stacks <= MAX_STACKS
+            && (1..=31).contains(&t.priority)
+            && prog
+                .functions
+                .get(t.f)
+                .is_some_and(|g| g.kind == FnKind::Task && g.params == 0 && g.ret == Ty::Unit);
+        if !ok {
+            bad("malformed task", t.pos);
+        }
+    }
     for f in &prog.functions {
         if f.blocks.is_empty()
             || f.params > f.slots.len()
@@ -111,6 +126,14 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
         Ok(())
     } else {
         Err(errs)
+    }
+}
+
+fn instant_result(op: Arith, a: IntK, b: IntK) -> Option<IntK> {
+    match (op, a, b) {
+        (Arith::Add, IntK::Inst, IntK::Dur) => Some(IntK::Inst),
+        (Arith::Sub, IntK::Inst, IntK::Inst) => Some(IntK::Dur),
+        _ => None,
     }
 }
 
@@ -284,11 +307,23 @@ impl C<'_> {
                 a,
                 b: y,
             } => {
+                let d = self.whole(dst)?;
+                if *kind == IntK::Inst {
+                    let (x, z) = (self.int(a)?, self.int(y)?);
+                    let r = instant_result(*op, x, z).ok_or("bad Instant arithmetic")?;
+                    need(
+                        *mode == Mode::Trap && d == Ty::Int(r),
+                        "bad Instant arithmetic",
+                    )?;
+                    return need(
+                        before.iter().any(|i| matches!(&i.kind, InstKind::CheckOverflow { op: o, kind: k, a: p, b: q } if o == op && k == kind && p == a && q == y)),
+                        "arithmetic without check_overflow",
+                    );
+                }
                 need(
                     self.int(a)? == *kind && self.int(y)? == *kind,
                     "arithmetic on another type",
                 )?;
-                let d = self.whole(dst)?;
                 need(
                     *kind != IntK::Dur
                         || (*mode == Mode::Trap && matches!(op, Arith::Add | Arith::Sub)),
@@ -439,6 +474,15 @@ impl C<'_> {
                         }
                         Ok(())
                     }
+                    Callee::Sys(s) => {
+                        let ts: Vec<Ty> = args.iter().map(|a| self.op(a)).collect::<R<_>>()?;
+                        let (i, du) = (Ty::Int(IntK::Inst), Ty::Int(IntK::Dur));
+                        let ok = match s {
+                            Sys::Now => ts.is_empty() && d == i,
+                            Sys::Tick => ts == [i.clone(), du] && d == i,
+                        };
+                        need(ok, "bad runtime call")
+                    }
                     Callee::Builtin(bi) => {
                         let ts: Vec<Ty> = args.iter().map(|a| self.op(a)).collect::<R<_>>()?;
                         let vec_of = |m: bool| match ts.first() {
@@ -495,6 +539,12 @@ impl C<'_> {
                 need(lo <= hi, "empty range")
             }
             InstKind::CheckOverflow { op, kind, a, b } => {
+                if *kind == IntK::Inst {
+                    return need(
+                        instant_result(*op, self.int(a)?, self.int(b)?).is_some(),
+                        "bad Instant arithmetic",
+                    );
+                }
                 need(
                     self.int(a)? == *kind && self.int(b)? == *kind,
                     "arithmetic on another type",

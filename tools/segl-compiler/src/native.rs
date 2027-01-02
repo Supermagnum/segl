@@ -62,6 +62,8 @@ fn limit_error(prog: &Program, m: &str) -> Option<Vec<Error>> {
 
 static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt.o"));
 static COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_count.o"));
+static TASKS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_tasks.o"));
+static TASKS_COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_tasks_count.o"));
 
 fn one(prog: &Program, code: &'static str, m: impl Into<String>) -> Vec<Error> {
     vec![Error::new(code, m, prog.path.clone(), 1, 1)]
@@ -118,6 +120,12 @@ fn link_with(
     let io = |e: std::io::Error| internal(e.to_string());
     let s = Scratch::new().map_err(io)?;
     fs::write(s.0.join("prog.o"), obj).map_err(io)?;
+    // Programs without tasks or a clock keep the runtime with fewer system calls.
+    let runtime = match (prog.needs_tasks(), std::ptr::eq(runtime, COUNTING)) {
+        (false, _) => runtime,
+        (true, true) => TASKS_COUNTING,
+        (true, false) => TASKS,
+    };
     fs::write(s.0.join("rt.o"), runtime).map_err(io)?;
     let o = Command::new("ld")
         .current_dir(&s.0)

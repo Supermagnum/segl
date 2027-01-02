@@ -1,0 +1,18 @@
+-- test: P26-8
+-- expect: fault
+-- fault: F-ASSERT
+-- main: F-ASSERT
+container body Test
+
+   task A is
+      assert(false)
+   end
+   fn main() is
+      loop every 1ms
+      end
+   end
+   test "t" is
+      loop every 1ms
+      end
+   end
+end

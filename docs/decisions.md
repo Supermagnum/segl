@@ -343,6 +343,12 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V144 | Start values of protected fields may also be `Vec.new()`, `String.new()` and constructors made of constants. | Provisional |
 | V145 | Each `test` block starts with new protected objects and empty channels. | Provisional |
 | V146 | Protected objects, tasks and channels in a specification file, a library or a service are not supported yet. | Provisional |
+| V147 | `Instant.now()` reads the clock. `Instant + Duration` and `Instant - Instant` are the only arithmetic. Reading the clock in a contract is `E0401` (`T39`). | Provisional |
+| V148 | A task ends with its body. Too much stack use is `F-POOL`. Default stack 8 MiB, at most 64 tasks and 1 GiB together, `stack 0` is `E0202`. `priority` is ignored on Linux (`P26`, `P27`). | Provisional |
+| V149 | `loop every` evaluates `d` once and starts at once. A constant 0 is `E0202`. It is allowed outside tasks too (`P28`). | Provisional |
+| V150 | Each `test` block runs with the tasks of its container (`P29`). | Provisional |
+| V151 | The interpreter runs one task at a time and changes task at each protected call, wait or after a fixed number of instructions. Its clock moves only when every task waits. | Provisional |
+| V152 | An ELF note selects the longer allowlist for programs with tasks. The runtime itself forbids `clone` before `main` (`J30`). | Provisional |
 
 ## Crates used by the compiler
 

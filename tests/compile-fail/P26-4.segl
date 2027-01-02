@@ -1,0 +1,10 @@
+-- test: P26-4
+-- expect: compile-fail
+-- error: E0102 at 8:4
+container body Test
+
+   task T is
+   end
+   task T is
+   end
+end

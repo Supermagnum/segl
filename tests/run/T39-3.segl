@@ -1,0 +1,11 @@
+-- test: T39-3
+-- expect: fault
+-- fault: F-OVERFLOW
+container body Test
+
+   test "t" is
+      let a := Instant.now()
+      let b := a + 1s
+      let d := a - b
+   end
+end

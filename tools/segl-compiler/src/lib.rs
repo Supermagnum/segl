@@ -22,7 +22,7 @@ mod sircheck;
 pub use ast::File;
 pub use check::{check_path, check_previous, Checked};
 pub use error::Error;
-pub use interp::{run_main, run_one, run_sir, trace, End, TestResult, Trace};
+pub use interp::{run_in_order, run_main, run_one, run_sir, trace, End, Order, TestResult, Trace};
 pub use own::check_own;
 pub use parse::{parse_bytes, ParseOk};
 pub use project::new_project;

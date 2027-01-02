@@ -1,0 +1,13 @@
+-- test: P26-5
+-- expect: compile-fail
+-- error: E0301 at 11:11
+container body Test
+
+   fn eat(s: String) is
+   end
+   task T is
+      let s := String.new()
+      eat(s)
+      eat(s)
+   end
+end

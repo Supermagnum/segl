@@ -147,6 +147,11 @@ unsafe extern "C" fn segl_boot(sp: *const usize, image: usize, dynamic: *const u
         asm!("mov rsp, {top}", "call {start}", top = in(reg) base + STACK_BYTES,
              start = sym segl_start, in("rdi") entry, lateout("rax") code, clobber_abi("C"));
     }
+    // Tasks that were stopped may still hold memory.
+    #[cfg(tasks)]
+    if threads::COUNT.load(Ordering::Relaxed) != 0 {
+        exit(code)
+    }
     check_freed();
     exit(code)
 }
@@ -157,6 +162,10 @@ extern "C" fn segl_rt_stack_ok(size: usize) -> usize {
     let here: usize;
     // SAFETY: reads the stack pointer only.
     unsafe { asm!("mov {}, rsp", out(reg) here, options(nomem, nostack, preserves_flags)) };
+    #[cfg(tasks)]
+    if let Some(t) = threads::find(here) {
+        return (here.saturating_sub(size) > t.base + threads::RESERVE) as usize;
+    }
     (here.saturating_sub(size) > STACK_LIMIT.load(Ordering::Relaxed)) as usize
 }
 
@@ -284,7 +293,28 @@ fn class(bytes: usize) -> usize {
 }
 
 /// Returns `bytes` of memory aligned to 16, or 0.
+#[cfg(tasks)]
 fn alloc(bytes: usize) -> usize {
+    crate::sync::HEAP.lock();
+    let p = alloc_alone(bytes);
+    crate::sync::HEAP.unlock();
+    p
+}
+
+/// # Safety
+/// `p` must come from `alloc(bytes)` and must not be used again.
+#[cfg(tasks)]
+unsafe fn free(p: usize, bytes: usize) {
+    crate::sync::HEAP.lock();
+    // SAFETY: same contract. The heap lock keeps other threads out.
+    unsafe { free_alone(p, bytes) };
+    crate::sync::HEAP.unlock();
+}
+
+#[cfg(not(tasks))]
+use {alloc_alone as alloc, free_alone as free};
+
+fn alloc_alone(bytes: usize) -> usize {
     let c = class(bytes);
     let p = if c >= CLASSES {
         map(bytes)
@@ -316,7 +346,7 @@ fn alloc(bytes: usize) -> usize {
 
 /// # Safety
 /// `p` must come from `alloc(bytes)` and must not be used again.
-unsafe fn free(p: usize, bytes: usize) {
+unsafe fn free_alone(p: usize, bytes: usize) {
     counted(false);
     let c = class(bytes);
     // SAFETY: the caller gives up the block. Small blocks are at least 16 bytes.
@@ -387,4 +417,233 @@ unsafe extern "C" fn segl_rt_free(b: *mut Buf, size: usize) {
 unsafe extern "C" fn segl_rt_zero(p: *mut u8, n: usize) {
     // SAFETY: same contract.
     unsafe { memset(p, 0, n) };
+}
+
+#[cfg(tasks)]
+pub use threads::{wait, wake};
+
+/// Threads, clock and waiting. Only the runtime for programs with tasks holds this.
+#[cfg(tasks)]
+mod threads {
+    use super::*;
+    use crate::sync::{next_start, RwLock};
+    use core::sync::atomic::AtomicU32;
+
+    /// Room below the limit for the runtime itself.
+    pub const RESERVE: usize = 16 << 10;
+    const MAX: usize = 64;
+    const SEC: u64 = 1_000_000_000;
+    /// VM, FS, FILES, SIGHAND, THREAD and SYSVSEM: a thread and nothing else.
+    const THREAD: usize = 0x50f00;
+
+    // SAFETY: an ELF note that tells the loader this program needs the calls for tasks (`J30`).
+    global_asm!(
+        ".pushsection .note.segl,\"a\",@note",
+        ".balign 4",
+        ".long 5, 0, 1",
+        ".asciz \"Segl\"",
+        ".balign 4",
+        ".popsection",
+    );
+
+    pub struct Thread {
+        pub base: usize,
+    }
+
+    // The table is written before the thread starts. `clone` orders those
+    // writes before the new thread runs, and only the main thread writes it.
+    static BASE: [AtomicUsize; MAX] = [const { AtomicUsize::new(0) }; MAX];
+    static TOP: [AtomicUsize; MAX] = [const { AtomicUsize::new(0) }; MAX];
+    static DEPTH: [AtomicUsize; MAX] = [const { AtomicUsize::new(1) }; MAX];
+    pub static COUNT: AtomicUsize = AtomicUsize::new(0);
+    static MISSED: AtomicUsize = AtomicUsize::new(0);
+
+    fn index(here: usize) -> Option<usize> {
+        let n = COUNT.load(Ordering::Acquire);
+        BASE.iter().zip(&TOP).take(n).position(|(b, t)| {
+            here >= b.load(Ordering::Relaxed) && here < t.load(Ordering::Relaxed)
+        })
+    }
+    pub fn find(here: usize) -> Option<Thread> {
+        BASE.get(index(here)?).map(|b| Thread {
+            base: b.load(Ordering::Relaxed),
+        })
+    }
+    fn here() -> usize {
+        let here: usize;
+        // SAFETY: reads the stack pointer only.
+        unsafe { asm!("mov {}, rsp", out(reg) here, options(nomem, nostack, preserves_flags)) };
+        here
+    }
+
+    fn spec(ns: u64) -> [u64; 2] {
+        [ns / SEC, ns % SEC]
+    }
+
+    /// Sleeps while `w` equals `v`, at most until the clock reaches `until`.
+    pub fn wait(w: &AtomicU32, v: u32, until: Option<u64>) {
+        const WAIT_BITSET_PRIVATE: usize = 9 | 128;
+        let t = spec(until.unwrap_or(0));
+        let tp = if until.is_some() { t.as_ptr() as usize } else { 0 };
+        // SAFETY: `w` and `t` live through the call. The mask selects every bit.
+        unsafe { syscall(202, w.as_ptr() as usize, WAIT_BITSET_PRIVATE, v as usize, tp, 0, 0xffff_ffff) };
+    }
+    pub fn wake(w: &AtomicU32, n: u32) {
+        const WAKE_PRIVATE: usize = 1 | 128;
+        // SAFETY: waking touches no memory of this program.
+        unsafe { syscall(202, w.as_ptr() as usize, WAKE_PRIVATE, n as usize, 0, 0, 0) };
+    }
+
+    #[no_mangle]
+    extern "C" fn segl_rt_now() -> u64 {
+        let mut t = [0u64; 2];
+        // SAFETY: `t` has room for a `timespec`. 1 is the monotonic clock.
+        if unsafe { syscall(228, 1, t.as_mut_ptr() as usize, 0, 0, 0, 0) } != 0 {
+            crate::fault(b"internal error in the Segl runtime\n");
+        }
+        t[0].saturating_mul(SEC).saturating_add(t[1])
+    }
+
+    fn sleep_until(at: u64) {
+        let t = spec(at);
+        // SAFETY: `t` is a valid `timespec`. 1 is the monotonic clock and absolute time.
+        while unsafe { syscall(230, 1, 1, t.as_ptr() as usize, 0, 0, 0) } as isize == -4 {}
+    }
+
+    #[no_mangle]
+    extern "C" fn segl_rt_tick(planned: u64, d: u64) -> u64 {
+        let (next, missed) = next_start(planned, d, segl_rt_now());
+        // A counter that orders nothing else.
+        MISSED.fetch_add(missed as usize, Ordering::Relaxed);
+        if d != 0 {
+            sleep_until(next);
+        }
+        next
+    }
+
+    /// Address of the call depth of this thread.
+    #[no_mangle]
+    extern "C" fn segl_rt_depth() -> usize {
+        static MAIN: AtomicUsize = AtomicUsize::new(1);
+        let d = index(here()).and_then(|i| DEPTH.get(i)).unwrap_or(&MAIN);
+        d.as_ptr() as usize
+    }
+
+    /// # Safety
+    /// `l` must point to the zeroed lock words of a protected object.
+    #[no_mangle]
+    unsafe extern "C" fn segl_rt_lock(l: *const RwLock, write: usize) {
+        // SAFETY: generated code passes the lock of an object, which lives forever.
+        unsafe { &*l }.lock(write != 0)
+    }
+    /// # Safety
+    /// As for `segl_rt_lock`, and this thread holds the lock.
+    #[no_mangle]
+    unsafe extern "C" fn segl_rt_unlock(l: *const RwLock, write: usize) {
+        // SAFETY: as above.
+        unsafe { &*l }.unlock(write != 0)
+    }
+
+    extern "C" fn thread_main(f: usize) -> ! {
+        let (mut out, mut none) = (0u64, 0u64);
+        // SAFETY: `f` is a generated function without parameters. It writes
+        // at most 8 bytes for its empty result.
+        unsafe {
+            let f: extern "C" fn(*mut u64, *mut u64) = core::mem::transmute(f);
+            f(&mut out, &mut none);
+        }
+        loop {
+            // SAFETY: `exit` ends only this thread and takes no pointers.
+            unsafe { syscall(60, 0, 0, 0, 0, 0, 0) };
+        }
+    }
+
+    /// Starts generated function `f` on a new stack of `size` bytes.
+    #[no_mangle]
+    extern "C" fn segl_rt_spawn(f: usize, size: usize) {
+        let i = COUNT.load(Ordering::Relaxed);
+        let (Some(b), Some(t)) = (BASE.get(i), TOP.get(i)) else {
+            crate::fault(b"F-POOL\n");
+        };
+        let len = (size + 4095) / 4096 * 4096 + RESERVE + 4096;
+        let base = map(len);
+        if base == 0 {
+            crate::fault(b"F-POOL\n");
+        }
+        // SAFETY: the first page of the new mapping becomes a guard page.
+        if unsafe { syscall(10, base, 4096, 0, 0, 0, 0) } != 0 {
+            crate::fault(b"F-POOL\n");
+        }
+        let top = base + len;
+        b.store(base, Ordering::Relaxed);
+        t.store(top, Ordering::Relaxed);
+        COUNT.store(i + 1, Ordering::Release);
+        let r: isize;
+        // SAFETY: the new thread starts on its own fresh, aligned stack with
+        // `f` in a register that `clone` keeps. It never returns.
+        unsafe {
+            asm!(
+                "syscall",
+                "test rax, rax",
+                "jnz 2f",
+                "xor ebp, ebp",
+                "mov rdi, r12",
+                "call {main}",
+                "ud2",
+                "2:",
+                main = sym thread_main,
+                inlateout("rax") 56isize => r,
+                in("rdi") THREAD,
+                in("rsi") top,
+                in("rdx") 0,
+                in("r10") 0,
+                in("r8") 0,
+                in("r12") f,
+                lateout("rcx") _,
+                lateout("r11") _,
+            );
+        }
+        if r < 0 {
+            crate::fault(b"F-POOL\n");
+        }
+    }
+
+    #[repr(C)]
+    struct Insn(u16, u8, u8, u32);
+    #[repr(C)]
+    struct Prog(u16, *const Insn);
+
+    /// Forbids new threads and further filters in every thread (`J30`).
+    #[no_mangle]
+    extern "C" fn segl_rt_seal() {
+        const KILL: u32 = 0x8000_0000;
+        let f = [
+            Insn(0x20, 0, 0, 4),
+            Insn(0x15, 1, 0, 0xc000_003e),
+            Insn(0x06, 0, 0, KILL),
+            Insn(0x20, 0, 0, 0),
+            Insn(0x35, 3, 0, 0x4000_0000), // x32 calls
+            Insn(0x15, 2, 0, 56),
+            Insn(0x15, 1, 0, 317),
+            Insn(0x06, 0, 0, 0x7fff_0000),
+            Insn(0x06, 0, 0, KILL),
+        ];
+        let p = Prog(f.len() as u16, f.as_ptr());
+        let at = &p as *const Prog as usize;
+        // SAFETY: `p` describes a live array. Flag 1 applies the filter to
+        // every thread. Inside the sandbox `no_new_privs` is already set.
+        // Outside it the first try fails with EACCES and that is set here.
+        let ok = unsafe {
+            let mut r = syscall(317, 1, 1, at, 0, 0, 0) as isize;
+            if r == -13 && syscall(157, 38, 1, 0, 0, 0, 0) == 0 {
+                r = syscall(317, 1, 1, at, 0, 0, 0) as isize;
+            }
+            r == 0
+        };
+        if !ok {
+            crate::sync::first_fault();
+            crate::report(b"cannot forbid further threads\n");
+            exit(5);
+        }
+    }
 }

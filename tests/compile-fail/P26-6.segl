@@ -1,0 +1,9 @@
+-- test: P26-6
+-- expect: compile-fail
+-- error: E0201 at 7:14
+container body Test
+
+   task T is
+      return 1
+   end
+end

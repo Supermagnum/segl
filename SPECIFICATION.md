@@ -348,6 +348,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T36.** A bound is `Copy` or a trait of this container. An unknown trait is `E0101`. A type argument that does not meet a bound is `E0201`. Each generic declaration is checked once on its own, even when nothing uses it. There a type parameter is an unknown type that can be moved, borrowed and passed on. It can be copied only with the `Copy` bound, and it has only the methods of its bounds. Arithmetic and comparison on it are `E0201`. Two bounds with the same method name are `E0102`.
 - **T37.** Each distinct list of type arguments gives one separate copy of the function or type. Contracts and invariants are checked in every copy. A copy that contains itself is `E0201`. `seglc` refuses a program that needs more than 1000 copies, copies nested more than 32 deep, or a copied type with more than 10000 parts (`E1005`).
 - **T38.** `impl<T> W<T>` and `impl<T> Trait for W<T>` give methods to a generic record or enum. The arguments of the type in the `impl` header must be the type parameters of the `impl`, each once and in the same order (`E0201`). Each must repeat the bounds that the type declares (`E0201`) and may add more. A method exists for a copy only when the copy meets those bounds. Calling it otherwise is `E0201`. A copy meets a trait bound when such an `impl` of that trait applies to it. `W.f(...)` infers the type arguments as in `T34`. Two methods with one name for the same type, two `impl` blocks of one trait for the same type, and a method named like a variant are `E0102`, whatever the bounds. `T36` and the limits of `T37` apply to these methods.
+- **T39.** An `Instant` is a point on a monotonic clock, in nanoseconds from a start that is fixed for the whole run. `Instant.now()` reads the clock. `Instant + Duration` gives an `Instant`, also with `+=`. `Instant - Instant` gives a `Duration`. A result outside 0 to 2^64 - 1 nanoseconds is `F-OVERFLOW`. All comparison operators work. Any other operator, conversion, `for` bound, index and constant of this type is `E0201`. Reading the clock in a contract, directly or through other functions, is `E0401` (`C3`).
 
 ### 5.3 Small library example
 
@@ -516,6 +517,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `String.new` | `fn new() -> String` | Empty string | None | `M11` |
 | `push_str` | `fn push_str(&mut self, s: str)` on `String` | Adds the bytes of `s` | `F-POOL` if there is no free memory | `M11` |
 | `as_str` | `fn as_str(&self) -> str` on `String` | Borrows the string as `str` | None | `M4` |
+| `Instant.now` | `fn now() -> Instant` | Reads the monotonic clock | `E0401` in a contract | `T39` |
 
 `I` in `get` is any integer type or a range type, as in `G14`. `get` and `as_str` return a reference derived from `self` (`M4`). A returned reference that would outlive the vector or string is `E0303`.
 
@@ -652,6 +654,10 @@ Between containers, channels carry deterministic CBOR (RFC 8949, section 4.2.1),
 - **P23.** A function of a protected object takes `&self` or `&mut self` (`E0201`). Outside the object it is called as `<Name>.<function>(...)`, after its arguments are evaluated. Its fields are reached only through `self`. The object itself is neither a value nor a type (`E0201`). A function of a protected object cannot return a reference or a borrowed `str` (`E0303`).
 - **P24.** A constant start value is a literal, a named constant, arithmetic on these, `Vec.new()`, `String.new()`, or a constructor, tuple or array whose parts are constant start values.
 - **P25.** `P3` also covers calls made through other functions. A call that can reach a protected object, including the same one, a channel, `select` or `loop every` is `E0503`. A contract that can reach one of these, directly or through other functions, is `E0401` (`C3`). Invariants are checked when a function of a protected object returns, as for a public function (`C1`).
+- **P26.** A task runs its body once. When the body ends or `return` is reached, that task ends and the others go on. A task has no parameters and returns nothing. Each task has its own stack. Using more than that stack holds is `F-POOL`. A fault in any task ends the whole process (`F2`).
+- **P27.** In the `server` profile a `stack` of 0 is `E0202`. `seglc` gives a task 8 MiB when `stack` is omitted, rounds up to whole pages, and accepts at most 64 tasks and 1 GiB of task stacks together (`E1006`). `seglc` checks `priority` and otherwise ignores it on Linux (`P7`).
+- **P28.** `d` in `loop every d` is a `Duration`, evaluated once before the first pass. Another type is `E0201` and a constant 0 is `E0202`. The first pass starts at once. After each pass, and after `continue`, the loop waits for the next planned start that is not in the past. A `d` of 0 found at run time never waits. `loop every` may be used in `main`, tasks, tests and functions.
+- **P29.** Each `test` block runs in the place of `main`. The tasks start before it and are stopped when it ends.
 
 ---
 
@@ -1327,7 +1333,7 @@ Stages 1 to 6 SHOULD be written in Rust with no `unsafe`. The first target is `l
 
 SIR is the Segl intermediate representation. Every value, type, block, branch, call, move, borrow, drop, check and fault has a source position. A position is a file name, a line and a column, starting from 1.
 
-A SIR program is a list of functions. It also lists its protected objects, each with the function that builds its start value. Each function has a name, typed parameters, a return type, local slots, and a list of blocks. Each block has a name and a list of instructions. The last instruction of a block is a branch, a jump, a return or a fault.
+A SIR program is a list of functions. It also lists its protected objects, each with the function that builds its start value, and its tasks, each with its function, stack size and priority. Each function has a name, typed parameters, a return type, local slots, and a list of blocks. Each block has a name and a list of instructions. The last instruction of a block is a branch, a jump, a return or a fault.
 
 #### Types
 
@@ -1353,6 +1359,8 @@ Each instruction names its result slot when it produces a value, and the source 
 | `index` | Name an array, slice or `Vec` element. Comes after its `check_bounds`, except for `Vec.get` (`V13`) |
 | `call` | Call a function with moved or borrowed arguments |
 | `locked` | Call a function of a protected object while holding its lock (`P2`). The object is the first argument |
+| `now` | Read the monotonic clock (`T39`) |
+| `tick` | Wait for the next planned start of `loop every` and give that start (`P8`, `P28`) |
 | `move` | Move a value. The old place is unusable |
 | `borrow` | Make `&T` |
 | `borrow_mut` | Make `&mut T` |
@@ -1621,6 +1629,7 @@ This section is a draft for test builds. It changes nothing in sections 9 to 12.
 - **J27.** The process runs in new user, mount, PID, network and IPC namespaces with an empty read-only root, `no_new_privs`, Landlock that grants no access, and a seccomp allowlist. Only descriptors 1 and 2 stay open. Address space is limited to 4 GiB, new processes to none and core dumps off (`RLIMIT_CORE` of 1, which also stops piped core handlers). If a layer is missing, blocked or not in effect, the loader refuses with `L-SANDBOX` and exit code 3. No option skips or weakens a layer.
 - **J28.** The allowlist is `write` to descriptor 1 or 2, `mmap` of private anonymous memory that is readable and writable, `mprotect` to no access, `munmap`, `exit_group`, and `execveat` with `AT_EMPTY_PATH` on the one descriptor that holds the program. That descriptor is closed when the program starts. Any other call ends the process.
 - **J29.** Exit codes follow `W10`. When the sandbox ends the process, the loader says so on standard error and exits with 5. This is not a Segl fault. Any other end of the process is also exit code 5.
+- **J30.** A build that carries the ELF note `Segl` of type 1, which `seglc` writes for programs with tasks or a clock, also may call `clone` with exactly the flags for a thread, `futex` with the private wait and wake operations, `clock_gettime` and `clock_nanosleep` on the monotonic clock, `exit`, and `seccomp` to add a filter for all threads. For such a build the process limit is 65. Before `main` starts, the runtime adds a second filter that forbids `clone` and `seccomp`. A build without the note gets only the list in `J28`.
 
 ---
 
@@ -1875,6 +1884,13 @@ end
 | M30-1 | Record field whose type is `&i32` | `E0201` |
 | M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
 | M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
+| T39-1 | `Instant.now()` twice and add a `Duration` | `run-pass` |
+| T39-2 | Add two `Instant` values | `E0201` |
+| T39-3 | Subtract a later `Instant` from an earlier one | `F-OVERFLOW` |
+| P26-1 | Two tasks add to one protected object | Correct total, `run-pass` |
+| P26-2 | Fault in a task while `main` waits | `F-ASSERT` |
+| P26-3 | `main` returns while a task loops | Normal end |
+| P28-1 | Three passes of `loop every 2ms` | At least 4 ms, `run-pass` |
 | P2-1 | Read and change a protected object | `run-pass` |
 | P3-2 | Call another protected object through a function | `E0503` |
 | P3-3 | Contract calls a protected object through a function | `E0401` |
@@ -2077,6 +2093,8 @@ These tests use the rules in section 14.7.
 | RUN-8 | One sandbox layer missing | `L-SANDBOX`, exit code 3 |
 | RUN-9 | Container file changed after it was read | The verified program runs |
 | RUN-10 | `segl run` in the release program | Exit code 2 |
+| RUN-11 | Program with tasks and `loop every` | Exit code 0 |
+| RUN-12 | Program with the task note creates a process, or a program without the note creates a thread | Ended by the sandbox |
 
 ---
 

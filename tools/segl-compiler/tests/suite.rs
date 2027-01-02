@@ -193,7 +193,7 @@ fn withdrawn_channel_forms_are_unknown() {
 fn unsupported_features_say_so_with_a_position() {
     let cases: Vec<(String, &str, u32)> =
         vec![
-        (body("task T is\nend"), "tasks", 2),
+        (spec("profile server\ntask T is\nend"), "tasks", 3),
         (spec("profile server\nprotected P is\nend"), "protected objects", 3),
         (body("bridge B\nend"), "bridges", 2),
         (func("select\nwithin 5ms =>\nend"), "select", 3),
@@ -219,8 +219,6 @@ fn unsupported_features_say_so_with_a_position() {
         (body("trait F<T>\nend"), "generics", 2),
         (body("fn f(x: i128) is\nlet _ := f64.try_from(x)\nend"), "128-bit", 3),
         (body("const K: f64 := 1.0 + 2.0"), "floating-point arithmetic", 2),
-        (body("fn f(x: Instant) is\nend"), "Instant", 2),
-        (func("loop every 5ms\nend"), "loop every", 3),
         (
             body("fn g(a: i32) is\nend\nfn f() is\ng(a: 1)\nend"),
             "named arguments",
@@ -282,7 +280,7 @@ fn unsupported_features_say_so_with_a_position() {
         assert!(e.column >= 1);
     }
     let t = Tmp::new();
-    let p = t.file("t.segl", &body("task T is\nend"));
+    let p = t.file("t.segl", &body("bridge B\nend"));
     let out = Command::new(env!("CARGO_BIN_EXE_seglc"))
         .arg("check")
         .arg(&p)

@@ -1,0 +1,17 @@
+-- test: T39-1
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let a := Instant.now()
+      let b := Instant.now()
+      assert(b >= a)
+      let mut c := a + 5ms
+      assert(c - a == 5ms)
+      c += 1ms
+      assert(c - a == 6ms)
+      assert(c > a)
+      let d := c
+      assert(d == c)
+   end
+end

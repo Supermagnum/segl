@@ -20,6 +20,8 @@ pub enum IntK {
     U128,
     /// `Duration` in nanoseconds, stored as a `u64`.
     Dur,
+    /// `Instant` in nanoseconds, stored as a `u64`.
+    Inst,
 }
 
 const TOP: u128 = 1 << 127;
@@ -41,17 +43,20 @@ impl IntK {
     pub fn name(self) -> &'static str {
         [
             "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize", "i128", "u128",
-            "Duration",
+            "Duration", "Instant",
         ][self as usize]
     }
     pub fn parse(s: &str) -> Option<IntK> {
         IntK::ALL.into_iter().find(|k| k.name() == s)
     }
+    pub fn time(self) -> bool {
+        matches!(self, IntK::Dur | IntK::Inst)
+    }
     pub fn signed(self) -> bool {
         (self as usize) < 4 || self == IntK::I128
     }
     pub fn bits(self) -> u32 {
-        [8, 16, 32, 64, 8, 16, 32, 64, 64, 128, 128, 64][self as usize]
+        [8, 16, 32, 64, 8, 16, 32, 64, 64, 128, 128, 64, 64][self as usize]
     }
     pub fn wide(self) -> bool {
         self.bits() == 128
@@ -381,6 +386,72 @@ pub struct Program {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct Shared {
     pub objects: Vec<Object>,
+    pub tasks: Vec<Task>,
+}
+
+/// A task, started before `main`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Task {
+    pub name: String,
+    pub f: usize,
+    pub stack: u64,
+    pub priority: u8,
+    pub pos: Pos,
+}
+
+pub const MAX_TASKS: usize = 64;
+pub const MAX_STACKS: u64 = 1 << 30;
+
+/// Operations of the runtime for tasks and time.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Sys {
+    /// Reads the monotonic clock.
+    Now,
+    /// Waits for the next planned start after the first argument, in steps of the second.
+    Tick,
+}
+
+impl Sys {
+    pub fn text(&self) -> String {
+        match self {
+            Sys::Now => "now".into(),
+            Sys::Tick => "tick".into(),
+        }
+    }
+}
+
+/// The next planned start of `loop every` after `planned` (`P8`), and the number missed.
+pub fn next_start(planned: u64, d: u64, now: u64) -> (u64, u64) {
+    if d == 0 {
+        return (now, 0);
+    }
+    let next = planned.saturating_add(d);
+    if next >= now {
+        return (next, 0);
+    }
+    let missed = (now - next).div_ceil(d);
+    (next.saturating_add(missed.saturating_mul(d)), missed)
+}
+
+impl Program {
+    /// Whether the program needs the runtime with tasks and a clock.
+    pub fn needs_tasks(&self) -> bool {
+        !self.shared.tasks.is_empty()
+            || self
+                .functions
+                .iter()
+                .flat_map(|f| &f.blocks)
+                .flat_map(|b| &b.insts)
+                .any(|i| {
+                    matches!(
+                        i.kind,
+                        InstKind::Call {
+                            callee: Callee::Sys(_),
+                            ..
+                        }
+                    )
+                })
+    }
 }
 
 /// A protected object.
@@ -400,15 +471,19 @@ impl Callee {
     pub fn target(&self) -> Option<usize> {
         match self {
             Callee::Fn(n) | Callee::Locked(_, n) => Some(*n),
-            Callee::Builtin(_) => None,
+            Callee::Builtin(_) | Callee::Sys(_) => None,
         }
     }
     /// Whether the call may wait or touch shared data (`P3`, `C3`).
     pub fn blocks(&self) -> bool {
         match self {
-            Callee::Locked(..) => true,
-            Callee::Fn(_) | Callee::Builtin(_) => false,
+            Callee::Locked(..) | Callee::Sys(Sys::Tick) => true,
+            Callee::Fn(_) | Callee::Builtin(_) | Callee::Sys(Sys::Now) => false,
         }
+    }
+    /// Whether a contract may not make the call (`C3`, `T39`).
+    pub fn impure(&self) -> bool {
+        self.blocks() || matches!(self, Callee::Sys(Sys::Now))
     }
 }
 
@@ -473,7 +548,7 @@ impl Program {
     }
     /// The integer type, leaving out `Duration`.
     pub fn number(&self, t: &Ty) -> Option<IntK> {
-        self.int_kind(t).filter(|k| *k != IntK::Dur)
+        self.int_kind(t).filter(|k| !k.time())
     }
     pub fn is_wide(&self, t: &Ty) -> bool {
         self.int_kind(t).is_some_and(|k| k.wide())
@@ -576,6 +651,7 @@ pub enum FnKind {
     Invariant,
     /// Builds the start value of a protected object.
     Init,
+    Task,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -805,6 +881,7 @@ pub enum Callee {
     Builtin(Builtin),
     /// Calls a function of a protected object under its lock. The object is the first argument.
     Locked(usize, usize),
+    Sys(Sys),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1135,6 +1212,13 @@ impl Program {
                 x.pos.column
             );
         }
+        for x in &self.shared.tasks {
+            let _ = writeln!(
+                o,
+                "task {} @{} stack {} priority {}  -- {}:{}",
+                x.name, x.f, x.stack, x.priority, x.pos.line, x.pos.column
+            );
+        }
         for (i, f) in self.functions.iter().enumerate() {
             let ps: Vec<String> = f.slots[..f.params]
                 .iter()
@@ -1274,6 +1358,7 @@ impl Program {
                     Callee::Locked(o, n) => {
                         return format!("locked {} = #{o} @{n}({})", pl(dst), ops(args))
                     }
+                    Callee::Sys(s) => return format!("{} {} = ({})", s.text(), pl(dst), ops(args)),
                     Callee::Builtin(b) => b.name().to_string(),
                 };
                 format!("call {} = {c}({})", pl(dst), ops(args))

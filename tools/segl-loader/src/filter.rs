@@ -39,6 +39,28 @@ const RULES: &[Rule] = &[
     (322, &[(0, &[PROGRAM_FD]), (4, &[0x1000])]),
 ];
 
+/// The flags of a thread: shared memory, files, signals and thread group.
+pub const THREAD: u32 = 0x50f00;
+
+/// Added for programs with tasks or a clock (`J30`).
+const TASK_RULES: &[Rule] = &[
+    // clone: starts the tasks. Only threads, never a new process.
+    (56, &[(0, &[THREAD])]),
+    // exit: ends one task.
+    (60, &[]),
+    // futex: private wait and wake, for locks.
+    (202, &[(1, &[137, 129])]),
+    // clock_gettime: the monotonic clock.
+    (228, &[(0, &[1])]),
+    // clock_nanosleep: waits on the monotonic clock until a fixed time.
+    (230, &[(0, &[1]), (1, &[1])]),
+    // seccomp: the runtime forbids `clone` in all threads before `main`.
+    (317, &[(0, &[1]), (1, &[1])]),
+];
+
+/// The ELF note that asks for `TASK_RULES`.
+pub const NOTE: &[u8] = b"\x05\0\0\0\0\0\0\0\x01\0\0\0Segl\0\0\0\0";
+
 fn op(code: u16, k: u32) -> Insn {
     Insn {
         code,
@@ -56,9 +78,10 @@ fn jeq(k: u32, jt: u8, jf: u8) -> Insn {
     }
 }
 
-pub fn build() -> Vec<Insn> {
+pub fn build(tasks: bool) -> Vec<Insn> {
     let mut f = vec![op(LOAD, 4), jeq(X86_64, 1, 0), op(RET, KILL)];
-    for (nr, args) in RULES {
+    let more: &[Rule] = if tasks { TASK_RULES } else { &[] };
+    for (nr, args) in RULES.iter().chain(more) {
         let mut body = Vec::new();
         for (i, values) in *args {
             let at = 16 + 8 * i;

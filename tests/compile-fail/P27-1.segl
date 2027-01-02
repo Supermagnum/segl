@@ -1,0 +1,8 @@
+-- test: P27-1
+-- expect: compile-fail
+-- error: E0202 at 6:4
+container body Test
+
+   task T stack 0 is
+   end
+end

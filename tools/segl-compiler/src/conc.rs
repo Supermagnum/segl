@@ -7,11 +7,49 @@ pub struct Conc {
     /// Name to index in `Program::shared::objects`.
     pub objects: BTreeMap<String, usize>,
     decls: Vec<ProtectedDecl>,
+    tasks: Vec<TaskDecl>,
     /// Calls made from contracts.
     pub in_contract: Vec<(usize, Pos)>,
 }
 
 impl Cx {
+    pub fn add_task(&mut self, t: &TaskDecl) -> R<()> {
+        let num = |s: &str| int_lit(s).unwrap_or(i128::MAX);
+        let priority = t.priority.as_deref().map_or(1, num);
+        if !(1..=31).contains(&priority) {
+            return err("E0504", "priority must be from 1 to 31", t.pos);
+        }
+        let stack = t.stack.as_deref().map_or(8 << 20, num);
+        if stack == 0 {
+            return err("E0202", "stack must be larger than 0", t.pos);
+        }
+        let used: i128 = self.prog.shared.tasks.iter().map(|x| x.stack as i128).sum();
+        if self.conc.tasks.len() >= MAX_TASKS || used.saturating_add(stack) > MAX_STACKS as i128 {
+            return err("E1006", "too many tasks or too much stack for tasks", t.pos);
+        }
+        self.conc.tasks.push(t.clone());
+        self.prog.shared.tasks.push(Task {
+            name: t.name.clone(),
+            f: 0,
+            stack: stack as u64,
+            priority: priority as u8,
+            pos: t.pos,
+        });
+        Ok(())
+    }
+
+    pub fn task_decl(&self, i: usize) -> TaskDecl {
+        self.conc.tasks[i].clone()
+    }
+
+    /// The value of `d` in `loop every` when it is a constant.
+    pub fn const_duration(&mut self, e: &Expr) -> Option<i128> {
+        match self.const_eval(e, Some(&Ty::Int(IntK::Dur))) {
+            Ok(Const::Int(v, Ty::Int(IntK::Dur))) => Some(v),
+            _ => None,
+        }
+    }
+
     pub fn add_object(&mut self, p: &ProtectedDecl) -> R<()> {
         let mut fields: Vec<(String, Ty)> = Vec::new();
         for f in &p.fields {
@@ -91,6 +129,10 @@ impl Cx {
         for i in 0..self.conc.decls.len() {
             self.prog.shared.objects[i].init = self.inv_base + self.gen.extra.len();
             self.gen.extra.push(Extra::Init(i));
+        }
+        for i in 0..self.conc.tasks.len() {
+            self.prog.shared.tasks[i].f = self.inv_base + self.gen.extra.len();
+            self.gen.extra.push(Extra::Task(i));
         }
     }
 
@@ -239,9 +281,6 @@ impl Cx {
     /// `P3` and `C3` along every chain of calls.
     pub fn check_effects(&self) -> Vec<E> {
         let mut errs = Vec::new();
-        if self.prog.shared.objects.is_empty() {
-            return errs;
-        }
         let fs = &self.prog.functions;
         let calls = |f: &Function| -> Vec<(Callee, Pos)> {
             f.blocks
@@ -254,23 +293,27 @@ impl Cx {
                 .collect()
         };
         let all: Vec<_> = fs.iter().map(calls).collect();
-        let mut hit = vec![false; fs.len()];
-        loop {
-            let mut grew = false;
-            for (i, cs) in all.iter().enumerate() {
-                if !hit[i]
-                    && cs
-                        .iter()
-                        .any(|(c, _)| c.blocks() || c.target().is_some_and(|t| hit[t]))
-                {
-                    hit[i] = true;
-                    grew = true;
+        let reach = |bad: fn(&Callee) -> bool| {
+            let mut hit = vec![false; fs.len()];
+            loop {
+                let mut grew = false;
+                for (i, cs) in all.iter().enumerate() {
+                    if !hit[i]
+                        && cs
+                            .iter()
+                            .any(|(c, _)| bad(c) || c.target().is_some_and(|t| hit[t]))
+                    {
+                        hit[i] = true;
+                        grew = true;
+                    }
+                }
+                if !grew {
+                    return hit;
                 }
             }
-            if !grew {
-                break;
-            }
-        }
+        };
+        let hit = reach(Callee::blocks);
+        let impure = reach(Callee::impure);
         let mut push = |code, msg: &str, pos| {
             errs.push(E {
                 code,
@@ -294,10 +337,10 @@ impl Cx {
         }
         let mut seen = BTreeSet::new();
         for &(f, pos) in &self.conc.in_contract {
-            if hit.get(f) == Some(&true) && seen.insert(pos) {
+            if impure.get(f) == Some(&true) && seen.insert(pos) {
                 push(
                     "E0401",
-                    "a contract cannot call a function that waits or touches a protected object",
+                    "a contract cannot call a function that waits, reads the clock or touches shared data",
                     pos,
                 );
             }

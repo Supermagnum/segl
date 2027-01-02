@@ -1,0 +1,9 @@
+-- test: T39-4
+-- expect: compile-fail
+-- error: E0201 at 7:25
+container body Test
+
+   fn f() is
+      let a: Instant := 5
+   end
+end

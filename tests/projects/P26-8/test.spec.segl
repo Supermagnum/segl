@@ -1,0 +1,8 @@
+-- test: P26-8
+-- expect: fault
+-- fault: F-ASSERT
+-- main: F-ASSERT
+container Test version 1.0.0
+   profile server
+
+end

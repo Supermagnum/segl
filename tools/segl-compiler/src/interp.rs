@@ -4,6 +4,11 @@ use crate::error::Error;
 use crate::sir::*;
 use crate::sircheck::INTERNAL;
 
+#[path = "sched.rs"]
+mod sched;
+pub use sched::Order;
+use sched::{Out, Sched};
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TestResult {
     pub name: String,
@@ -71,6 +76,8 @@ pub struct Trace {
     pub allocations: usize,
     /// Allocations still held.
     pub live: usize,
+    /// Missed starts of `loop every` (`P8`).
+    pub missed: u64,
 }
 
 impl PartialEq for Val {
@@ -122,6 +129,7 @@ struct M<'a> {
     record: bool,
     live: std::collections::HashSet<usize>,
     objects: Vec<Val>,
+    sched: Sched,
 }
 
 pub fn run_sir(prog: &Program) -> Result<Vec<TestResult>, Vec<Error>> {
@@ -204,7 +212,29 @@ pub fn trace(prog: &Program, i: usize) -> Result<Trace, Vec<Error>> {
 
 type Ran = (Result<Val, String>, Trace);
 
+/// Runs one function without parameters, with the tasks in the given order.
+pub fn run_in_order(prog: &Program, i: usize, order: Order) -> Result<End, Vec<Error>> {
+    if prog.functions.get(i).is_none_or(|f| f.params != 0) {
+        return Err(vec![Error::new(
+            INTERNAL,
+            "no such entry",
+            prog.path.clone(),
+            1,
+            1,
+        )]);
+    }
+    Ok(match run_ordered(prog, i, false, order)?.0 {
+        Ok(Val::Enum(1, _)) => End::Failed,
+        Ok(_) => End::Normal,
+        Err(f) => End::Fault(f),
+    })
+}
+
 fn run_with(prog: &Program, i: usize, record: bool) -> Result<Ran, Vec<Error>> {
+    run_ordered(prog, i, record, Order::default())
+}
+
+fn run_ordered(prog: &Program, i: usize, record: bool, order: Order) -> Result<Ran, Vec<Error>> {
     let mut m = M {
         prog,
         frames: vec![],
@@ -212,6 +242,7 @@ fn run_with(prog: &Program, i: usize, record: bool) -> Result<Ran, Vec<Error>> {
         record,
         live: Default::default(),
         objects: vec![],
+        sched: Sched::new(order),
     };
     let end = match m.start(i) {
         Ok(v) => m.free(&v).and_then(|()| {
@@ -270,11 +301,12 @@ impl M<'_> {
     fn start(&mut self, i: usize) -> R<Val> {
         for o in &self.prog.shared.objects {
             self.push(o.init, vec![], None);
-            let v = self.exec()?;
+            let Out::Done(v) = self.exec()? else {
+                return bug("start value waits");
+            };
             self.objects.push(v);
         }
-        self.push(i, vec![], None);
-        self.exec()
+        self.schedule(i)
     }
 
     fn push(&mut self, f: usize, args: Vec<Val>, ret: Option<Addr>) {
@@ -484,16 +516,22 @@ impl M<'_> {
         f.pc = 0;
     }
 
-    fn exec(&mut self) -> R<Val> {
+    fn exec(&mut self) -> R<Out> {
         let prog = self.prog;
         loop {
+            if self.sched.locked.is_none() {
+                if self.sched.left == 0 && (self.sched.many || self.sched.sleeps()) {
+                    return Ok(Out::Yield);
+                }
+                self.sched.left = self.sched.left.saturating_sub(1);
+            }
             let fr = self.frames.last_mut().unwrap();
             let inst = prog.functions[fr.f].blocks[fr.block]
                 .insts
                 .get(fr.pc)
                 .ok_or(Stop::Bug("ran off a block"))?;
             fr.pc += 1;
-            let fault = |f: Fault| -> R<Val> { Err(Stop::Fault(f, inst.pos)) };
+            let fault = |f: Fault| -> R<Out> { Err(Stop::Fault(f, inst.pos)) };
             match &inst.kind {
                 InstKind::Assign { dst, src } => {
                     let v = self.op(src)?;
@@ -679,6 +717,7 @@ impl M<'_> {
                     match callee {
                         Callee::Fn(i) | Callee::Locked(_, i) => {
                             if let Callee::Locked(o, _) = callee {
+                                self.sched.locked = Some(self.frames.len());
                                 vs.insert(
                                     0,
                                     Val::Ref(Addr {
@@ -693,6 +732,10 @@ impl M<'_> {
                             }
                             let a = self.addr(dst)?;
                             self.push(*i, vs, Some(a));
+                        }
+                        Callee::Sys(s) => {
+                            let v = self.sys(s, vs)?;
+                            self.overwrite(dst, v)?;
                         }
                         Callee::Builtin(b) => {
                             if self.too_long(*b, &vs)? {
@@ -761,6 +804,10 @@ impl M<'_> {
                 InstKind::Return(o) => {
                     let v = self.op(o)?;
                     let done = self.frames.pop().unwrap();
+                    if self.sched.locked == Some(self.frames.len()) {
+                        self.sched.locked = None;
+                        self.sched.left = 0;
+                    }
                     for x in &done.slots {
                         if owns(x) {
                             return bug("memory was not freed");
@@ -772,7 +819,7 @@ impl M<'_> {
                                 return bug("memory was overwritten without drop");
                             }
                         }
-                        None => return Ok(v),
+                        None => return Ok(Out::Done(v)),
                     }
                 }
                 InstKind::Fault(f) => return fault(*f),

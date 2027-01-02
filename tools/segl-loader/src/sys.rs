@@ -11,7 +11,8 @@ const MEMORY: u64 = 4 << 30;
 const RLIMIT_CORE: usize = 4;
 const RLIMIT_NPROC: usize = 6;
 const RLIMIT_AS: usize = 9;
-const LIMITS: [(usize, u64); 3] = [(RLIMIT_AS, MEMORY), (RLIMIT_NPROC, 0), (RLIMIT_CORE, 1)];
+/// `main` and at most 64 tasks.
+const THREADS: u64 = 65;
 const FD: usize = PROGRAM_FD as usize;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -208,6 +209,7 @@ struct Plan<'a> {
     uid: Vec<u8>,
     gid: Vec<u8>,
     filter: &'a [Insn],
+    limits: [(usize, u64); 3],
 }
 
 pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
@@ -217,7 +219,13 @@ pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
     for (b, s) in before.iter_mut().zip(SPACES) {
         *b = space(s.2).ok_or(no(s.0))?;
     }
-    let f = filter::build();
+    let tasks = crate::wants_tasks(program);
+    let f = filter::build(tasks);
+    let limits = [
+        (RLIMIT_AS, MEMORY),
+        (RLIMIT_NPROC, if tasks { THREADS } else { 0 }),
+        (RLIMIT_CORE, 1),
+    ];
     let uid = format!("0 {} 1", call(102, 0, 0, 0)).into_bytes();
     let gid = format!("0 {} 1", call(107, 0, 0, 0)).into_bytes();
     let fd = sealed(program).ok_or(no(Layer::Memfd))?;
@@ -229,6 +237,7 @@ pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
         uid,
         gid,
         filter: &f,
+        limits,
     };
     let r = spawn(&plan);
     close(fd);
@@ -524,13 +533,13 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
     close(root as usize);
 
     if on(Layer::Limits) {
-        for (w, v) in LIMITS {
+        for (w, v) in plan.limits {
             if limit(w, Some(v)).is_none() {
                 return Layer::Limits;
             }
         }
     }
-    for (w, v) in LIMITS {
+    for (w, v) in plan.limits {
         if limit(w, None) != Some([v, v]) {
             return Layer::Limits;
         }

@@ -1,0 +1,19 @@
+-- test: P28-1
+-- expect: run-pass
+container body Test
+
+   test "t" is
+      let a := Instant.now()
+      let mut n := 0
+      loop every 2ms
+         n += 1
+         if n == 2 then
+            continue
+         end
+         if n == 3 then
+            break
+         end
+      end
+      assert(Instant.now() - a >= 4ms)
+   end
+end

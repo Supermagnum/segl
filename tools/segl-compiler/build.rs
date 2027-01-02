@@ -4,7 +4,7 @@ use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
-fn build(out: &str, cfg: Option<&str>) {
+fn build(out: &str, cfg: &[&str]) {
     let dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut c = Command::new(env::var_os("RUSTC").unwrap());
     c.args([
@@ -35,7 +35,7 @@ fn build(out: &str, cfg: Option<&str>) {
         "-o",
     ]);
     c.arg(dir.join(out));
-    if let Some(cfg) = cfg {
+    for cfg in cfg {
         c.args(["--cfg", cfg]);
     }
     let o = c.output().expect("cannot start rustc for segl-rt");
@@ -56,6 +56,8 @@ fn main() {
         .and_then(|r| r.split('"').next())
         .expect("cranelift-codegen in Cargo.lock");
     println!("cargo:rustc-env=CRANELIFT_VERSION={v}");
-    build("segl_rt.o", None);
-    build("segl_rt_count.o", Some("count"));
+    build("segl_rt.o", &[]);
+    build("segl_rt_count.o", &["count"]);
+    build("segl_rt_tasks.o", &["tasks"]);
+    build("segl_rt_tasks_count.o", &["tasks", "count"]);
 }

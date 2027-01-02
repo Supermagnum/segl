@@ -1,0 +1,10 @@
+-- test: P9-1
+-- expect: compile-pass
+container body Test
+
+   task A stack 65536 priority 31 is
+   end
+   task B priority 1 is
+      return
+   end
+end

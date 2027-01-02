@@ -122,6 +122,21 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
         let s = sig(&m, a, r);
         rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
     }
+    let tasks = prog.needs_tasks();
+    if tasks {
+        for (n, a, r) in [
+            ("segl_rt_now", 0, true),
+            ("segl_rt_tick", 2, true),
+            ("segl_rt_depth", 0, true),
+            ("segl_rt_lock", 2, false),
+            ("segl_rt_unlock", 2, false),
+            ("segl_rt_spawn", 2, false),
+            ("segl_rt_seal", 0, false),
+        ] {
+            let s = sig(&m, a, r);
+            rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
+        }
+    }
     if trace {
         let s = sig(&m, 2, false);
         rt.insert(
@@ -156,6 +171,7 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
     // Only functions that can be reached are generated.
     let mut seen = vec![false; prog.functions.len()];
     let mut todo: Vec<usize> = entries.iter().map(|x| x.0).collect();
+    todo.extend(prog.shared.tasks.iter().map(|t| t.f));
     let mut shared = 0i64;
     for (i, o) in prog.shared.objects.iter().enumerate() {
         todo.push(o.init);
@@ -241,12 +257,24 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             let t = &prog.functions[en.0].ret;
             let size = c.g.size(t);
             let out = c.scratch(size);
-            let d = c.global(c.g.depth);
+            let d = c.depth();
             c.store_k(d, 0, 1);
             for (i, o) in prog.shared.objects.iter().enumerate() {
-                let a = c.global(c.g.objects[i]);
+                let a = c.object(i);
                 let f = c.g.funcs[o.init].ok_or("missing function")?;
                 c.call(f, &[a, a]);
+            }
+            for t in &prog.shared.tasks {
+                let f = c.g.funcs[t.f].ok_or("missing function")?;
+                let r = c.g.m.declare_func_in_func(f, c.b.func);
+                c.b.func.dfg.ext_funcs[r].colocated = true;
+                let a = c.b.ins().func_addr(I64, r);
+                let size = c.k(t.stack as i128);
+                c.rt("segl_rt_spawn", &[a, size]);
+            }
+            if tasks {
+                let f = c.g.rt["segl_rt_seal"];
+                c.call(f, &[]);
             }
             let f = c.g.funcs[en.0].ok_or("missing function")?;
             c.call(f, &[out, out]);
@@ -259,8 +287,14 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
                 c.k(0)
             };
             c.drop_at(t, out)?;
-            for (i, o) in prog.shared.objects.iter().enumerate().rev() {
-                let a = c.global(c.g.objects[i]);
+            // Running tasks may still use the objects.
+            let idle = if prog.shared.tasks.is_empty() {
+                &prog.shared.objects[..]
+            } else {
+                &[]
+            };
+            for (i, o) in idle.iter().enumerate().rev() {
+                let a = c.object(i);
                 c.drop_at(&o.ty, a)?;
             }
             c.b.ins().return_(&[code]);
@@ -718,9 +752,44 @@ impl<'p> C<'_, 'p, '_> {
         let i = self.b.ins().call(r, args);
         self.b.inst_results(i).first().copied()
     }
+    fn depth(&mut self) -> Value {
+        if self.g.rt.contains_key("segl_rt_depth") {
+            self.rt("segl_rt_depth", &[])
+        } else {
+            self.global(self.g.depth)
+        }
+    }
+    /// The value of a protected object. Its lock lies in the 8 bytes before it.
+    fn object(&mut self, i: usize) -> Value {
+        let a = self.global(self.g.objects[i]);
+        self.at(a, 8)
+    }
+    fn lock(&mut self, obj: usize, n: usize, name: &str) {
+        if self.g.rt.contains_key(name) {
+            let a = self.global(self.g.objects[obj]);
+            let w = self.k(self.g.prog.functions[n].slots[0].ty.has_mut_ref() as i128);
+            self.rt(name, &[a, w]);
+        }
+    }
+    fn sys(&mut self, dst: &Place, s: &Sys, args: &[Op]) -> R<()> {
+        let mut vs = Vec::new();
+        for a in args {
+            vs.push(self.val(a)?);
+        }
+        let v = match s {
+            Sys::Now => self.rt("segl_rt_now", &[]),
+            Sys::Tick => self.rt("segl_rt_tick", &vs),
+        };
+        let d = self.addr(dst)?;
+        self.store(v, d, 0);
+        Ok(())
+    }
     fn rt(&mut self, n: &str, args: &[Value]) -> Value {
         let f = self.g.rt[n];
-        self.call(f, args).unwrap_or(args[0])
+        match self.call(f, args) {
+            Some(v) => v,
+            None => args[0],
+        }
     }
     fn copy(&mut self, d: Value, s: Value, n: i64) {
         if n <= 64 {
@@ -1629,19 +1698,20 @@ impl<'p> C<'_, 'p, '_> {
                 let n = match callee {
                     Callee::Fn(n) => n,
                     Callee::Locked(obj, n) => {
-                        let a = self.global(self.g.objects[*obj]);
+                        let a = self.object(*obj);
                         self.store(a, buf, 0);
                         o = 8;
                         n
                     }
                     Callee::Builtin(b) => return self.builtin(dst, *b, args),
+                    Callee::Sys(s) => return self.sys(dst, s, args),
                 };
                 for x in args {
                     let a = self.at(buf, o);
                     self.put(a, x)?;
                     o += self.g.size(&self.op_ty(x)?);
                 }
-                let dp = self.global(self.g.depth);
+                let dp = self.depth();
                 let depth = self.load(dp, 0);
                 let deep = self.b.ins().icmp_imm_s(
                     IntCC::UnsignedGreaterThanOrEqual,
@@ -1653,7 +1723,13 @@ impl<'p> C<'_, 'p, '_> {
                 self.store(more, dp, 0);
                 let d = self.addr(dst)?;
                 let f = self.g.funcs[*n].ok_or("missing function")?;
+                if let Callee::Locked(obj, n) = callee {
+                    self.lock(*obj, *n, "segl_rt_lock");
+                }
                 self.call(f, &[d, buf]);
+                if let Callee::Locked(obj, n) = callee {
+                    self.lock(*obj, *n, "segl_rt_unlock");
+                }
                 self.store(depth, dp, 0);
             }
             InstKind::Drop { slot } | InstKind::End { slot } => {

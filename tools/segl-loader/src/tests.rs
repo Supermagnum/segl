@@ -274,3 +274,58 @@ fn run4_run5_refusals_start_nothing() {
 fn run9_sealed_bytes_cannot_change() {
     assert!(sys::sealed_is_fixed(b"program"));
 }
+
+/// Adds a `PT_NOTE` header and the note for tasks.
+fn noted(code: &[u8]) -> Vec<u8> {
+    let mut b = elf(&[]);
+    b.resize(176, 0);
+    b[24] = 176;
+    b[56] = 2;
+    b.extend_from_slice(code);
+    while b.len() % 4 != 0 {
+        b.push(0);
+    }
+    let at = b.len() as u64;
+    b.extend_from_slice(crate::filter::NOTE);
+    let len = b.len() as u64;
+    b[96..104].copy_from_slice(&len.to_le_bytes());
+    b[104..112].copy_from_slice(&len.to_le_bytes());
+    b[120] = 4;
+    b[124] = 4;
+    b[128..136].copy_from_slice(&at.to_le_bytes());
+    b[152..160].copy_from_slice(&20u64.to_le_bytes());
+    b[168] = 4;
+    b
+}
+
+#[test]
+fn run12_task_calls_need_the_note_and_stay_limited() {
+    sandbox("run12_task_calls_need_the_note_and_stay_limited", || {
+        let t = crate::filter::THREAD;
+        let code = |n, a: &[u32]| Asm::default().call(n, a).call(231, &[0]).0;
+        for (n, a) in [
+            (228, vec![1, 0]),
+            (230, vec![1, 1, 0]),
+            (202, vec![0, 129, 1]),
+        ] {
+            assert_eq!(run(&noted(&code(n, &a))), Outcome::Exit(0));
+            assert_eq!(run(&elf(&code(n, &a))), Outcome::Forbidden);
+        }
+        assert_eq!(run(&elf(&code(56, &[t]))), Outcome::Forbidden);
+        for (n, a) in [
+            (56, vec![17]),
+            (56, vec![t | 0x1000_0000]),
+            (56, vec![0x100]),
+            (57, vec![]),
+            (435, vec![]),
+            (228, vec![0, 0]),
+            (230, vec![1, 0, 0]),
+            (202, vec![0, 0, 0]),
+            (317, vec![1, 0, 0]),
+            (157, vec![38, 1]),
+            (2, vec![0, 0]),
+        ] {
+            assert_eq!(run(&noted(&code(n, &a))), Outcome::Forbidden, "{n} {a:?}");
+        }
+    });
+}
