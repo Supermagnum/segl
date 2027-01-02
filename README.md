@@ -53,6 +53,13 @@ A value outside `0 .. 5` must not be stored in `Level`. The `pre` contract is ch
 
 The specification names ownership from Rust, and range types, contracts and inclusive `for` ranges from Ada. The other features below also resemble those languages. Segl has its own rules for each of them, so check the specification for the exact behaviour.
 
+### Versions and dialects
+
+- **Ada:** Segl is inspired by Ada 2012, the version that added preconditions, postconditions, type invariants, `'Old` and `'Result`. Protected objects have been part of Ada since Ada 95.
+- **Ada dialects:** No Ada dialect or profile was used on purpose. Some rules still resemble SPARK and the Ravenscar profile. Like SPARK, Segl combines contracts with ownership rules and leaves out features that are hard to check, such as closures (`T27`). Like Ravenscar, the `embedded` profile creates all its tasks at startup (`P6`). Segl does not implement SPARK or Ravenscar, and it has no proof tool.
+- **Rust:** Segl is inspired by the Rust 2018 edition. In that edition it became standard for a reference to count as in use only until its last use, which is also how `M24` works.
+- **Rust dialects:** Segl follows standard Rust. No Rust dialect was used.
+
 ### From Rust
 
 - **Ownership and moves.** Each value has one owner. Assigning or passing a value moves it, unless its type is `Copy` (`M1`).
