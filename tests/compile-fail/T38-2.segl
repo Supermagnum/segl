@@ -1,0 +1,73 @@
+-- test: T38-2
+-- expect: compile-fail
+-- error: E0201 at 71:16
+container body Test
+
+   trait Size
+      fn size(&self) -> i32
+   end
+   type A is record
+      n: i32
+   end
+   impl Copy for A
+   end
+   impl Size for A
+      fn size(&self) -> i32 is
+         return self.n
+      end
+   end
+   type W<T> is record
+      v: T
+   end
+   type E<T> is enum
+      Has(v: T)
+      Empty
+   end
+   impl<T> W<T>
+      fn make(v: T) -> W<T> is
+         return W { v: v }
+      end
+      fn get(&self) -> &T is
+         return &self.v
+      end
+      fn put(&mut self, v: T) is
+         self.v := v
+      end
+      fn take(self) -> W<T> is
+         return self
+      end
+      fn again(&self) -> &T is
+         return self.get()
+      end
+   end
+   impl<T: Size> Size for W<T>
+      fn size(&self) -> i32 is
+         return self.v.size() + 1
+      end
+   end
+   impl<U> E<U>
+      fn dflt(self, d: U) -> U is
+         match self is
+            when Has(v) => return v
+            when Empty => return d
+         end
+      end
+      fn has(&self) -> bool is
+         match self is
+            when Has(_) => return true
+            when Empty => return false
+         end
+      end
+   end
+   fn total<T: Size>(x: &T) -> i32 is
+      return x.size()
+   end
+   fn wrap<T>(x: T) -> W<T> is
+      let w := W.make(x)
+      return w.take()
+   end
+   fn f() is
+      let w := W.make(1)
+      let n := w.size()
+   end
+end

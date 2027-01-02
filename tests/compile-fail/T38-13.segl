@@ -1,0 +1,14 @@
+-- test: T38-13
+-- expect: compile-fail
+-- error: E0201 at 11:24
+container body Test
+
+   type W<T> is record
+      v: T
+   end
+   impl<T> W<T>
+      fn sum(&self) -> T is
+         return self.v + self.v
+      end
+   end
+end

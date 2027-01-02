@@ -50,12 +50,12 @@ fn limit_error(prog: &Program, m: &str) -> Option<Vec<Error>> {
     let mut it = rest.splitn(3, ':');
     if let (Some(l), Some(c), Some(text)) = (it.next(), it.next(), it.next()) {
         if let (Ok(l), Ok(c)) = (l.parse(), c.parse()) {
-            return Some(vec![Error::new("", text, prog.path.clone(), l, c)]);
+            return Some(vec![Error::new("E1006", text, prog.path.clone(), l, c)]);
         }
     }
     Some(one(
         prog,
-        "",
+        "E1006",
         format!("generated code is too large: {rest}"),
     ))
 }

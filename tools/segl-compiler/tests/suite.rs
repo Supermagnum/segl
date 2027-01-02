@@ -524,3 +524,58 @@ fn generics_make_one_copy_per_use_and_have_limits() {
     let e = check(&body(&many)).unwrap_err();
     assert!(e[0].message.contains("more than 1000 copies"), "{e:?}");
 }
+
+#[test]
+fn compiler_limits_have_codes() {
+    let code = |s: &str| check(s).unwrap_err()[0].code;
+    assert_eq!(code(&" ".repeat(1_048_577)), "E1001");
+    assert_eq!(code(&deep(300)[0].1), "E1002");
+    assert_eq!(code(&body("fn f(a: [u8; 2000000]) is\nend")), "E1003");
+    let mut t = String::from("type T0 is record\na: i32\nend\n");
+    for i in 1..80 {
+        t += &format!("type T{i} is record\na: T{}\nend\n", i - 1);
+    }
+    assert_eq!(code(&body(&t)), "E1004");
+    let w = "type W<T> is record\nv: T\nend\n";
+    let deep = format!("{w}fn g<T>(x: T) is\ng(W {{ v: x }})\nend\nfn f() is\ng(1)\nend");
+    assert_eq!(code(&body(&deep)), "E1005");
+    let deep = format!(
+        "{w}impl<T> W<T>\nfn g(self) is\nlet w := W {{ v: self }}\nw.g()\nend\nend\nfn f() is\nlet w := W {{ v: 1 }}\nw.g()\nend"
+    );
+    assert_eq!(code(&body(&deep)), "E1005");
+    let wide = "type W<T> is record\na: Vec<T>\nb: Vec<T>\nend\nfn g<T>(x: Vec<T>) is\nlet y: Vec<W<T>> := Vec.new()\ng(y)\nend\nfn f() is\nlet x: Vec<i32> := Vec.new()\ng(x)\nend";
+    assert_eq!(code(&body(wide)), "E1005");
+}
+
+#[test]
+fn new_creates_a_project() {
+    let t = Tmp::new();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_seglc"))
+            .current_dir(&t.0)
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .code()
+    };
+    assert_eq!(run(&["new", "Tank_Control"]), Some(0));
+    let d = t.0.join("tank_control");
+    assert!(fs::read_to_string(d.join("segl.toml"))
+        .unwrap()
+        .contains("kind = \"program\""));
+    assert!(d.join("tank_control.spec.segl").is_file());
+    assert!(fs::read_to_string(d.join("tank_control.segl"))
+        .unwrap()
+        .contains("fn main()"));
+    assert!(d.join("tests").is_dir() && d.join("assets").is_dir());
+    assert_eq!(run(&["check", "tank_control"]), Some(0));
+    assert_eq!(run(&["build", "tank_control"]), Some(0));
+    fs::write(d.join("segl.toml"), "keep").unwrap();
+    assert_eq!(run(&["new", "Tank_Control"]), Some(1));
+    assert_eq!(fs::read_to_string(d.join("segl.toml")).unwrap(), "keep");
+    for bad in ["../x", "a/b", "1a", "", "a-b", "end"] {
+        assert_ne!(run(&["new", bad]), Some(0), "{bad}");
+    }
+    assert_eq!(fs::read_dir(&t.0).unwrap().count(), 1);
+}

@@ -1,0 +1,14 @@
+-- test: T38-15
+-- expect: compile-fail
+-- error: E0102 at 10:7
+container body Test
+
+   type E<T> is enum
+      Has(v: T)
+   end
+   impl<T> E<T>
+      fn Has(v: T) -> E<T> is
+         return Has(v)
+      end
+   end
+end

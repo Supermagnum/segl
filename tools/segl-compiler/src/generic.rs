@@ -17,6 +17,15 @@ pub enum Extra {
     Copy(usize),
 }
 
+/// A generic `impl` block (`T38`).
+#[derive(Clone)]
+struct GImpl {
+    decl: ImplDecl,
+    target: String,
+    tr: Option<String>,
+    public: Vec<bool>,
+}
+
 #[derive(Default)]
 pub struct Gen {
     pub types: BTreeMap<String, TypeDecl>,
@@ -44,6 +53,7 @@ pub struct Gen {
     pub later: Option<Vec<(Vec<Generic>, Vec<Ty>, Pos)>>,
     /// Function index to index into `sigs`, for copies.
     pub at: BTreeMap<usize, usize>,
+    gimpls: Vec<GImpl>,
 }
 
 pub fn bounds(g: &Generic) -> Vec<String> {
@@ -94,14 +104,14 @@ impl Cx {
         self.gen.count += 1;
         if self.gen.count > MAX_COPIES {
             return err(
-                "",
+                "E1005",
                 format!("generics need more than {MAX_COPIES} copies"),
                 pos,
             );
         }
         if self.gen.depth >= MAX_DEPTH {
             return err(
-                "",
+                "E1005",
                 format!("copies of generics are nested more than {MAX_DEPTH} deep"),
                 pos,
             );
@@ -143,15 +153,7 @@ impl Cx {
                 return err("E0201", "the element type of this Vec is unknown", pos);
             }
             for b in bounds(g) {
-                let ok = match a {
-                    Ty::Def(d) if self.gen.opaque.contains_key(d) => {
-                        self.gen.opaque[d].contains(&b)
-                    }
-                    _ if b == "Copy" => self.prog.is_copy(a),
-                    Ty::Def(d) => self.gen.impls.contains(&(*d, b.clone())),
-                    _ => false,
-                };
-                if !ok {
+                if !self.meets(a, &b, 0) {
                     return err(
                         "E0201",
                         format!("{} does not implement {b}", self.prog.ty_name(a)),
@@ -162,6 +164,188 @@ impl Cx {
             env.insert(g.name.clone(), a.clone());
         }
         Ok(env)
+    }
+
+    fn meets(&self, a: &Ty, b: &str, depth: usize) -> bool {
+        match a {
+            Ty::Def(d) if self.gen.opaque.contains_key(d) => {
+                self.gen.opaque[d].iter().any(|x| x == b)
+            }
+            _ if b == "Copy" => self.prog.is_copy(a),
+            Ty::Def(d) => {
+                if let Some((n, args)) = self.gen.of.get(d) {
+                    depth < 256
+                        && self.gen.gimpls.iter().any(|g| {
+                            g.target == *n
+                                && g.tr.as_deref() == Some(b)
+                                && self.applies(g, args, depth + 1)
+                        })
+                } else {
+                    self.gen.impls.contains(&(*d, b.to_string()))
+                }
+            }
+            _ => false,
+        }
+    }
+
+    fn applies(&self, g: &GImpl, args: &[Ty], depth: usize) -> bool {
+        g.decl
+            .generics
+            .iter()
+            .zip(args)
+            .all(|(p, a)| bounds(p).iter().all(|b| self.meets(a, b, depth)))
+    }
+
+    pub fn add_impl(&mut self, i: &ImplDecl, tr: Option<String>, public: Vec<bool>) -> R<()> {
+        self.check_generics(&i.generics, i.pos)?;
+        let shape_err = || {
+            err("E0201", "a generic impl needs a generic type whose arguments are the impl's type parameters in order", i.pos)
+        };
+        let TypeKind::Name { parts, args } = &i.ty.kind else {
+            return shape_err();
+        };
+        let target = parts.join(".");
+        let Some(t) = self.gen.types.get(&target).cloned() else {
+            if self.types.contains_key(&target) || BUILTINS.contains(&target.as_str()) {
+                return shape_err();
+            }
+            return err("E0101", format!("unknown type {target}"), i.ty.pos);
+        };
+        if args.len() != i.generics.len()
+            || args.len() != t.generics.len()
+            || args
+                .iter()
+                .zip(&i.generics)
+                .any(|(a, g)| simple(a) != Some(g.name.as_str()))
+        {
+            return shape_err();
+        }
+        for (g, o) in i.generics.iter().zip(&t.generics) {
+            let have = bounds(g);
+            if let Some(b) = bounds(o).into_iter().find(|b| !have.contains(b)) {
+                return err(
+                    "E0201",
+                    format!("{} needs the bound {b} of {target}", g.name),
+                    i.pos,
+                );
+            }
+        }
+        if let Some(tn) = &tr {
+            if tn == "Copy" {
+                return unsupported("impl Copy for a generic type", i.pos);
+            }
+            if self
+                .gen
+                .gimpls
+                .iter()
+                .any(|g| g.target == target && g.tr == tr)
+            {
+                return err("E0102", "trait is implemented twice", i.pos);
+            }
+            let td = &self.gen.traits[tn];
+            for tf in &td.fns {
+                let Some(f) = i.fns.iter().find(|f| f.sig.name == tf.sig.name) else {
+                    return err(
+                        "E0402",
+                        format!("method {} of {tn} is missing", tf.sig.name),
+                        i.pos,
+                    );
+                };
+                if !same_shape(&tf.sig, &f.sig) {
+                    return err(
+                        "E0402",
+                        format!("method does not match trait {tn}"),
+                        f.sig.pos,
+                    );
+                }
+            }
+            for f in &i.fns {
+                if !td.fns.iter().any(|tf| tf.sig.name == f.sig.name) {
+                    return err(
+                        "E0402",
+                        format!("method is not part of trait {tn}"),
+                        f.sig.pos,
+                    );
+                }
+            }
+        }
+        let mut seen: BTreeSet<String> = self
+            .gen
+            .gimpls
+            .iter()
+            .filter(|g| g.target == target)
+            .flat_map(|g| g.decl.fns.iter().map(|f| f.sig.name.clone()))
+            .collect();
+        for f in &i.fns {
+            let n = &f.sig.name;
+            if !f.sig.generics.is_empty() {
+                return unsupported("methods with their own type parameters", f.sig.pos);
+            }
+            check_name(n, f.sig.pos)?;
+            if matches!(n.as_str(), "from" | "try_from") {
+                return err("E0102", "from and try_from are built-in names", f.sig.pos);
+            }
+            let variant = matches!(&t.def, TypeDef::Enum(vs) if vs.iter().any(|v| v.name == *n));
+            if variant || !seen.insert(n.clone()) {
+                return err("E0102", "method is declared twice", f.sig.pos);
+            }
+        }
+        self.gen.gimpls.push(GImpl {
+            decl: i.clone(),
+            target,
+            tr,
+            public,
+        });
+        Ok(())
+    }
+
+    fn find_method(&self, n: &str, m: &str) -> Option<(GImpl, usize)> {
+        self.gen
+            .gimpls
+            .iter()
+            .filter(|g| g.target == n)
+            .find_map(|g| {
+                g.decl
+                    .fns
+                    .iter()
+                    .position(|f| f.sig.name == m)
+                    .map(|k| (g.clone(), k))
+            })
+    }
+
+    /// The type parameters and signature of a method of a generic type.
+    pub fn method_decl(&self, n: &str, m: &str) -> Option<(Vec<Generic>, Signature)> {
+        self.find_method(n, m)
+            .map(|(g, k)| (g.decl.generics.clone(), g.decl.fns[k].sig.clone()))
+    }
+
+    /// Finds a method, making the copy for a generic type when needed.
+    pub fn method(&mut self, d: usize, m: &str, pos: Pos) -> R<Option<usize>> {
+        let key = (d, m.to_string());
+        if let Some(&i) = self.methods.get(&key) {
+            return Ok(Some(i));
+        }
+        let Some((n, args)) = self.gen.of.get(&d).cloned() else {
+            return Ok(None);
+        };
+        let Some((g, k)) = self.find_method(&n, m) else {
+            return Ok(None);
+        };
+        let env = self.bind(&g.decl.generics, &args, pos)?;
+        self.spend(pos)?;
+        let saved = std::mem::replace(&mut self.gen.env, env.clone());
+        let sig = self.signature(&g.decl.fns[k], Some(Ty::Def(d)), g.public[k]);
+        self.gen.env = saved;
+        let mut sig = sig?;
+        sig.name = format!("{}.{m}", self.prog.defs[d].name);
+        let i = self.sigs.len();
+        self.sigs.push(sig);
+        self.gen.sig_env.insert(i, (env, self.gen.depth + 1));
+        let at = self.inv_base + self.gen.extra.len();
+        self.gen.extra.push(Extra::Copy(i));
+        self.gen.at.insert(at, i);
+        self.methods.insert(key, at);
+        Ok(Some(at))
     }
 
     fn copy_name(&self, n: &str, args: &[Ty]) -> String {
@@ -212,7 +396,7 @@ impl Cx {
         let n = self.expanded(&Ty::Def(id));
         if n > MAX_PARTS {
             return err(
-                "",
+                "E1005",
                 format!("a copy of this generic type has more than {MAX_PARTS} parts"),
                 pos,
             );
@@ -458,6 +642,24 @@ impl Cx {
                 self.gen.extra.push(Extra::Copy(i));
                 let r = lower::function(self, i)?;
                 bodies.push((at, r));
+                Ok(())
+            })();
+            self.gen.env.clear();
+            if let Err(e) = r {
+                errs.push(e);
+            }
+        }
+        for g in self.gen.gimpls.clone() {
+            let r = (|| {
+                let a = self.stand_ins(&g.decl.generics, g.decl.pos)?;
+                let d = self.type_copy(&g.target, a, g.decl.pos)?;
+                for f in &g.decl.fns {
+                    let at = self.method(d, &f.sig.name, f.sig.pos)?.unwrap_or(0);
+                    let i = self.gen.at[&at];
+                    self.gen.env = self.gen.sig_env[&i].0.clone();
+                    let r = lower::function(self, i)?;
+                    bodies.push((at - self.inv_base, r));
+                }
                 Ok(())
             })();
             self.gen.env.clear();

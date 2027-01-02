@@ -346,7 +346,8 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T34.** A function may have type parameters. A call does not write type arguments. The compiler infers them first from the expected result type, then from the arguments. Arguments whose type depends on the context, such as literals, `None`, `Ok`, `Err`, `Vec.new` and other generic calls or constructors, are used after the others, and number literals last. Each type parameter takes the first type found for it. An argument that does not fit that type, and a type parameter that cannot be inferred, are `E0201`. Arguments still run from left to right. A type parameter that repeats another one, a built-in name or the name of a declared type is `E0102`. `main` cannot be generic (`E0903`). The specification file and the body must have the same type parameters and bounds (`E0402`).
 - **T35.** A record or enum may have type parameters. A written type gives exactly that many type arguments (`E0201`). A constructor infers them as in `T34`. A copy of a generic type is not `Copy`. A type argument cannot be a reference, a `str`, or a value that holds one (`E0201`).
 - **T36.** A bound is `Copy` or a trait of this container. An unknown trait is `E0101`. A type argument that does not meet a bound is `E0201`. Each generic declaration is checked once on its own, even when nothing uses it. There a type parameter is an unknown type that can be moved, borrowed and passed on. It can be copied only with the `Copy` bound, and it has only the methods of its bounds. Arithmetic and comparison on it are `E0201`. Two bounds with the same method name are `E0102`.
-- **T37.** Each distinct list of type arguments gives one separate copy of the function or type. Contracts and invariants are checked in every copy. A copy that contains itself is `E0201`. `seglc` refuses a program that needs more than 1000 copies, copies nested more than 32 deep, or a copied type with more than 10000 parts.
+- **T37.** Each distinct list of type arguments gives one separate copy of the function or type. Contracts and invariants are checked in every copy. A copy that contains itself is `E0201`. `seglc` refuses a program that needs more than 1000 copies, copies nested more than 32 deep, or a copied type with more than 10000 parts (`E1005`).
+- **T38.** `impl<T> W<T>` and `impl<T> Trait for W<T>` give methods to a generic record or enum. The arguments of the type in the `impl` header must be the type parameters of the `impl`, each once and in the same order (`E0201`). Each must repeat the bounds that the type declares (`E0201`) and may add more. A method exists for a copy only when the copy meets those bounds. Calling it otherwise is `E0201`. A copy meets a trait bound when such an `impl` of that trait applies to it. `W.f(...)` infers the type arguments as in `T34`. Two methods with one name for the same type, two `impl` blocks of one trait for the same type, and a method named like a variant are `E0102`, whatever the bounds. `T36` and the limits of `T37` apply to these methods.
 
 ### 5.3 Small library example
 
@@ -1414,6 +1415,17 @@ A check comes before the operation it guards. Every check MUST be its own instru
 | `E0902` | More than one `main` |
 | `E0903` | `main` has parameters or a wrong return type |
 | `E0904` | `main` in a library |
+| `E1001` | Source file larger than the compiler accepts |
+| `E1002` | Nesting deeper than the compiler accepts |
+| `E1003` | Value larger than the compiler accepts |
+| `E1004` | Type nested deeper than the compiler accepts |
+| `E1005` | Too many, too deep or too large copies of generics (`T37`) |
+| `E1006` | Function or program too large for code generation |
+| `E1101` | Packing refused: build record or program missing or malformed (`J16`, `J18`) |
+| `E1102` | Packing refused: build record does not match (`J18`) |
+| `E1103` | Packing refused: program is not an ELF file for the target (`J18`) |
+| `E1104` | Packing refused: this kind of container is not supported (`J19`, `J21`) |
+| `E1105` | Packing refused: invalid source tree, manifest or output path (`J18`, `J19`) |
 | `W0001` | Permission argument omitted |
 
 ### 14.4 GPU-accelerated compilation (optional)
@@ -1442,11 +1454,11 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 
 ### 14.5 Commands
 
-`seglc` is the compiler. It has the commands `check`, `emit-sir`, `test` and `build`. `segl` and `segl-test` have the container commands. In the table, `segl` stands for both programs unless a row says otherwise.
+`seglc` is the compiler. It has the commands `new`, `check`, `emit-sir`, `test` and `build`. `segl` and `segl-test` have the container commands. In the table, `segl` stands for both programs unless a row says otherwise.
 
 | Command | Purpose |
 |---|---|
-| `segl new <name>` | Create a project |
+| `seglc new <name>` | Create a project |
 | `seglc check [--previous <specification file>]` | Run stages 1 to 6. `--previous` also checks `C6` |
 | `seglc emit-sir` | Run stages 1 to 6 and write the SIR |
 | `segl build [--target T] [--accel gpu]` | Run stages 1 to 8 |
@@ -1466,7 +1478,7 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 
 Exit codes: 0 success, 1 compile or test failure or a failed program end, 2 wrong usage, 3 verification refused, 4 unlock failed, 5 internal error. With `--json`, results are written as one JSON object per line.
 
-- **J1.** `segl new <name>` creates the layout in section 8.1 for a program, with `kind = "program"` and an empty `main`.
+- **J1.** `seglc new <name>` creates the layout in section 8.1 for a program, with `kind = "program"` and an empty `main`. `<name>` is the container name (`T17`). The project has `segl.toml` with the target `linux-x86_64`, a specification file with version `0.1.0` and `profile server`, a body file, and empty `tests/` and `assets/` folders. It has no `segl.lock` and no `bridges/`. An invalid name or an existing folder is exit code 1, and nothing is overwritten.
 - **J2.** `seglc build` without `--target` builds every target in `segl.toml`.
 - **J3.** `segl pack` writes `<folder-name>.sbx` in the project folder. A test build writes purpose `test`. A release build writes purpose `release`. There is no option to choose the purpose. The packed file is unsigned. Verify refuses it.
 - **J4.** A missing required option is exit code 2.
@@ -1584,7 +1596,7 @@ cranelift = "0.139.1"
 - **J15.** `seglc build` writes the program as `<stem>` in the project folder and a build record as `<stem>.build` next to it. `<stem>` is the name `T17` gives. Neither file is part of the source tree (`N8`). An existing file at either path is replaced only when it looks like an earlier output.
 - **J16.** A build record is ASCII text of at most 4096 bytes. It has exactly the eight lines above, in that order. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-1`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`) and `program_sha256` are 64 lowercase hex digits.
 - **J17.** `seglc` refuses to build when a file it compiled differs from the source tree it hashes, or when that tree holds a symbolic link, a device or a path that breaks `N4`.
-- **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2 and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha256` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
+- **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2, a code from `E1101` to `E1105` and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha256` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
 - **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `permissions`, `dependencies`, `unsafe_bridges` and `hardening_off` are empty. A program with `requires`, `use`, `bridge`, `segl.lock`, files under `bridges/` or a profile other than `server` is refused.
 - **J20.** A build record is not signed. It catches mistakes between building and packing. It does not prove that the program was built from the source.
 - **J21.** The release program `segl` does not pack programs. Services are not packed. `segl run` stays unsupported until the sandbox is decided, and no command starts a program from a container.
@@ -1840,6 +1852,11 @@ end
 | M30-1 | Record field whose type is `&i32` | `E0201` |
 | M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
 | M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
+| T38-1 | Call methods of generic records and enums | `run-pass` |
+| T38-2 | Call a method whose `impl` bound is not met | `E0201` |
+| T38-3 | Use a generic value after a method took `self` | `E0301` |
+| T38-10 | Generic `impl` for one fixed type argument | `E0201` |
+| LIM-3 | Array larger than the compiler accepts | `E1003` |
 | T34-1 | Call generic functions with several types | `run-pass` |
 | T34-2 | Break a `pre` of a generic function | `F-PRE` |
 | T34-3 | Call a generic function whose type cannot be inferred | `E0201` |
@@ -2007,9 +2024,9 @@ These tests use the rules in section 14.6.
 |---|---|---|
 | PB-1 | Build, pack, sign with a test key, verify | Accepted |
 | PB-2 | One byte of the program changed after signing | `L-HASH` |
-| PB-3 | Program changed after the build, before packing | Packing refused, exit code 2 |
-| PB-4 | Source changed after the build, before packing | Packing refused, exit code 2 |
-| PB-5 | Build record for another target | Packing refused, exit code 2 |
+| PB-3 | Program changed after the build, before packing | Packing refused, `E1102`, exit code 2 |
+| PB-4 | Source changed after the build, before packing | Packing refused, `E1102`, exit code 2 |
+| PB-5 | Build record for another target | Packing refused, `E1102`, exit code 2 |
 | PB-6 | Container without a build for this computer | `L-TARGET` |
 | PB-7 | `verify-source` with the right source | Accepted |
 | PB-8 | `verify-source` with changed source | `L-SOURCE` |

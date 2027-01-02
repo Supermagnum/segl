@@ -235,7 +235,6 @@ fn gate(d: &Decl) -> R<()> {
             err("E0903", "main cannot be generic", f.sig.pos)
         }
         Decl::Trait(t) => g(&t.generics, t.pos),
-        Decl::Impl(i) => g(&i.generics, i.pos),
         Decl::Protected(p) => unsupported("protected objects", p.pos),
         Decl::Task(t) => unsupported("tasks", t.pos),
         Decl::Bridge(b) => unsupported("bridges", b.pos),
@@ -670,7 +669,7 @@ impl Cx {
                 traits.insert(t.name.clone(), t.clone());
             }
         }
-        let impl_key = |i: &ImplDecl| shape(&(&i.trait_ty, &i.ty));
+        let impl_key = |i: &ImplDecl| shape(&(&i.generics, &i.trait_ty, &i.ty));
         for d in spec_decls {
             let Decl::Impl(i) = d else { continue };
             *at = src.spec_path.clone();
@@ -733,6 +732,28 @@ impl Cx {
                             _ => return err("E0101", "unknown trait", t.pos),
                         },
                     };
+                    if !i.generics.is_empty() {
+                        let spec_impl = spec_decls.iter().find_map(|s| match s {
+                            Decl::Impl(s) if impl_key(s) == impl_key(i) => Some(s),
+                            _ => None,
+                        });
+                        let all_public = !has_spec
+                            || tr
+                                .as_ref()
+                                .is_some_and(|t| spec_names.contains_key(t.as_str()));
+                        let public: Vec<bool> = i
+                            .fns
+                            .iter()
+                            .map(|f| {
+                                all_public
+                                    || spec_impl.is_some_and(|s| {
+                                        s.fns.iter().any(|x| x.sig.name == f.sig.name)
+                                    })
+                            })
+                            .collect();
+                        self.add_impl(i, tr, public)?;
+                        continue;
+                    }
                     let Ty::Def(id) = self.resolve(&i.ty)? else {
                         return err(
                             "E0201",
@@ -1192,7 +1213,7 @@ impl Cx {
         const LIMIT: u64 = 1 << 20;
         *depth += 1;
         if *depth > 64 {
-            return err("", "type is nested too deeply", pos);
+            return err("E1004", "type is nested too deeply", pos);
         }
         let mut size: u64 = if self.prog.is_wide(t) { 16 } else { 8 };
         let add = |s: &mut u64, x: u64| *s = s.saturating_add(x);
@@ -1233,7 +1254,7 @@ impl Cx {
         }
         *depth -= 1;
         if size > LIMIT {
-            return err("", "value is larger than 1 MiB", pos);
+            return err("E1003", "value is larger than 1 MiB", pos);
         }
         Ok(size)
     }
@@ -1292,7 +1313,7 @@ impl Cx {
                     return err("E0201", "array length is negative", l.pos);
                 }
                 if n > 1 << 20 {
-                    return err("", "value is larger than 1 MiB", l.pos);
+                    return err("E1003", "value is larger than 1 MiB", l.pos);
                 }
                 Ok(Ty::Array(Box::new(t), n as u64))
             }

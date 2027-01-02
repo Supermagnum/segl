@@ -1,0 +1,11 @@
+-- test: T38-12
+-- expect: compile-fail
+-- error: E0101 at 9:4
+container body Test
+
+   type W<T> is record
+      v: T
+   end
+   impl<T: Nope> W<T>
+   end
+end

@@ -1,0 +1,14 @@
+-- test: T38-7
+-- expect: compile-fail
+-- error: E0301 at 11:21
+container body Test
+
+   type W<T> is record
+      v: T
+   end
+   impl<T> W<T>
+      fn two(self, a: T) -> (T, T) is
+         return (a, a)
+      end
+   end
+end

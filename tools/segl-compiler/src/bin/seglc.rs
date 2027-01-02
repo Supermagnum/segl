@@ -10,6 +10,7 @@ use segl_compiler::{check_previous, compile, run_one, Error, Program, INTERNAL};
 fn usage(m: &str) -> ExitCode {
     eprintln!("{m}");
     eprintln!("usage: seglc check|emit-sir|test|build <folder or file>");
+    eprintln!("       seglc new <name>");
     eprintln!("       seglc check --previous <specification file> <folder or file>");
     ExitCode::from(2)
 }
@@ -41,6 +42,15 @@ fn main() -> ExitCode {
         }
         _ => return usage("expected a command and a path"),
     };
+    if cmd == "new" {
+        return match segl_compiler::new_project(path) {
+            Ok(d) => {
+                println!("created {}", d.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => print_errs(&e),
+        };
+    }
     if !matches!(cmd.as_str(), "check" | "emit-sir" | "test" | "build") {
         return usage("unknown command");
     }

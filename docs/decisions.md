@@ -113,6 +113,15 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B38 | Generic functions and types with trait bounds. Each use becomes its own copy, with limits. | `T34` to `T37` | Used |
 | B39 | The specification is 0.10.0 (draft). `seglc` and `segl-rt` use the same number. | 15.2 `Z6` | Used |
 
+## Decisions applied after 0.10.0
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| B40 | `V91` to `V128` are accepted. Answers `Q40`. `Q34` is unchanged. | `docs/decisions.md` | Used |
+| B41 | Generic `impl` blocks and methods for generic records and enums, with the limits of `V128`. Generic traits stay unsupported. Answers `Q41`. | `T38` | Used |
+| B42 | Compiler limits have codes `E1001` to `E1006` and refused packing has `E1101` to `E1105`. Answers `Q42`. | 14.3, 14.6 | Used |
+| B43 | `segl new` is now `seglc new` and is built. | 14.5 `J1` | Used |
+
 ## Open questions
 
 | ID | Question | Options | Recommendation | Sections | Status |
@@ -134,13 +143,12 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
 | Q34 | Own linker or included linker | Use a linker already on the computer, ship a linker, or let `seglc` write the program itself | Keep `ld` from `PATH` for now. The goal is that `seglc` later writes the finished program itself (`B21`) | 14.1 | Waiting for the owner |
-| Q40 | Which provisional choices `V91` to `V128` to keep | Accept, change or reject each | Review them, especially `V109`, `V112`, `V114`, `V120` and `V122` | 5.2, 6.1, 14.6 | Waiting for the owner |
-| Q41 | Generic traits, impls and methods | Define them, or remove them from the grammar | Define them when a use needs them | 4, 5.2 `T34` to `T37` | Waiting for the owner |
-| Q42 | Error codes for compiler limits and refused packing | Add codes to 14.3, or keep plain messages | Add codes before a release | 14.3, 14.6 | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
 Questions answered in 0.10.0: Q35 to Q39 (`B22` to `B26`).
+
+Questions answered after 0.10.0: Q40 to Q42 (`B40` to `B42`).
 
 ## Conflicts and notes
 
@@ -163,7 +171,7 @@ Questions answered in 0.10.0: Q35 to Q39 (`B22` to `B26`).
 - The old design, which translated Segl to Rust and used `rustc` to produce native code, is replaced. The owner decided that Segl must have its own compiler. Rules `V1` to `V3` are withdrawn and must not be reused.
 - `T26-2` was stored with a `new i64` type, which `T5` refuses anyway. It now uses a range type whose base is `i64`. The expected result is unchanged.
 - `C6`, `Y1-1`, `M30` and `STR-1` were gaps or conflicts in the specification. `B22` to `B25` close them.
-- `segl new` and `J1` stay under `segl`, because the owner named only four `seglc` commands. Neither tool has `new`.
+- `segl new` moved to `seglc new` (`B43`).
 
 ## Owner's answers on test signing
 
@@ -214,12 +222,12 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V25 | `segl pack` refuses an extra top-level `.segl` file with a usage error. | Provisional |
 | V26 | A library pack writes `toolchain.backend` as `none`, because a library has no machine code. | Provisional |
 | V29 | If the compiler cannot prove a use is safe, it refuses with the code of the rule that would be broken: `E0301`, `E0302` or `E0303`. `M32` itself names no new code. | Provisional |
-| V30 | A source file may be at most 1 MiB. Nesting may be at most 256. Blocks, brackets, patterns, types, unary operators, each operator in a chain and each postfix step count. A larger file or deeper nesting is refused. The specification names no error code for these limits. | Accepted |
+| V30 | A source file may be at most 1 MiB. Nesting may be at most 256. Blocks, brackets, patterns, types, unary operators, each operator in a chain and each postfix step count. A larger file or deeper nesting is refused. The specification names no error code for these limits. | Accepted. `B42` adds codes |
 | V31 | After `.`, the keyword `new` is accepted as a name, because section 5.5 uses `String.new` and `Vec.new`. Other keywords after `.` are `E0001`. | Replaced by `B28` and `X9` |
 | V32 | A column counts Unicode scalar values, starting from 1. | Accepted |
 | V33 | `T25-1` and `T27-1` put the unknown type in a function parameter. `T25-1` writes `Map<str, i32>`. | Accepted |
 | V34 | A file given to `seglc` that sits beside `segl.toml` loads the whole folder. Without `segl.toml`, `x.segl` and `x.spec.segl` are paired and `W1` to `W3` do not apply (`W8`). | Accepted |
-| V35 | A missing path is exit code 2. Errors with no code in section 14.3, such as a bad `segl.toml`, `break` outside a loop and compiler limits, have a position and exit code 1. Faulty SIR is exit code 5. | Accepted |
+| V35 | A missing path is exit code 2. Errors with no code in section 14.3, such as a bad `segl.toml`, `break` outside a loop and compiler limits, have a position and exit code 1. Faulty SIR is exit code 5. | Accepted. `B42` adds codes for limits |
 | V36 | `segl.toml` is read in a small subset: one key per line, double-quoted text, and `targets` on one line. A missing specification or body file in a folder is `E0405`. | Accepted |
 | V37 | Built-in type names and the names of section 5.5 that stand alone cannot be declared. Methods cannot be named `from` or `try_from`. A second `profile`, a repeated test name, and the same local name twice in one block are `E0102`. An inner block may reuse an outer name. | Accepted |
 | V38 | A fully defined type or a trait in the specification needs no copy in the body. A copy must be identical. Constants and `impl` blocks must be repeated in the body. Signatures must match exactly, parameter names included. | Accepted |
@@ -275,44 +283,49 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V88 | A SIR store into a field, an element or a referenced value drops the old value. A store into a whole slot needs a `drop` first. The SIR checker refuses a copy of a value that owns memory. | Accepted |
 | V89 | The interpreter and the test runtime treat memory left at the end of a function or test as an internal error. A fault frees nothing (`F2`). | Accepted |
 | V90 | `seglc pack`, `seglc build <path> --accel gpu` and `seglc build <path> --target T` answer `not supported yet` at line 1, column 1. Other extra arguments stay exit code 2. | Accepted |
-| V91 | `--previous` may stand before or after the path. The note that `C6` was not checked goes to standard error with exit code 0. | Provisional |
-| V92 | `--previous` refuses a previous file that is not a specification file, names another container, or has a major version that is not a decimal number below 2^64. It also refuses a check without a specification file. These errors have no code (`V35`). | Provisional |
-| V93 | For `C6`, methods are matched by `impl` header and name. The order of contracts does not matter. A lower major version counts as not higher. `E0404` points at the added or changed contract, or at the function when a `post` was only removed. Invariants and changed signatures are not compared. | Provisional |
-| V94 | A project test names its previous file with the line `-- previous: <path>`. The file sits in a subfolder, because of `N8`. | Provisional |
-| V95 | `[T]` without a reference is `E0201`. `a[i .. j]` gives `&[T]`. | Provisional |
-| V96 | `V45` also covers `str`: a reference to a value that holds `str` and a slice of `str` are `E0201`. `str` in a tuple or an array is `E0201` under `M30`. | Provisional |
-| V97 | For `M4`, an `Option` or `Result` parameter that holds a reference or `str` counts as one reference parameter. | Provisional |
-| V98 | Any use of `new` as a name other than `Vec.new`, `String.new` and `Secret.new` is `E0001`, reported by the parser. | Provisional |
-| V99 | `+=`, `-=`, `*=` and `/=` also work through `*`, because `G10` applies an operator and stores the result. | Provisional |
-| V100 | `tools/version.rs` is the one shared place for the Segl version. The `Cargo.toml` of the container tool keeps its own crate version 0.7.0. | Provisional |
-| V101 | `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code. The error has no code (`V35`) and names the function. The interpreter has no such limit. | Provisional |
-| V102 | The build record is `<stem>.build` with the fixed eight-line form in `J16` and a `format` key. | Provisional |
-| V103 | Packing a program accepts exactly one target in `segl.toml`. A refusal has no error code and uses exit code 2. | Provisional |
-| V104 | The program is stored at `builds/<target>/<stem>`. `toolchain.backend` is `cranelift <version>`. | Provisional |
-| V105 | Only `segl-test` packs programs. Programs with permissions, dependencies, bridges or the `embedded` profile are refused. | Provisional |
-| V106 | `seglc build` now fails when the source tree breaks `N4` or holds a symbolic link. | Provisional |
-| V107 | The tests for section 14.6 are `PB-1` to `PB-10` in `tools/segl-compiler/tests/pack.rs`. They call the container tool as a library and use the stored test policy `tests/keys/test-policy.cbor`. | Provisional |
-| V108 | `self` by value is an immutable parameter. It is moved before the other arguments are evaluated. A contract that would move it is `E0301`. | Provisional |
-| V109 | A method that takes `self` by value cannot return a borrowed reference or `str`, even from another parameter. | Provisional |
-| V110 | A float literal without context is `f64`. An integer literal in a float context is `E0201`. | Provisional |
-| V111 | `%` on floats, float `for` bounds and float literals in patterns are `E0201`. | Provisional |
-| V112 | Float overflow gives infinity. Float division by zero is `F-DIVZERO`, following `T10`. | Provisional |
-| V113 | NaN results use `0x7fc00000` and `0x7ff8000000000000`. | Provisional |
-| V114 | `try_from` involving a float accepts only exact values. A fraction is `Err`. | Provisional |
-| V115 | A SIR instruction `fbits` reads the bits of a float. Only the compiler tests use it. | Provisional |
-| V116 | Float constants are literals or other constants. Float arithmetic in constants is not supported yet. | Provisional |
-| V117 | A range bound outside `i128` is `E0202`. | Provisional |
-| V118 | Conversion between 128-bit integers and floats is not supported yet. | Provisional |
-| V119 | Machine code does 128-bit arithmetic in the runtime `tools/segl-rt`. | Provisional |
-| V120 | `Duration` is an unsigned 64-bit count of nanoseconds. A result below zero is `F-OVERFLOW`. | Provisional |
-| V121 | `Duration` has only `+`, `-` and comparisons. It has no conversions and cannot be a `for` bound. | Provisional |
-| V122 | Type arguments are inferred from the expected result first, then from arguments, with context-dependent arguments and literals last. The first type found wins. | Provisional |
-| V123 | A type argument cannot be a reference, a `str`, or hold one (`E0201`). | Provisional |
-| V124 | A type parameter cannot reuse a built-in or declared type name (`E0102`). `main` cannot be generic (`E0903`). | Provisional |
-| V125 | A generic body is checked once on its own. Without a bound, a type parameter has no operators, no comparison and no methods. | Provisional |
-| V126 | Copies of generic types are never `Copy`. | Provisional |
-| V127 | Generic traits, impls and methods, `impl` for a generic type, invariants on generic records and generics on other kinds of types are not supported yet. | Provisional |
-| V128 | Limits: 1000 copies, 32 levels of nesting and 10000 parts in one copied type. The error has no code. | Provisional |
+| V91 | `--previous` may stand before or after the path. The note that `C6` was not checked goes to standard error with exit code 0. | Accepted |
+| V92 | `--previous` refuses a previous file that is not a specification file, names another container, or has a major version that is not a decimal number below 2^64. It also refuses a check without a specification file. These errors have no code (`V35`). | Accepted |
+| V93 | For `C6`, methods are matched by `impl` header and name. The order of contracts does not matter. A lower major version counts as not higher. `E0404` points at the added or changed contract, or at the function when a `post` was only removed. Invariants and changed signatures are not compared. | Accepted |
+| V94 | A project test names its previous file with the line `-- previous: <path>`. The file sits in a subfolder, because of `N8`. | Accepted |
+| V95 | `[T]` without a reference is `E0201`. `a[i .. j]` gives `&[T]`. | Accepted |
+| V96 | `V45` also covers `str`: a reference to a value that holds `str` and a slice of `str` are `E0201`. `str` in a tuple or an array is `E0201` under `M30`. | Accepted |
+| V97 | For `M4`, an `Option` or `Result` parameter that holds a reference or `str` counts as one reference parameter. | Accepted |
+| V98 | Any use of `new` as a name other than `Vec.new`, `String.new` and `Secret.new` is `E0001`, reported by the parser. | Accepted |
+| V99 | `+=`, `-=`, `*=` and `/=` also work through `*`, because `G10` applies an operator and stores the result. | Accepted |
+| V100 | `tools/version.rs` is the one shared place for the Segl version. The `Cargo.toml` of the container tool keeps its own crate version 0.7.0. | Accepted |
+| V101 | `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code. The error has no code (`V35`) and names the function. The interpreter has no such limit. | Accepted. `B42` adds a code |
+| V102 | The build record is `<stem>.build` with the fixed eight-line form in `J16` and a `format` key. | Accepted |
+| V103 | Packing a program accepts exactly one target in `segl.toml`. A refusal has no error code and uses exit code 2. | Accepted. `B42` adds a code |
+| V104 | The program is stored at `builds/<target>/<stem>`. `toolchain.backend` is `cranelift <version>`. | Accepted |
+| V105 | Only `segl-test` packs programs. Programs with permissions, dependencies, bridges or the `embedded` profile are refused. | Accepted |
+| V106 | `seglc build` now fails when the source tree breaks `N4` or holds a symbolic link. | Accepted |
+| V107 | The tests for section 14.6 are `PB-1` to `PB-10` in `tools/segl-compiler/tests/pack.rs`. They call the container tool as a library and use the stored test policy `tests/keys/test-policy.cbor`. | Accepted |
+| V108 | `self` by value is an immutable parameter. It is moved before the other arguments are evaluated. A contract that would move it is `E0301`. | Accepted |
+| V109 | A method that takes `self` by value cannot return a borrowed reference or `str`, even from another parameter. | Accepted |
+| V110 | A float literal without context is `f64`. An integer literal in a float context is `E0201`. | Accepted |
+| V111 | `%` on floats, float `for` bounds and float literals in patterns are `E0201`. | Accepted |
+| V112 | Float overflow gives infinity. Float division by zero is `F-DIVZERO`, following `T10`. | Accepted |
+| V113 | NaN results use `0x7fc00000` and `0x7ff8000000000000`. | Accepted |
+| V114 | `try_from` involving a float accepts only exact values. A fraction is `Err`. | Accepted |
+| V115 | A SIR instruction `fbits` reads the bits of a float. Only the compiler tests use it. | Accepted |
+| V116 | Float constants are literals or other constants. Float arithmetic in constants is not supported yet. | Accepted |
+| V117 | A range bound outside `i128` is `E0202`. | Accepted |
+| V118 | Conversion between 128-bit integers and floats is not supported yet. | Accepted |
+| V119 | Machine code does 128-bit arithmetic in the runtime `tools/segl-rt`. | Accepted |
+| V120 | `Duration` is an unsigned 64-bit count of nanoseconds. A result below zero is `F-OVERFLOW`. | Accepted |
+| V121 | `Duration` has only `+`, `-` and comparisons. It has no conversions and cannot be a `for` bound. | Accepted |
+| V122 | Type arguments are inferred from the expected result first, then from arguments, with context-dependent arguments and literals last. The first type found wins. | Accepted |
+| V123 | A type argument cannot be a reference, a `str`, or hold one (`E0201`). | Accepted |
+| V124 | A type parameter cannot reuse a built-in or declared type name (`E0102`). `main` cannot be generic (`E0903`). | Accepted |
+| V125 | A generic body is checked once on its own. Without a bound, a type parameter has no operators, no comparison and no methods. | Accepted |
+| V126 | Copies of generic types are never `Copy`. | Accepted |
+| V127 | Generic traits, impls and methods, `impl` for a generic type, invariants on generic records and generics on other kinds of types are not supported yet. | Accepted. `B41` replaces it for generic `impl` blocks |
+| V128 | Limits: 1000 copies, 32 levels of nesting and 10000 parts in one copied type. The error has no code. | Accepted. `B42` adds a code |
+| V129 | A generic `impl` names each of its type parameters once, in order, as the arguments of the type. It repeats the bounds of the type. | Provisional |
+| V130 | Two methods with the same name for one generic type are `E0102` even when their bounds differ. Calling a method whose `impl` bounds are not met is `E0201`. | Provisional |
+| V131 | Methods with their own type parameters and `impl Copy` for a generic type are not supported yet. | Provisional |
+| V132 | Compiler limits use `E1001` to `E1006` and refused packing uses `E1101` to `E1105`. Other errors without a code, and refusals before the tool knows it packs a program, stay without one. | Provisional |
+| V133 | `seglc new` writes version `0.1.0`, `profile server`, target `linux-x86_64` and empty `tests/` and `assets/` folders. It leaves out `segl.lock`, which `J19` refuses. | Provisional |
 
 ## Crates used by the compiler
 

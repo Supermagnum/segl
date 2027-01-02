@@ -123,7 +123,7 @@ impl Parser {
         if self.nest > MAX_NESTING {
             let (line, column) = self.pos();
             return Err(Error::new(
-                "",
+                "E1002",
                 "nesting is deeper than 256",
                 self.path.clone(),
                 line,

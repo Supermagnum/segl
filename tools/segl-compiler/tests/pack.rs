@@ -112,6 +112,14 @@ impl Tmp {
     fn refused(&self, why: &str) {
         let e = segl_container::pack::pack_project(&self.0, BuildKind::Test).unwrap_err();
         assert!(e.to_string().contains(why), "{e}");
+        let code = match why {
+            "program_sha256" | "source_hash" | "target" | "name" | "version" => "E1102",
+            "ELF" => "E1103",
+            "service" => "E1104",
+            "segl.toml" => "E1105",
+            _ => "E1101",
+        };
+        assert!(e.to_string().starts_with(&format!("{code}: ")), "{e}");
         assert_eq!(self.pack(), 2);
         assert!(!self.sbx().exists());
     }
@@ -354,6 +362,8 @@ fn other_mismatches_are_refused() {
     }
     fs::remove_file(&f).unwrap();
     t.refused("build record");
+    fs::write(t.file("segl.toml"), "kind = \"program\"\nextra = 1\n").unwrap();
+    t.refused("segl.toml");
 }
 
 #[test]

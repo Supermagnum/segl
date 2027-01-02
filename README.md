@@ -53,7 +53,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 - **Variables and functions.** `let`, `let mut`, `fn`, `->`, `&self` and `&mut self`.
 - **`Option` and `Result`.** `Some`, `None`, `Ok` and `Err`, and the `?` operator that passes on a failure (`T1`, `G12`).
 - **Enums with data and exhaustive `match`** (`T7`).
-- **Traits and generics.** `trait`, `impl Trait for Type`, and bounds such as `<T: Bound>` (`T34` to `T37`).
+- **Traits and generics.** `trait`, `impl Trait for Type`, and bounds such as `<T: Bound>` (`T34` to `T38`).
 - **Built-in types.** `i8` to `i128`, `u8` to `u128`, `usize`, `f32`, `f64`, `bool`, `str`, `String`, `Vec<T>`, `Instant`, arrays `[T; N]`, slices `&[T]` and tuples.
 - **Conversions and arithmetic.** No implicit numeric conversions, `from` and `try_from`, and `wrapping_add` and `checked_add` (`T4`, `T6`).
 - **Channels.** `Sender<T>` and `Receiver<T>` (`P4`).
@@ -98,11 +98,11 @@ The specification names ownership from Rust, and range types, contracts and incl
 
 ## The compiler today
 
-`seglc` has four commands: `check`, `emit-sir`, `test` and `build`. Build it with `cargo build --release` in `tools/segl-compiler`. `seglc build` needs the linker `ld` and does not need Rust.
+`seglc` has five commands: `new`, `check`, `emit-sir`, `test` and `build`. Build it with `cargo build --release` in `tools/segl-compiler`. `seglc build` needs the linker `ld` and does not need Rust.
 
-Supported: Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records and enums with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+Supported: Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
 
-Not supported yet: Tasks, protected objects, channels, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, impls and methods, `Instant`, targets other than `linux-x86_64`, GPU support and `seglc pack`. `seglc` refuses them with a `not supported yet` message.
+Not supported yet: Tasks, protected objects, channels, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, methods with their own type parameters, `Instant`, targets other than `linux-x86_64`, GPU support and `seglc pack`. `seglc` refuses them with a `not supported yet` message.
 
 `C6` (`E0404`) is checked with `seglc check --previous`. Programs from `seglc build` are unsigned and not sandboxed. [docs/first-program.md](docs/first-program.md) shows how to put one into a test container. [docs/compiler-results.md](docs/compiler-results.md) has the test results and the full list of limits. [docs/releasing.md](docs/releasing.md) describes how a release would be built.
 

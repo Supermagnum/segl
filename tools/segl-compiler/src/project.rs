@@ -262,3 +262,41 @@ fn read_toml(
         _ => Err(one("", "segl.toml needs kind and targets", path)),
     }
 }
+
+/// `seglc new` (`J1`). Creates a program project and never overwrites anything.
+pub fn new_project(name: &str) -> Result<PathBuf, Vec<Error>> {
+    let dir = PathBuf::from(name.to_ascii_lowercase());
+    let ok = name.len() <= 64
+        && name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if !ok {
+        return Err(one(
+            "",
+            "a container name starts with a letter and has at most 64 letters, digits and _",
+            Path::new(name),
+        ));
+    }
+    let stem = name.to_ascii_lowercase();
+    let spec = format!("container {name} version 0.1.0\n   profile server\nend\n");
+    let body = format!("container body {name}\n\n   fn main() is\n   end\nend\n");
+    parse_bytes(&format!("{stem}.spec.segl"), spec.as_bytes())?;
+    let io = |e: std::io::Error| one("", e.to_string(), &dir);
+    fs::create_dir(&dir).map_err(io)?;
+    fs::create_dir(dir.join("tests")).map_err(io)?;
+    fs::create_dir(dir.join("assets")).map_err(io)?;
+    let toml = "kind = \"program\"\ntargets = [\"linux-x86_64\"]\n".to_string();
+    for (n, text) in [
+        ("segl.toml".to_string(), toml),
+        (format!("{stem}.spec.segl"), spec),
+        (format!("{stem}.segl"), body),
+    ] {
+        use std::io::Write;
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(dir.join(n))
+            .map_err(io)?;
+        f.write_all(text.as_bytes()).map_err(io)?;
+    }
+    Ok(dir)
+}

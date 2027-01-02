@@ -24,7 +24,7 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
         return pack_program(dir, &t17_stem(&name));
     }
     if container_kind == "service" {
-        return Err(Error::Usage("packing a service is not supported yet".into()));
+        return Err(refusal("E1104", "packing a service is not supported yet"));
     }
     let mut files = collect_files(dir, &container_kind)?;
     files.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
@@ -47,9 +47,7 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
         source_hash,
     };
     if container_kind != "library" {
-        return Err(Error::Usage(
-            "this tool packs libraries only in the current draft".into(),
-        ));
+        return Err(refusal("E1104", "this tool packs libraries only in the current draft"));
     }
     let manifest_bytes = encode_manifest_with_hash(&manifest, source_hash);
     write_container(dir, &manifest_bytes, &payload)
@@ -287,8 +285,12 @@ pub fn manifest_bytes(container: &[u8]) -> Result<&[u8]> {
     container.get(start..end).ok_or(Error::Header)
 }
 
+fn refusal(code: &str, m: impl Into<String>) -> Error {
+    Error::Usage(format!("{code}: packing refused: {}", m.into()))
+}
+
 fn refuse<T>(m: impl Into<String>) -> Result<T> {
-    Err(Error::Usage(format!("packing refused: {}", m.into())))
+    Err(refusal("E1105", m))
 }
 
 /// Reads `kind` and `targets` of a program's `segl.toml` strictly.
@@ -399,7 +401,9 @@ fn without_comment(line: &str) -> &str {
 /// Packs a program with its build record (section 14.6).
 fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
     use crate::build_record as br;
-    let no = |m: String| Error::Usage(format!("packing refused: {m}"));
+    let no = |m: String| refusal("E1105", m);
+    let bad = |m: String| refusal("E1101", m);
+    let other = |m: &str| Err(refusal("E1102", m));
     let tree = br::tree(dir, stem).map_err(no)?;
     let text = |n: &str| -> Result<&str> {
         std::str::from_utf8(&tree[n]).map_err(|_| no(format!("{n} is not UTF-8")))
@@ -421,32 +425,32 @@ fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
     if count("requires") + count("use") + count("bridge") > 0
         || tree.keys().any(|k| k == "segl.lock" || k.starts_with("bridges/"))
     {
-        return refuse("permissions, dependencies and bridges are not supported yet");
+        return Err(refusal("E1104", "permissions, dependencies and bridges are not supported yet"));
     }
 
     let rec_bytes = br::read_plain(&dir.join(format!("{stem}.build")), br::MAX_RECORD)
-        .map_err(|m| no(format!("cannot read the build record: {m}")))?;
-    let rec = br::Record::parse(&rec_bytes).map_err(no)?;
-    let program = br::read_plain(&dir.join(stem), u64::MAX).map_err(no)?;
+        .map_err(|m| bad(format!("cannot read the build record: {m}")))?;
+    let rec = br::Record::parse(&rec_bytes).map_err(bad)?;
+    let program = br::read_plain(&dir.join(stem), u64::MAX).map_err(bad)?;
     let source_hash = br::tree_hash(&tree);
     let want_version = format!("{}.{}.{}", version[0], version[1], version[2]);
     if rec.name != name {
-        return refuse("name in the build record does not match");
+        return other("name in the build record does not match");
     }
     if rec.version != want_version {
-        return refuse("version in the build record does not match");
+        return other("version in the build record does not match");
     }
     if targets != [rec.target.clone()] {
-        return refuse("target in the build record does not match segl.toml");
+        return other("target in the build record does not match segl.toml");
     }
     if rec.source_hash != br::hex(&source_hash) {
-        return refuse("source_hash in the build record does not match");
+        return other("source_hash in the build record does not match");
     }
     if rec.program_sha256 != br::hex(&br::sha256(&program)) {
-        return refuse("program_sha256 in the build record does not match");
+        return other("program_sha256 in the build record does not match");
     }
     if !elf_matches(&program, &rec.target) {
-        return refuse("the program is not a static ELF file for this target");
+        return Err(refusal("E1103", "the program is not a static ELF file for this target"));
     }
 
     let path = format!("builds/{}/{stem}", rec.target);

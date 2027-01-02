@@ -1,0 +1,8 @@
+-- test: LIM-3
+-- expect: compile-fail
+-- error: E1003 at 6:17
+container body Test
+
+   fn f(a: [u8; 2000000]) is
+   end
+end

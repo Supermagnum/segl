@@ -1,0 +1,19 @@
+-- test: T38-14
+-- expect: fault
+-- fault: F-PRE
+container body Test
+
+   type W<T> is record
+      v: T
+   end
+   impl<T> W<T>
+      fn chk(&self, n: i32)
+         pre n > 0
+      is
+      end
+   end
+   test "t" is
+      let w := W { v: 1 }
+      w.chk(0)
+   end
+end

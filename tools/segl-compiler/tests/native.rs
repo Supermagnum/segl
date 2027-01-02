@@ -397,7 +397,7 @@ fn oversized_functions_are_refused() {
     let base = source(&t, "test \"t\" is\nlet x := 1\nend");
     let refused = |p: &Program, what: &str| {
         let errs = link_tests(p, &[Entry(0)], &t.0.join("big")).unwrap_err();
-        assert_eq!(errs[0].code, "", "{errs:?}");
+        assert_eq!(errs[0].code, "E1006", "{errs:?}");
         assert!(errs[0].message.contains("too large"), "{errs:?}");
         assert!(errs[0].message.contains(what), "{errs:?}");
         assert_eq!(errs[0].line, 2);

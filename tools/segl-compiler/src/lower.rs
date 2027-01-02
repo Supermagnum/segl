@@ -3181,6 +3181,35 @@ impl<'a> L<'a> {
             _ => {}
         }
         if self.cx.gen.types.contains_key(tn) {
+            if let Some((gs, sig)) = self.cx.method_decl(tn, name) {
+                if matches!(sig.params.first(), Some(Param::SelfParam { .. })) {
+                    return err("E0201", "this method needs a receiver", pos);
+                }
+                if sig.params.len() != args.len() {
+                    return err(
+                        "E0201",
+                        format!("{tn}.{name} takes {} arguments", sig.params.len()),
+                        pos,
+                    );
+                }
+                let mut items = Vec::new();
+                for (p, a) in sig.params.iter().zip(args) {
+                    match p {
+                        Param::Named { ty, .. } => items.push((ty, &a.value)),
+                        _ => return err("E0201", "self must be the first parameter", sig.pos),
+                    }
+                }
+                let mut env = Env::new();
+                if let (Some(r), Some(w)) = (&sig.ret, want) {
+                    self.cx.unify(r, w, &gs, &mut env);
+                }
+                let ts = self.infer_args(tn, &gs, &items, env, pos)?;
+                let d = self.cx.type_copy(tn, ts, pos)?;
+                let Some(i) = self.cx.method(d, name, pos)? else {
+                    return err("E0101", format!("unknown name {tn}.{name}"), pos);
+                };
+                return self.user_call(i, None, args, pos);
+            }
             return match self.generic_qualified(tn, name) {
                 Some(v) => self.generic_make(tn, Some(v), args, want, pos),
                 None => err("E0101", format!("unknown name {tn}.{name}"), pos),
@@ -3389,7 +3418,7 @@ impl<'a> L<'a> {
                 })
             }
             (Ty::Def(d), _) => {
-                let Some(&i) = self.cx.methods.get(&(*d, name.to_string())) else {
+                let Some(i) = self.cx.method(*d, name, pos)? else {
                     return err(
                         "E0101",
                         format!("{} has no method {name}", self.tn(&t)),

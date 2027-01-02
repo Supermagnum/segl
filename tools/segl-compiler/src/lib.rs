@@ -24,6 +24,7 @@ pub use error::Error;
 pub use interp::{run_main, run_one, run_sir, End, TestResult};
 pub use own::check_own;
 pub use parse::{parse_bytes, ParseOk};
+pub use project::new_project;
 pub use sir::{Function, InstKind, Program};
 pub use sircheck::{check_sir, INTERNAL};
 

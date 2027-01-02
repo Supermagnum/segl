@@ -95,7 +95,7 @@ fn is_bidi(c: char) -> bool {
 pub fn lex(path: &str, bytes: &[u8]) -> Result<Vec<Token>, Vec<Error>> {
     if bytes.len() > MAX_SOURCE_BYTES {
         return Err(vec![Error::new(
-            "",
+            "E1001",
             "source file is larger than 1 MiB",
             path,
             1,

@@ -1,0 +1,89 @@
+-- test: T38-1
+-- expect: run-pass
+container body Test
+
+   trait Size
+      fn size(&self) -> i32
+   end
+   type A is record
+      n: i32
+   end
+   impl Copy for A
+   end
+   impl Size for A
+      fn size(&self) -> i32 is
+         return self.n
+      end
+   end
+   type W<T> is record
+      v: T
+   end
+   type E<T> is enum
+      Has(v: T)
+      Empty
+   end
+   impl<T> W<T>
+      fn make(v: T) -> W<T> is
+         return W { v: v }
+      end
+      fn get(&self) -> &T is
+         return &self.v
+      end
+      fn put(&mut self, v: T) is
+         self.v := v
+      end
+      fn take(self) -> W<T> is
+         return self
+      end
+      fn again(&self) -> &T is
+         return self.get()
+      end
+   end
+   impl<T: Size> Size for W<T>
+      fn size(&self) -> i32 is
+         return self.v.size() + 1
+      end
+   end
+   impl<U> E<U>
+      fn dflt(self, d: U) -> U is
+         match self is
+            when Has(v) => return v
+            when Empty => return d
+         end
+      end
+      fn has(&self) -> bool is
+         match self is
+            when Has(_) => return true
+            when Empty => return false
+         end
+      end
+   end
+   fn total<T: Size>(x: &T) -> i32 is
+      return x.size()
+   end
+   fn wrap<T>(x: T) -> W<T> is
+      let w := W.make(x)
+      return w.take()
+   end
+   test "t" is
+      let mut w := W.make(3)
+      w.put(4)
+      assert(*w.get() == 4)
+      assert(*w.again() == 4)
+      let k := w.take()
+      assert(k.v == 4)
+      let a := W.make(W.make(A { n: 5 }))
+      assert(total(&a) == 7)
+      assert(a.size() == 7)
+      let s := W.make(String.new())
+      let x := s.take()
+      assert(x.v.len() == 0)
+      let e := Has(8)
+      assert(e.has())
+      assert(e.dflt(1) == 8)
+      let n: E<bool> := Empty
+      assert(n.dflt(true))
+      let q := wrap(9)
+      assert(q.v == 9)
+   end
+end

@@ -28,8 +28,8 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | Tests | Count | Passed |
 |---|---|---|
 | `tests/compile-pass` files | 125 | 125 |
-| `tests/compile-fail` files | 509 | 509 |
-| `tests/run` files, 161 of them expecting a fault | 277 | 277 |
+| `tests/compile-fail` files | 523 | 523 |
+| `tests/run` files, 162 of them expecting a fault | 279 | 279 |
 | `tests/projects` folders, with 58 `.segl` files | 24 | 24 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
@@ -38,9 +38,9 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/pack.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
-| `tools/segl-compiler/tests/suite.rs` | 14 | 14 |
+| `tools/segl-compiler/tests/suite.rs` | 16 | 16 |
 
-All 79 Rust tests passed. None was ignored.
+All 81 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime counts allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
@@ -76,9 +76,9 @@ No example needs an unsupported feature. `examples/first_program` is a program. 
 |---|---|---|---|
 | PB-1 | Build, pack, sign with a test key, verify | Accepted | Accepted |
 | PB-2 | One byte of the program changed after signing | `L-HASH` | `L-HASH` |
-| PB-3 | Program changed after the build, before packing | Packing refused, exit code 2 | Packing refused, exit code 2 |
-| PB-4 | Source changed after the build, before packing | Packing refused, exit code 2 | Packing refused, exit code 2 |
-| PB-5 | Build record for another target | Packing refused, exit code 2 | Packing refused, exit code 2 |
+| PB-3 | Program changed after the build, before packing | Packing refused, `E1102`, exit code 2 | Packing refused, `E1102`, exit code 2 |
+| PB-4 | Source changed after the build, before packing | Packing refused, `E1102`, exit code 2 | Packing refused, `E1102`, exit code 2 |
+| PB-5 | Build record for another target | Packing refused, `E1102`, exit code 2 | Packing refused, `E1102`, exit code 2 |
 | PB-6 | Container without a build for this computer | `L-TARGET` | `L-TARGET` |
 | PB-7 | `verify-source` with the right source | Accepted | Accepted |
 | PB-8 | `verify-source` with changed source | `L-SOURCE` | `L-SOURCE` |
@@ -88,7 +88,7 @@ No example needs an unsupported feature. `examples/first_program` is a program. 
 
 ## Supported
 
-Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records and enums with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
 
 ## Not supported yet
 
@@ -99,7 +99,7 @@ These give `not supported yet` with a position and exit code 1.
 - The `embedded` profile
 - `Secret<T>`
 - Fixed-point types and record layout
-- Generic traits, generic impls, generic methods and `impl` for a generic type
+- Generic traits, methods with their own type parameters, `impl` for one fixed copy of a generic type and `impl Copy` for a generic type
 - Generics on private, `new`, range and fixed-point types, and invariants written on a generic record
 - Conversion between 128-bit integers and floats
 - `Instant`
@@ -305,6 +305,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | G15-3 | E0201 at 7:21 | E0201 at 7:21 |
 | G15-13 | E0201 at 7:16 | E0201 at 7:16 |
 | G16-10 | E0201 at 7:16 | E0201 at 7:16 |
+| LIM-3 | E1003 at 6:17 | E1003 at 6:17 |
 | M1-1 | E0301 at 9:16 | E0301 at 9:16 |
 | M1-10 | E0301 at 20:12 | E0301 at 20:12 |
 | M1-11 | E0301 at 20:12 | E0301 at 20:12 |
@@ -772,6 +773,19 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T36-8 | E0201 at 9:12 | E0201 at 9:12 |
 | T36-9 | E0201 at 71:14 | E0201 at 71:14 |
 | T37-1 | E0201 at 7:13 | E0201 at 7:13 |
+| T38-2 | E0201 at 71:16 | E0201 at 71:16 |
+| T38-3 | E0301 at 72:16 | E0301 at 72:16 |
+| T38-4 | E0101 at 71:7 | E0101 at 71:7 |
+| T38-5 | E0102 at 70:7 | E0102 at 70:7 |
+| T38-6 | E0402 at 69:4 | E0402 at 69:4 |
+| T38-7 | E0301 at 11:21 | E0301 at 11:21 |
+| T38-8 | E0201 at 9:4 | E0201 at 9:4 |
+| T38-9 | E0201 at 9:4 | E0201 at 9:4 |
+| T38-10 | E0201 at 9:4 | E0201 at 9:4 |
+| T38-11 | E0102 at 69:4 | E0102 at 69:4 |
+| T38-12 | E0101 at 9:4 | E0101 at 9:4 |
+| T38-13 | E0201 at 11:24 | E0201 at 11:24 |
+| T38-15 | E0102 at 10:7 | E0102 at 10:7 |
 | VEC-4 | E0303 at 11:15 | E0303 at 11:15 |
 | X2-1 | E0002 at 7:11 | E0002 at 7:11 |
 | X9-90 | E0001 at 6:7 | E0001 at 6:7 |
@@ -1046,6 +1060,8 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T35-1 | run-pass | run-pass |
 | T35-2 | run-pass | run-pass |
 | T35-3 | fault F-INVARIANT | fault F-INVARIANT |
+| T38-1 | run-pass | run-pass |
+| T38-14 | fault F-PRE | fault F-PRE |
 | VEC-1 | run-pass | run-pass |
 | VEC-2 | run-pass | run-pass |
 | VEC-3 | run-pass | run-pass |

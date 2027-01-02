@@ -105,9 +105,9 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | minor | 16.3, 16.4 | Test IDs look like rule IDs. | Leave for later. | open | |
 | minor | 14.4 | GPU links are background. | Leave for later. | open | |
 | major | 14.6 | Built programs could not be packed. | Build record and packing by `segl-test`. | partly closed | `B33`. Services, release programs and `segl run` wait. |
-| major | 5.2 | Floats, `Duration` and generics had syntax but few rules. | Define them. | partly closed | `T28` to `T37`. `Instant`, generic traits, impls and methods are open (`Q41`). |
+| major | 5.2 | Floats, `Duration` and generics had syntax but few rules. | Define them. | partly closed | `T28` to `T38`. `Instant` and generic traits are open. |
 | major | 6.1 | The ownership checker has had no independent review. | Human review. | open | `docs/ownership-review.md` |
-| minor | 14.3 | Compiler limits and refused packing have no error codes. | Owner decision. | waiting for a decision | `Q42` |
+| minor | 14.3 | Compiler limits and refused packing have no error codes. | Owner decision. | closed | `E1001` to `E1105`, `B42` |
 
 ## Rules without a test
 
@@ -139,7 +139,7 @@ Used in 0.10.0: `--previous` for `C6`, `len` on `str`, the rules for `str`, slic
 
 Waiting from 0.9.0: the linker (`Q34`).
 
-Waiting from 0.10.0: review of `V91` to `V128` (`Q40`), generic traits, impls and methods (`Q41`), and error codes for limits and refused packing (`Q42`).
+Used after 0.10.0: acceptance of `V91` to `V128`, generic `impl` blocks, error codes for limits and refused packing, and `seglc new` (`B40` to `B43`).
 
 ## Gaps found by the porting guides
 
