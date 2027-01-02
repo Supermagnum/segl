@@ -712,6 +712,7 @@ on_fault = "restart"
 | `token.use` | `kind` |
 | `boot.state` | None (read only) |
 | `service.call` | `name` |
+| `disk.control` | `name`, required. Planned (`DK17`) |
 
 - **A1.** Access is denied unless the manifest lists it.
 - **A2.** An omitted argument means "any". The compiler warns about it, and `segl verify` shows it to the user.
@@ -1356,6 +1357,80 @@ nonce_i     = i as 11 bytes, big-endian || last
 - **Fake prompt:** without secure boot, a changed loader could capture the PIN.
 - **Locked, not off:** with `lock`, code and data already in memory stay there. Use `halt` when theft is the concern.
 - **Unattended servers:** a server that needs a token can't restart by itself unless the token stays plugged in, which removes most of the theft protection.
+
+### 12.7 Encrypted disks with a key holder (draft)
+
+This section is a draft (`Z3`). No firmware and no disk service exist. `docs/proposals/encrypted-disks.md` explains the design and the protocol.
+
+#### Parts
+
+- **DK1.** The key holder is a Baochip-1x or a similar chip. It keeps the GnuPG private key only in volatile memory, in one fixed area. The loading device sends that key over USB or serial and can then be removed. The host is the Linux computer with the LUKS2 disk.
+- **DK2.** Linux does the disk encryption with LUKS2 and dm-crypt, using Camellia-256 in XTS mode and Argon2id (`K16`). Segl does not replace it.
+
+#### Loading the key
+
+- **DK3.** The USB controller of the Baochip-1x works only as a [USB device](https://baochip.github.io/baochip-1x/ch05-00-usb.html), so it can't read a USB stick. The loading device MUST be the USB host, or use serial. The key holder MUST keep power when the loading device is removed.
+- **DK4.** The loading device and the host are each paired with the key holder before use. Pairing stores each side's identity on the other side and records the role. Both sides check each other on every connection. The key and the password travel only inside a connection encrypted to the key holder, because USB and serial can be listened to. That connection follows `K13` and `K16`.
+- **DK5.** The key is a password-protected private key exported by ordinary GnuPG. The user enters the password on the loading device. The loading device sends the protected key and the password inside the protected connection, and the key holder opens the key. The password MUST NOT be sent unprotected or stored.
+- **DK6.** The key holder compares the key's fingerprint with its stored policy and refuses any other key. After a successful load it reports that the loading device can be removed. No command returns the private key.
+
+#### Unlocking
+
+- **DK7.** Each disk has its own random 64-byte secret as LUKS2 passphrase. It is stored only as an OpenPGP message encrypted to the GnuPG key. Ordinary GnuPG MUST be able to make and open that message.
+- **DK8.** The host sends the message to the key holder. The key holder decrypts it and returns the 64 bytes only over a protected connection to a paired host. It refuses a message that is changed, has another content length, or arrives in a repeated or cut frame.
+- **DK9.** The host passes the secret to `cryptsetup` through a pipe, read as a key file of exactly 64 bytes. The secret MUST NOT be written to disk, a command line, an environment variable or a log, and is wiped after use.
+- **DK10.** Every disk MUST have a second, separate recovery key slot. Its passphrase does not depend on the GnuPG key or the key holder.
+- **DK11.** The OpenPGP message is only as strong as its brainpoolP512r1 key. It is not safe against a quantum computer. This is an unresolved conflict with `K13`. A second FrodoKEM layer could wrap the OpenPGP message, as the proposal describes. That layer is not part of this draft.
+
+#### Erasing
+
+- **DK12.** The key is lost when the key holder loses power. The key holder MUST also erase it on reset, on a lock command and at the first tamper or glitch alarm. Boot code MUST wipe the same area before other software starts. After an alarm the key holder accepts no key until it is reset.
+
+Today's Baochip-1x does not do this. In the [Xous firmware read on 2 January 2027](https://github.com/betrusted-io/xous-core/blob/master/libs/bao1x-hal/src/hardening.rs), glitch sensors raise an interrupt, or a reset in paranoid mode, and the handler does not erase RAM. Outside paranoid mode it ignores up to 16 alarms since boot and then halts. In paranoid mode it erases stored secrets only after more than 127 recorded attacks. The same file notes that a slow power-off can cause about 10 alarms. `DK12` needs new firmware.
+
+#### Loss of the key holder
+
+- **DK13.** While a disk is open, Linux keeps the disk key in the computer's memory. The key holder can't protect that copy.
+- **DK14.** The host checks every second, over the protected connection, that the key holder is present and still holds its key. Two missed checks in a row count as loss.
+- **DK15.** The policy for each disk chooses `keep`, `suspend` or `shutdown`. `keep` leaves the disk open. `suspend` runs `cryptsetup luksSuspend`, which wipes the key from kernel memory and blocks all access. Cached file contents and file system metadata can remain. `shutdown` powers the computer off. The default is `suspend` for a data disk and `shutdown` for a system disk.
+- **DK16.** A disk that holds `cryptsetup`, the disk service or the running system MUST NOT be suspended. A policy that asks for it is refused. For such a disk use `shutdown`.
+
+#### Language support (planned)
+
+- **DK17.** The permission `disk.control(name => "<disk>")` names one disk. Unlike `A2`, the argument is required. The administrator maps each name to a disk on the host.
+- **DK18.** A small separate service does the privileged work. A normal program gets no access to device-mapper. The service checks the caller's permission and never returns a key.
+- **DK19.** The planned interface:
+
+```segl
+container Encrypted_Disk version 0.1.0
+   profile server
+
+type Disk_State is enum
+   Closed
+   Open
+   Suspended
+end
+
+type Disk_Error is enum
+   Unknown_Disk
+   Denied
+   Wrong_State
+   No_Key_Holder
+   Not_Allowed
+   Failed
+end
+
+fn unlock(name: str) -> Result<(), Disk_Error>
+fn suspend(name: str) -> Result<(), Disk_Error>
+fn resume(name: str) -> Result<(), Disk_Error>
+fn close(name: str) -> Result<(), Disk_Error>
+fn state(name: str) -> Result<Disk_State, Disk_Error>
+end
+```
+
+The functions belong to a service named `Encrypted_Disk`. `unlock` goes from `Closed` to `Open`, `suspend` from `Open` to `Suspended`, `resume` back, and `close` from either to `Closed`. Another transition is `Wrong_State`. Suspending a system disk is `Not_Allowed`.
+
+- **DK20.** The interface is planned. Programs with permissions can't run yet, and `seglc` refuses `disk.control`.
 
 ---
 

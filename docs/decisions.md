@@ -167,6 +167,9 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q50 | What happens to FIDO2, TPM, TLS and the LUKS2 SHA-256 checksum? | Exceptions for outside platforms, or drop them | A narrow exception for platforms Segl does not control | 10, 12.2, 13.1 | Waiting for the owner |
 | Q51 | How is presence checked without using up XMSS signatures? | A MAC with a key from the hybrid agreement, or a classical-only exception | A MAC with a key derived at unlock | 12.5 | Waiting for the owner |
 | Q52 | Which combiner and which library? | CatKDF or another published combiner. Botan or several Rust crates | Evaluate CatKDF and Botan | 11.6 `K19` | Waiting for the owner |
+| Q53 | Is the classical-only OpenPGP message for disks acceptable under `K13`? | Accept it as an exception, or require the FrodoKEM layer | Require the FrodoKEM layer before real use | 12.7 `DK11` | Waiting for the owner |
+| Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Decide with a real board | 12.7 | Waiting for the owner |
+| Q55 | Should `shutdown` be orderly or immediate? | Orderly shutdown, or immediate power-off | Orderly, with a short time limit | 12.7 `DK15` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -383,6 +386,11 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V161 | Registry fields `cipher_set` and `opened`. SHA-384 and SHA-512 are `openpgp-only`. Other old entries are `outside`. | Provisional |
 | V162 | A second root pair on a separate device replaces a lost root XMSS key. | Provisional |
 | V163 | The combiner is left open. | Provisional |
+| V164 | Encrypted disk rules use the prefix `DK` in section 12.7. | Provisional |
+| V165 | The key password is typed on the loading device and sent inside the protected connection. | Provisional |
+| V166 | After an alarm no key is accepted until reset. Pairings survive power loss. | Provisional |
+| V167 | The host checks every second and counts two missed checks as loss. The default for a system disk is `shutdown`. | Provisional |
+| V168 | Names `disk.control`, `Encrypted_Disk`, `Disk_State` and `Disk_Error`. The disk name is required. | Provisional |
 
 ## Crates used by the compiler
 

@@ -444,6 +444,9 @@ impl Cx {
                         return unsupported("embedded profile", *pos)
                     }
                     Clause::Profile(_) => {}
+                    Clause::Requires(p) if p.parts == ["disk", "control"] => {
+                        return unsupported("encrypted disks are planned (DK20)", *pos)
+                    }
                     Clause::Requires(_) => return unsupported("permissions", *pos),
                     Clause::Use { .. } => return unsupported("dependencies", *pos),
                 }

@@ -590,3 +590,18 @@ fn new_creates_a_project() {
     }
     assert_eq!(fs::read_dir(&t.0).unwrap().count(), 1);
 }
+
+#[test]
+fn planned_disk_interface_is_refused() {
+    for clause in ["requires disk.control(name => \"data\")", "requires disk.control"] {
+        let src = spec(&format!("profile server\n{clause}"));
+        let e = &check(&src).expect_err(&src)[0];
+        assert!(e.code.is_empty(), "{e:?}");
+        assert!(e.message.starts_with("not supported yet: encrypted disks"), "{e:?}");
+        assert_eq!(e.line, 3);
+    }
+    for call in ["unlock", "suspend", "resume", "close", "state"] {
+        let src = func(&format!("let r := Encrypted_Disk.{call}(\"data\")"));
+        assert_eq!(check(&src).expect_err(&src)[0].code, "E0101", "{src}");
+    }
+}
