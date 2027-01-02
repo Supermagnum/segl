@@ -15,7 +15,9 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
         bad("main is not a function", Pos { line: 1, column: 1 });
     }
     let ps = &prog.shared.permissions;
-    if !permissions_ok(ps) || (!ps.is_empty() && !matches!(prog.kind, Kind::Program | Kind::Library)) {
+    if !permissions_ok(ps)
+        || (!ps.is_empty() && !matches!(prog.kind, Kind::Program | Kind::Library))
+    {
         bad("malformed permissions", Pos { line: 1, column: 1 });
     }
     if let Some(p) = prog.secrets_ok() {
@@ -109,29 +111,26 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
                         c.errs.push((m, i.pos));
                     }
                 }
-                match &i.kind {
-                    InstKind::CheckBounds { idx, place } => {
-                        if let Some(Inst {
-                            kind:
-                                InstKind::Convert {
-                                    dst,
-                                    a,
-                                    checked: false,
-                                },
-                            ..
-                        }) = b.insts.get(n + 1)
-                        {
-                            if a == idx && dst.slot < writes.len() && writes[dst.slot] == 1 {
-                                c.bounds.insert((dst.slot, place.clone()));
-                            }
-                        }
-                        if let Op::Load(k) = idx {
-                            if k.slot < writes.len() && writes[k.slot] == 1 && k.slot >= f.params {
-                                c.bounds.insert((k.slot, place.clone()));
-                            }
+                if let InstKind::CheckBounds { idx, place } = &i.kind {
+                    if let Some(Inst {
+                        kind:
+                            InstKind::Convert {
+                                dst,
+                                a,
+                                checked: false,
+                            },
+                        ..
+                    }) = b.insts.get(n + 1)
+                    {
+                        if a == idx && dst.slot < writes.len() && writes[dst.slot] == 1 {
+                            c.bounds.insert((dst.slot, place.clone()));
                         }
                     }
-                    _ => {}
+                    if let Op::Load(k) = idx {
+                        if k.slot < writes.len() && writes[k.slot] == 1 && k.slot >= f.params {
+                            c.bounds.insert((k.slot, place.clone()));
+                        }
+                    }
                 }
             }
         }

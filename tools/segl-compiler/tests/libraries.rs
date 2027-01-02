@@ -42,7 +42,11 @@ impl Drop for Tmp {
 impl Tmp {
     fn new() -> Tmp {
         static N: AtomicUsize = AtomicUsize::new(0);
-        let d = std::env::temp_dir().join(format!("seglc-lib-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let d = std::env::temp_dir().join(format!(
+            "seglc-lib-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         Tmp(d)
@@ -67,9 +71,18 @@ impl Tmp {
 fn tree(kind: &str, name: &str, v: &str, spec: &str, body: &str) -> BTreeMap<String, Vec<u8>> {
     let stem = name.to_lowercase();
     BTreeMap::from([
-        ("segl.toml".into(), format!("kind = \"{kind}\"\ntargets = [\"linux-x86_64\"]\n").into_bytes()),
-        (format!("{stem}.spec.segl"), format!("container {name} version {v}\nprofile server\n{spec}\nend\n").into_bytes()),
-        (format!("{stem}.segl"), format!("container body {name}\n{body}\nend\n").into_bytes()),
+        (
+            "segl.toml".into(),
+            format!("kind = \"{kind}\"\ntargets = [\"linux-x86_64\"]\n").into_bytes(),
+        ),
+        (
+            format!("{stem}.spec.segl"),
+            format!("container {name} version {v}\nprofile server\n{spec}\nend\n").into_bytes(),
+        ),
+        (
+            format!("{stem}.segl"),
+            format!("container body {name}\n{body}\nend\n").into_bytes(),
+        ),
     ])
 }
 
@@ -78,9 +91,15 @@ fn uses(name: &str, v: &str, k: &str) -> String {
 }
 
 fn policy(revoked: &[&str]) -> (Vec<u8>, Vec<u8>) {
-    let keys = [("a".to_string(), fixtures::pair("test-a")), ("b".to_string(), fixtures::pair("test-b"))];
+    let keys = [
+        ("a".to_string(), fixtures::pair("test-a")),
+        ("b".to_string(), fixtures::pair("test-b")),
+    ];
     let rules = [("*".to_string(), vec!["a".to_string(), "b".to_string()], 1)];
-    let rev: Vec<Vec<u8>> = revoked.iter().map(|k| fixtures::pair(k).id.to_vec()).collect();
+    let rev: Vec<Vec<u8>> = revoked
+        .iter()
+        .map(|k| fixtures::pair(k).id.to_vec())
+        .collect();
     let p = encode_policy("test", 1, &keys, &rules, &rev);
     let s = fixtures::policy_sig("test-a", &p);
     (p, s)
@@ -90,7 +109,12 @@ fn good() -> &'static (Vec<u8>, Vec<u8>) {
     P.get_or_init(|| policy(&[]))
 }
 fn given_with(p: &(Vec<u8>, Vec<u8>), libs: &[PathBuf]) -> Given {
-    Given { policy: p.0.clone(), policy_sig: p.1.clone(), root_key: fixtures::key_file("test-a.pair"), libraries: libs.to_vec() }
+    Given {
+        policy: p.0.clone(),
+        policy_sig: p.1.clone(),
+        root_key: fixtures::key_file("test-a.pair"),
+        libraries: libs.to_vec(),
+    }
 }
 fn given(libs: &[PathBuf]) -> Given {
     given_with(good(), libs)
@@ -112,8 +136,14 @@ fn lib_v(name: &str, v: &str, spec: &str, body: &str) -> Lib {
         .lines()
         .filter_map(|l| l.strip_prefix("requires "))
         .map(|r| match r.split_once("(area => \"") {
-            Some((i, a)) => PermissionEntry { id: i.into(), area: Some(a.trim_end_matches("\")").into()) },
-            None => PermissionEntry { id: r.into(), area: None },
+            Some((i, a)) => PermissionEntry {
+                id: i.into(),
+                area: Some(a.trim_end_matches("\")").into()),
+            },
+            None => PermissionEntry {
+                id: r.into(),
+                area: None,
+            },
         })
         .collect();
     perms.sort();
@@ -179,7 +209,8 @@ impl Lib {
     fn needs(mut self, ds: &[&Signed]) -> Lib {
         self.deps = ds.iter().map(|d| d.dep.clone()).collect();
         self.deps.sort_by(|a, b| a.name.cmp(&b.name));
-        self.files.insert("segl.lock".into(), lock_text(&self.deps).into_bytes());
+        self.files
+            .insert("segl.lock".into(), lock_text(&self.deps).into_bytes());
         self
     }
     fn sign(&self, k: &str) -> Signed {
@@ -189,11 +220,17 @@ impl Lib {
             while pay.len() % 4096 != 0 {
                 pay.push(0);
             }
-            m.files.push(FileEntry { path: p.clone(), offset: pay.len() as u64, size: b.len() as u64, sha3_512: segl_container::sha3_512(b) });
+            m.files.push(FileEntry {
+                path: p.clone(),
+                offset: pay.len() as u64,
+                size: b.len() as u64,
+                sha3_512: segl_container::sha3_512(b),
+            });
             pay.extend(b);
         }
         m.source_hash = tree_hash(&self.files);
-        let mut mb = encode_manifest_deps(&m, &self.perms, &self.deps, m.source_hash, "0.0.0", "none");
+        let mut mb =
+            encode_manifest_deps(&m, &self.perms, &self.deps, m.source_hash, "0.0.0", "none");
         if self.hard {
             let mut key = vec![];
             encode_text(&mut key, "hardening_off");
@@ -204,7 +241,12 @@ impl Lib {
         }
         Signed {
             bytes: fixtures::signed(k, &mb, &pay),
-            dep: DepEntry { name: m.name.clone(), version: m.version, hash: segl_container::sha3_512(&mb), signer: fixtures::pair(k).id },
+            dep: DepEntry {
+                name: m.name.clone(),
+                version: m.version,
+                hash: segl_container::sha3_512(&mb),
+                signer: fixtures::pair(k).id,
+            },
         }
     }
 }
@@ -218,10 +260,18 @@ struct Case {
 fn case(clauses: &str, body: &str, libs: &[&Signed]) -> Case {
     let t = Tmp::new();
     let dir = t.project("program", "App", clauses, body);
-    let paths = libs.iter().enumerate().map(|(i, l)| t.file(&format!("{i}.sbx"), &l.bytes)).collect();
+    let paths = libs
+        .iter()
+        .enumerate()
+        .map(|(i, l)| t.file(&format!("{i}.sbx"), &l.bytes))
+        .collect();
     let ds: Vec<DepEntry> = libs.iter().map(|l| l.dep.clone()).collect();
     fs::write(dir.join("segl.lock"), lock_text(&ds)).unwrap();
-    Case { t, dir, libs: paths }
+    Case {
+        t,
+        dir,
+        libs: paths,
+    }
 }
 impl Case {
     fn get(&self) -> Result<Checked, Vec<Error>> {
@@ -243,15 +293,27 @@ impl Case {
 fn refused<T>(r: Result<T, Vec<Error>>, code: &str) -> String {
     let e = r.err().expect("accepted");
     assert!(e.iter().any(|e| e.code == code), "want {code}: {e:?}");
-    e.iter().map(|e| e.display_line()).collect::<Vec<_>>().join("\n")
+    e.iter()
+        .map(|e| e.display_line())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 const MAIN: &str = "fn main() is\nend";
 fn small(n: i32) -> Lib {
-    lib("Small", "fn f() -> i32", &format!("fn f() -> i32 is\nreturn {n}\nend"))
+    lib(
+        "Small",
+        "fn f() -> i32",
+        &format!("fn f() -> i32 is\nreturn {n}\nend"),
+    )
 }
 fn small_v(v: &str) -> Lib {
-    lib_v("Small", v, "fn f() -> i32", "fn f() -> i32 is\nreturn 1\nend")
+    lib_v(
+        "Small",
+        v,
+        "fn f() -> i32",
+        "fn f() -> i32 is\nreturn 1\nend",
+    )
 }
 fn one(body: &str, l: &Signed) -> Case {
     case(&uses("Small", "1.0", "test-b"), body, &[l])
@@ -277,7 +339,9 @@ fn lib1_lib2_changed_or_wrongly_signed() {
     assert!(one(MAIN, &unknown).no("E0701").contains("L-SIG"));
     let mut r = small(1);
     r.m.purpose = "release".into();
-    assert!(one(MAIN, &r.sign("test-b")).no("E0701").contains("L-PURPOSE"));
+    assert!(one(MAIN, &r.sign("test-b"))
+        .no("E0701")
+        .contains("L-PURPOSE"));
     // Not a library, and a manifest that disagrees with the source.
     let mut r = small(1);
     r.m.version = [1, 0, 1];
@@ -295,7 +359,10 @@ fn lib3_replaced_after_reading() {
     let got = deps::compile_between(&c.dir, &given(&c.libs), &swap).unwrap();
     assert_eq!(run_main(&got.program).unwrap(), End::Normal);
     c.no("E0701");
-    let names: Vec<_> = fs::read_dir(&c.dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let names: Vec<_> = fs::read_dir(&c.dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
     assert_eq!(names.len(), 4, "{names:?}");
 }
 
@@ -306,7 +373,10 @@ fn lib4_d1_lock_file() {
     c.ok();
     let good = c.lock();
     let h = hex(&l.dep.hash);
-    let extra = lock_text(&[DepEntry { name: "Zed".into(), ..l.dep.clone() }]);
+    let extra = lock_text(&[DepEntry {
+        name: "Zed".into(),
+        ..l.dep.clone()
+    }]);
     for bad in [
         good.replace("1.2.0", "1.1.0"),
         good.replace("1.2.0", "1.3.0"),
@@ -336,7 +406,10 @@ fn lib4_d1_lock_file() {
     case(&uses("Small", "0.9", "test-b"), MAIN, &[&l]).no("E0701");
     case("use Small 1.0 signed_by \"AB\"", MAIN, &[&l]).no("E0701");
     refused(deps::compile(&c.dir, &given(&[])), "E0701");
-    refused(deps::compile(&c.dir, &given(&[c.libs[0].clone(), c.libs[0].clone()])), "E0701");
+    refused(
+        deps::compile(&c.dir, &given(&[c.libs[0].clone(), c.libs[0].clone()])),
+        "E0701",
+    );
     let d = c.t.project("program", "Plain", "", MAIN);
     refused(deps::compile(&d, &given(&c.libs)), "E0701");
 }
@@ -348,16 +421,40 @@ fn lib5_relock_needs_an_extra_step() {
     fs::remove_file(c.dir.join("segl.lock")).unwrap();
     let g = given(&c.libs);
     deps::lock(&c.dir, &g, &Relock::default()).unwrap();
-    assert_eq!(c.lock(), lock_text(&[l.dep.clone()]));
+    assert_eq!(c.lock(), lock_text(std::slice::from_ref(&l.dep)));
     c.ok();
     let with = |d: DepEntry| c.set_lock(&lock_text(&[d]));
-    let signer = Relock { new_signer: vec!["Small".into()], downgrade: vec![] };
-    let down = Relock { new_signer: vec![], downgrade: vec!["Small".into()] };
-    with(DepEntry { version: [1, 1, 0], hash: [1; 64], ..l.dep.clone() });
+    let signer = Relock {
+        new_signer: vec!["Small".into()],
+        downgrade: vec![],
+    };
+    let down = Relock {
+        new_signer: vec![],
+        downgrade: vec!["Small".into()],
+    };
+    with(DepEntry {
+        version: [1, 1, 0],
+        hash: [1; 64],
+        ..l.dep.clone()
+    });
     deps::lock(&c.dir, &g, &Relock::default()).unwrap();
     for (old, right, wrong) in [
-        (DepEntry { signer: fixtures::pair("test-a").id, ..l.dep.clone() }, &signer, &down),
-        (DepEntry { version: [1, 3, 0], ..l.dep.clone() }, &down, &signer),
+        (
+            DepEntry {
+                signer: fixtures::pair("test-a").id,
+                ..l.dep.clone()
+            },
+            &signer,
+            &down,
+        ),
+        (
+            DepEntry {
+                version: [1, 3, 0],
+                ..l.dep.clone()
+            },
+            &down,
+            &signer,
+        ),
     ] {
         with(old.clone());
         let e = refused(deps::lock(&c.dir, &g, &Relock::default()), "E0701");
@@ -365,20 +462,42 @@ fn lib5_relock_needs_an_extra_step() {
         refused(deps::lock(&c.dir, &g, wrong), "E0701");
         assert_eq!(c.lock(), lock_text(&[old]));
         deps::lock(&c.dir, &g, right).unwrap();
-        assert_eq!(c.lock(), lock_text(&[l.dep.clone()]));
+        assert_eq!(c.lock(), lock_text(std::slice::from_ref(&l.dep)));
     }
-    with(DepEntry { hash: [1; 64], ..l.dep.clone() });
-    refused(deps::lock(&c.dir, &g, &Relock { new_signer: vec!["Small".into()], downgrade: vec!["Small".into()] }), "E0701");
+    with(DepEntry {
+        hash: [1; 64],
+        ..l.dep.clone()
+    });
+    refused(
+        deps::lock(
+            &c.dir,
+            &g,
+            &Relock {
+                new_signer: vec!["Small".into()],
+                downgrade: vec!["Small".into()],
+            },
+        ),
+        "E0701",
+    );
     c.set_lock("damaged\n");
     refused(deps::lock(&c.dir, &g, &Relock::default()), "E0701");
 }
 
 const W: &str = "requires console.write\n";
 fn talker(req: &str) -> Lib {
-    lib("Talk", &format!("{req}fn say()"), "fn say() is\nlet _ := Console.write(\"hi\", 1s)\nend")
+    lib(
+        "Talk",
+        &format!("{req}fn say()"),
+        "fn say() is\nlet _ := Console.write(\"hi\", 1s)\nend",
+    )
 }
 fn relay(req: &str, inner: &Signed) -> Lib {
-    lib("Relay", &format!("{req}{}fn pass()", uses("Talk", "1.0", "test-b")), "fn pass() is\nTalk.say()\nend").needs(&[inner])
+    lib(
+        "Relay",
+        &format!("{req}{}fn pass()", uses("Talk", "1.0", "test-b")),
+        "fn pass() is\nTalk.say()\nend",
+    )
+    .needs(&[inner])
 }
 
 #[test]
@@ -402,10 +521,17 @@ fn a4_1_lib6_lib7_permissions() {
     let r = relay(W, &hidden).sign("test-a");
     case(&format!("{W}{v}"), MAIN, &[&r, &hidden]).no("E0601");
     let r = relay("", &t).sign("test-a");
-    assert!(case(&format!("{W}{v}"), MAIN, &[&r, &t]).no("E0603").contains("Talk"));
+    assert!(case(&format!("{W}{v}"), MAIN, &[&r, &t])
+        .no("E0603")
+        .contains("Talk"));
     let r = relay(W, &t).sign("test-a");
     case(&v, MAIN, &[&r, &t]).no("E0603");
-    case(&format!("{W}{v}"), "fn main() is\nRelay.pass()\nend", &[&r, &t]).ok();
+    case(
+        &format!("{W}{v}"),
+        "fn main() is\nRelay.pass()\nend",
+        &[&r, &t],
+    )
+    .ok();
 }
 
 const SPEC: &str = "
@@ -530,8 +656,15 @@ fn in_main(s: &str) -> Case {
 /// Runs every test and `main` both ways and returns the faults.
 fn agree(c: &Case) -> Vec<String> {
     let p = c.ok().program;
-    let mut es: Vec<Entry> = (0..p.functions.len()).filter(|&i| p.functions[i].kind == FnKind::Test).map(Entry).collect();
-    let mut want: Vec<String> = run_sir(&p).unwrap().into_iter().map(|r| r.fault.unwrap_or_default()).collect();
+    let mut es: Vec<Entry> = (0..p.functions.len())
+        .filter(|&i| p.functions[i].kind == FnKind::Test)
+        .map(Entry)
+        .collect();
+    let mut want: Vec<String> = run_sir(&p)
+        .unwrap()
+        .into_iter()
+        .map(|r| r.fault.unwrap_or_default())
+        .collect();
     if let Some(m) = p.main {
         es.push(Entry(m));
         want.push(match run_main(&p).unwrap() {
@@ -568,22 +701,48 @@ fn lib8_private_items() {
         let e = in_main(s).get().err().unwrap_or_else(|| panic!("accepted: {s}"));
         assert!(e.iter().any(|e| e.code == code), "{s}: {e:?}");
     }
-    assert!(in_main("let _ := Kit.hidden()").no("E0101").contains("private"));
+    assert!(in_main("let _ := Kit.hidden()")
+        .no("E0101")
+        .contains("private"));
     with_kit("impl Kit.Span\nfn x(&self) is\nend\nend\nfn main() is\nend").no("E0201");
     with_kit("impl<T> Kit.W<T>\nfn x(&self) is\nend\nend\nfn main() is\nend").no("E0201");
     // A public function that shows a private type.
-    let l = lib("Small", "fn f() -> Inner", "type Inner is range 0 .. 1\nfn f() -> Inner is\nreturn 1\nend").sign("test-b");
+    let l = lib(
+        "Small",
+        "fn f() -> Inner",
+        "type Inner is range 0 .. 1\nfn f() -> Inner is\nreturn 1\nend",
+    )
+    .sign("test-b");
     one(MAIN, &l).no("E0101");
     let l = lib("Small", "type P is private", "type P is range 0 .. 1").sign("test-b");
     assert!(one(MAIN, &l).no("").contains("not supported yet"));
     // An indirect library stays closed.
-    let mid = lib("Mid", &format!("{}fn get() -> Kit.Span", uses("Kit", "1.0", "test-b")), "fn get() -> Kit.Span is\nreturn Kit.span(1, 2)\nend")
-        .needs(&[kit()])
-        .sign("test-a");
+    let mid = lib(
+        "Mid",
+        &format!("{}fn get() -> Kit.Span", uses("Kit", "1.0", "test-b")),
+        "fn get() -> Kit.Span is\nreturn Kit.span(1, 2)\nend",
+    )
+    .needs(&[kit()])
+    .sign("test-a");
     let u = uses("Mid", "1.0", "test-a");
-    case(&u, "fn main() is\nlet s := Mid.get()\nlet t := s\nend", &[&mid, kit()]).ok();
-    case(&u, "fn main() is\nlet s := Mid.get()\nlet t := s.lo\nend", &[&mid, kit()]).no("E0101");
-    case(&u, "fn main() is\nlet s := Kit.need(1)\nend", &[&mid, kit()]).no("E0101");
+    case(
+        &u,
+        "fn main() is\nlet s := Mid.get()\nlet t := s\nend",
+        &[&mid, kit()],
+    )
+    .ok();
+    case(
+        &u,
+        "fn main() is\nlet s := Mid.get()\nlet t := s.lo\nend",
+        &[&mid, kit()],
+    )
+    .no("E0101");
+    case(
+        &u,
+        "fn main() is\nlet s := Kit.need(1)\nend",
+        &[&mid, kit()],
+    )
+    .no("E0101");
 }
 
 #[test]
@@ -602,11 +761,25 @@ fn lib9_name_conflicts() {
 
 #[test]
 fn d4_1_cycles() {
-    let fake = |n: &str| Signed { bytes: vec![], dep: DepEntry { name: n.into(), version: [1, 0, 0], hash: [0; 64], signer: fixtures::pair("test-b").id } };
-    let a = lib("Aa", &uses("Bb", "1.0", "test-b"), "").needs(&[&fake("Bb")]).sign("test-b");
-    let b = lib("Bb", &uses("Aa", "1.0", "test-b"), "").needs(&[&fake("Aa")]).sign("test-b");
+    let fake = |n: &str| Signed {
+        bytes: vec![],
+        dep: DepEntry {
+            name: n.into(),
+            version: [1, 0, 0],
+            hash: [0; 64],
+            signer: fixtures::pair("test-b").id,
+        },
+    };
+    let a = lib("Aa", &uses("Bb", "1.0", "test-b"), "")
+        .needs(&[&fake("Bb")])
+        .sign("test-b");
+    let b = lib("Bb", &uses("Aa", "1.0", "test-b"), "")
+        .needs(&[&fake("Aa")])
+        .sign("test-b");
     case(&uses("Aa", "1.0", "test-b"), MAIN, &[&a, &b]).no("E0702");
-    let s = lib("Aa", &uses("Aa", "1.0", "test-b"), "").needs(&[&fake("Aa")]).sign("test-b");
+    let s = lib("Aa", &uses("Aa", "1.0", "test-b"), "")
+        .needs(&[&fake("Aa")])
+        .sign("test-b");
     case(&uses("Aa", "1.0", "test-b"), MAIN, &[&s]).no("E0702");
 }
 
@@ -634,7 +807,10 @@ fn lib10_limits_and_two_versions() {
         many.push(lib(&format!("N{i}"), "", "").sign("test-b"));
     }
     let list = |k: usize| -> (String, Vec<&Signed>) {
-        let u = many[7..k].iter().map(|l| uses(&l.dep.name, "1.0", "test-b")).collect();
+        let u = many[7..k]
+            .iter()
+            .map(|l| uses(&l.dep.name, "1.0", "test-b"))
+            .collect();
         (u, many[..k].iter().collect())
     };
     let (u, ls) = list(16);
@@ -643,7 +819,9 @@ fn lib10_limits_and_two_versions() {
     case(&u, MAIN, &ls).no("E1003");
 
     let (a, b) = (small(1).sign("test-b"), small_v("1.2.0").sign("test-b"));
-    let mid = lib("Mid", &uses("Small", "1.0", "test-b"), "").needs(&[&a]).sign("test-a");
+    let mid = lib("Mid", &uses("Small", "1.0", "test-b"), "")
+        .needs(&[&a])
+        .sign("test-a");
     let u = uses("Mid", "1.0", "test-a") + &uses("Small", "1.0", "test-b");
     case(&u, MAIN, &[&mid, &a]).ok();
     case(&u, MAIN, &[&mid, &b]).no("E0701");
@@ -683,29 +861,57 @@ fn signed_file(f: &Path, k: &str) -> Vec<u8> {
 #[test]
 fn lib11_lib14_pack_verify_run_and_revoke() {
     let t = small(1).sign("test-b");
-    let mid = lib("Mid", &format!("{}fn g() -> i32", uses("Small", "1.0", "test-b")), "fn g() -> i32 is\nreturn Small.f()\nend")
-        .needs(&[&t])
-        .sign("test-a");
-    let c = case(&uses("Mid", "1.0", "test-a"), "fn main() is\nassert(Mid.g() == 1)\nend", &[&mid, &t]);
+    let mid = lib(
+        "Mid",
+        &format!("{}fn g() -> i32", uses("Small", "1.0", "test-b")),
+        "fn g() -> i32 is\nreturn Small.f()\nend",
+    )
+    .needs(&[&t])
+    .sign("test-a");
+    let c = case(
+        &uses("Mid", "1.0", "test-a"),
+        "fn main() is\nassert(Mid.g() == 1)\nend",
+        &[&mid, &t],
+    );
     let before = c.lock();
     segl_compiler::native::build(&c.ok()).unwrap();
     assert_eq!(c.lock(), before);
     let rec_path = c.dir.join("app.build");
     let rec = fs::read_to_string(&rec_path).unwrap();
     for d in [&mid.dep, &t.dep] {
-        assert!(rec.contains(&format!("dependency = \"{} 1.0.0 {} {}\"\n", d.name, hex(&d.hash), upper(&d.signer))), "{rec}");
+        assert!(
+            rec.contains(&format!(
+                "dependency = \"{} 1.0.0 {} {}\"\n",
+                d.name,
+                hex(&d.hash),
+                upper(&d.signer)
+            )),
+            "{rec}"
+        );
     }
-    let cut = rec.lines().filter(|l| !l.contains("Small")).map(|l| format!("{l}\n")).collect::<String>();
+    let cut = rec
+        .lines()
+        .filter(|l| !l.contains("Small"))
+        .map(|l| format!("{l}\n"))
+        .collect::<String>();
     for bad in [cut, rec.replace(&hex(&t.dep.hash), &"1".repeat(128))] {
         fs::write(&rec_path, bad).unwrap();
-        let e = pack_project(&c.dir, BuildKind::Test).unwrap_err().to_string();
+        let e = pack_project(&c.dir, BuildKind::Test)
+            .unwrap_err()
+            .to_string();
         assert!(e.starts_with("E1102"), "{e}");
     }
     fs::write(&rec_path, &rec).unwrap();
     let app = signed_file(&pack_project(&c.dir, BuildKind::Test).unwrap(), "test-a");
-    assert_eq!(dependencies(manifest_bytes(&app).unwrap()).unwrap(), vec![mid.dep.clone(), t.dep.clone()]);
+    assert_eq!(
+        dependencies(manifest_bytes(&app).unwrap()).unwrap(),
+        vec![mid.dep.clone(), t.dep.clone()]
+    );
     let out = check(&app, good()).unwrap();
-    assert!(out.contains("Mid 1.0.0") && out.contains(&hex(&t.dep.hash)) && out.contains(&id("test-b")), "{out}");
+    assert!(
+        out.contains("Mid 1.0.0") && out.contains(&hex(&t.dep.hash)) && out.contains(&id("test-b")),
+        "{out}"
+    );
     assert!(out.contains("cannot prove"), "{out}");
     match start(&app, good()) {
         Err(segl_loader::Refusal::Sandbox(w)) => {
@@ -714,28 +920,49 @@ fn lib11_lib14_pack_verify_run_and_revoke() {
         r => assert_eq!(r, Ok(segl_loader::Outcome::Exit(0))),
     }
     let rev = policy(&["test-b"]);
-    assert!(refused(deps::compile(&c.dir, &given_with(&rev, &c.libs)), "E0701").contains("L-POLICY"));
-    assert_eq!(check(&app, &rev).unwrap_err(), segl_container::Error::Policy);
-    assert!(matches!(start(&app, &rev), Err(segl_loader::Refusal::Verify { text, exit: 3 }) if text.starts_with("L-POLICY")));
+    assert!(
+        refused(deps::compile(&c.dir, &given_with(&rev, &c.libs)), "E0701").contains("L-POLICY")
+    );
+    assert_eq!(
+        check(&app, &rev).unwrap_err(),
+        segl_container::Error::Policy
+    );
+    assert!(
+        matches!(start(&app, &rev), Err(segl_loader::Refusal::Verify { text, exit: 3 }) if text.starts_with("L-POLICY"))
+    );
 }
 
 #[test]
 fn j58_libraries_are_packed_strictly() {
     let t = Tmp::new();
-    let d = t.project("library", "Talk", &format!("{W}fn say()"), "fn say() is\nend");
+    let d = t.project(
+        "library",
+        "Talk",
+        &format!("{W}fn say()"),
+        "fn say() is\nend",
+    );
     let b = fs::read(pack_project(&d, BuildKind::Test).unwrap()).unwrap();
     let m = manifest_bytes(&b).unwrap();
     assert!(m.windows(13).any(|w| w == b"console.write"));
     assert!(pack_project(&d, BuildKind::Release).is_err());
     let s = small(1).sign("test-b");
     let d = t.project("library", "Mid", &uses("Small", "1.0", "test-b"), "");
-    assert!(pack_project(&d, BuildKind::Test).unwrap_err().to_string().starts_with("E1105"));
-    fs::write(d.join("segl.lock"), lock_text(&[s.dep.clone()])).unwrap();
+    assert!(pack_project(&d, BuildKind::Test)
+        .unwrap_err()
+        .to_string()
+        .starts_with("E1105"));
+    fs::write(d.join("segl.lock"), lock_text(std::slice::from_ref(&s.dep))).unwrap();
     let b = fs::read(pack_project(&d, BuildKind::Test).unwrap()).unwrap();
-    assert_eq!(dependencies(manifest_bytes(&b).unwrap()).unwrap(), vec![s.dep.clone()]);
+    assert_eq!(
+        dependencies(manifest_bytes(&b).unwrap()).unwrap(),
+        vec![s.dep.clone()]
+    );
     for (spec, body) in [("requires net.connect", ""), ("", "bridge B\nend")] {
         let d = t.project("library", "Bad", spec, body);
-        assert!(pack_project(&d, BuildKind::Test).unwrap_err().to_string().starts_with("E1104"));
+        assert!(pack_project(&d, BuildKind::Test)
+            .unwrap_err()
+            .to_string()
+            .starts_with("E1104"));
     }
     let d = t.project("library", "Bad", "", "");
     fs::create_dir(d.join("bridges")).unwrap();
@@ -757,19 +984,31 @@ fn lib12_ownership_across_the_border() {
     );
     assert!(agree(&c).iter().all(|f| f.is_empty()));
     let p = c.ok().program;
-    let i = p.functions.iter().position(|f| f.kind == FnKind::Test).unwrap();
+    let i = p
+        .functions
+        .iter()
+        .position(|f| f.kind == FnKind::Test)
+        .unwrap();
     let tr = trace(&p, i).unwrap();
-    assert!(tr.allocations > 0 && tr.live == 0 && !tr.drops.is_empty(), "{tr:?}");
+    assert!(
+        tr.allocations > 0 && tr.live == 0 && !tr.drops.is_empty(),
+        "{tr:?}"
+    );
     let exe = c.t.0.join("traced");
     link_traced(&p, &[Entry(i)], &exe).unwrap();
     let o = common::start(&mut Command::new(&exe)).unwrap();
     assert!(o.status.success());
-    let got: Vec<String> = String::from_utf8(o.stderr).unwrap().lines().map(String::from).collect();
+    let got: Vec<String> = String::from_utf8(o.stderr)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     // Native code also names values that were moved away.
     assert_eq!(tr.drops, ["b", "left", "back"]);
     let mut rest = got.iter();
     assert!(tr.drops.iter().all(|d| rest.any(|g| g == d)), "{got:?}");
-    in_main("let b := Kit.bag(String.new())\nlet _ := Kit.open(b)\nlet _ := Kit.size(&b)").no("E0301");
+    in_main("let b := Kit.bag(String.new())\nlet _ := Kit.open(b)\nlet _ := Kit.size(&b)")
+        .no("E0301");
     in_main("let mut b := Kit.bag(String.new())\nlet r := Kit.lend(&b)\nKit.grow(&mut b)\nlet _ := r.len()").no("E0302");
     in_main("let b := Kit.bag(String.new())\nKit.grow(&mut b)").no("E0302");
     with_kit("fn f() -> &String is\nlet b := Kit.bag(String.new())\nreturn Kit.lend(&b)\nend\nfn main() is\nend").no("E0303");
@@ -822,7 +1061,12 @@ end",
     assert!(f[4].starts_with("F-INVARIANT App"), "{}", f[4]);
     in_main("let l: Kit.Level := 10").no("E0202");
     // An error inside a library names the library's file.
-    let l = lib("Small", "fn f() -> i32", "fn f() -> i32 is\nreturn true\nend").sign("test-b");
+    let l = lib(
+        "Small",
+        "fn f() -> i32",
+        "fn f() -> i32 is\nreturn true\nend",
+    )
+    .sign("test-b");
     let e = one(MAIN, &l).get().err().unwrap();
     assert!(e[0].path.ends_with("small.segl") && e[0].line == 3, "{e:?}");
 }
@@ -845,7 +1089,15 @@ fn lib15_bridges_and_hardening() {
 #[test]
 fn lib16_both_checks_guard_the_border() {
     let t = talker(W).sign("test-b");
-    let c = case(&format!("{W}{}{}", uses("Kit", "1.0", "test-b"), uses("Talk", "1.0", "test-b")), "fn main() is\nlet _ := Kit.need(1)\nTalk.say()\nend", &[kit(), &t]);
+    let c = case(
+        &format!(
+            "{W}{}{}",
+            uses("Kit", "1.0", "test-b"),
+            uses("Talk", "1.0", "test-b")
+        ),
+        "fn main() is\nlet _ := Kit.need(1)\nTalk.say()\nend",
+        &[kit(), &t],
+    );
     let good = c.ok().program;
     let both = |p: &Program, what: &str| {
         assert!(check_own(p).is_err(), "own: {what}");
@@ -871,7 +1123,10 @@ fn lib16_both_checks_guard_the_border() {
 #[test]
 fn command_line() {
     let l = small(1).sign("test-b");
-    let c = one("fn main() is\nend\ntest \"t\" is\nassert(Small.f() == 1)\nend", &l);
+    let c = one(
+        "fn main() is\nend\ntest \"t\" is\nassert(Small.f() == 1)\nend",
+        &l,
+    );
     fs::remove_file(c.dir.join("segl.lock")).unwrap();
     let p = c.t.file("p.cbor", &good().0);
     c.t.file("p.cbor.sig", &good().1);
@@ -891,9 +1146,17 @@ fn command_line() {
     };
     for cmd in ["lock", "check", "emit-sir", "test", "build"] {
         let o = run(cmd);
-        assert!(o.status.success(), "{cmd}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            o.status.success(),
+            "{cmd}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
     }
-    let o = Command::new(env!("CARGO_BIN_EXE_seglc")).arg("lock").arg(&c.dir).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_seglc"))
+        .arg("lock")
+        .arg(&c.dir)
+        .output()
+        .unwrap();
     assert_eq!(o.status.code(), Some(2));
 }
 
@@ -909,9 +1172,19 @@ fn notes_example_uses_text_tools() {
         }
         d
     };
-    let lib = signed_file(&pack_project(&copy("text_tools"), BuildKind::Test).unwrap(), "test-b");
-    let p = (fixtures::key_file("test-policy.cbor"), fixtures::key_file("test-policy.cbor.sig"));
-    let c = Case { dir: copy("notes"), libs: vec![t.file("lib.sbx", &lib)], t };
+    let lib = signed_file(
+        &pack_project(&copy("text_tools"), BuildKind::Test).unwrap(),
+        "test-b",
+    );
+    let p = (
+        fixtures::key_file("test-policy.cbor"),
+        fixtures::key_file("test-policy.cbor.sig"),
+    );
+    let c = Case {
+        dir: copy("notes"),
+        libs: vec![t.file("lib.sbx", &lib)],
+        t,
+    };
     let g = given_with(&p, &c.libs);
     let before = c.lock();
     deps::lock(&c.dir, &g, &Relock::default()).unwrap();
@@ -920,15 +1193,23 @@ fn notes_example_uses_text_tools() {
     let r = run_sir(&got.program).unwrap();
     assert_eq!(r.len(), 2);
     assert!(r.iter().all(|r| r.ok), "{r:?}");
-    let es: Vec<Entry> = (0..got.program.functions.len()).filter(|&i| got.program.functions[i].kind == FnKind::Test).map(Entry).collect();
+    let es: Vec<Entry> = (0..got.program.functions.len())
+        .filter(|&i| got.program.functions[i].kind == FnKind::Test)
+        .map(Entry)
+        .collect();
     let exe = c.t.0.join("exe");
     link_tests(&got.program, &es, &exe).unwrap();
     for i in 0..es.len() {
-        assert!(common::start(Command::new(&exe).arg(i.to_string())).unwrap().status.success());
+        assert!(common::start(Command::new(&exe).arg(i.to_string()))
+            .unwrap()
+            .status
+            .success());
     }
     segl_compiler::native::build(&got).unwrap();
     let app = signed_file(&pack_project(&c.dir, BuildKind::Test).unwrap(), "test-a");
-    assert!(check(&app, &p).unwrap().contains("dependency: Text_Tools 1.0.0"));
+    assert!(check(&app, &p)
+        .unwrap()
+        .contains("dependency: Text_Tools 1.0.0"));
     let (i, o) = (c.t.0.join("in"), c.t.0.join("out"));
     fs::create_dir(&i).unwrap();
     fs::create_dir(&o).unwrap();
@@ -952,7 +1233,10 @@ fn notes_example_uses_text_tools() {
         }
         r => {
             assert_eq!(r, Ok(segl_loader::Outcome::Exit(0)));
-            assert_eq!(fs::read_to_string(o.join("report.txt")).unwrap(), "lines: 2\nwords: 3\n");
+            assert_eq!(
+                fs::read_to_string(o.join("report.txt")).unwrap(),
+                "lines: 2\nwords: 3\n"
+            );
         }
     }
 }
@@ -969,18 +1253,27 @@ fn lib18_changed_while_reading() {
         let change = || f(&fs::OpenOptions::new().write(true).open(&c.libs[0]).unwrap());
         deps::compile_during(&c.dir, &g, &change)
     };
-    assert_eq!(run_main(&during(&|_| ()).unwrap().program).unwrap(), End::Normal);
+    assert_eq!(
+        run_main(&during(&|_| ()).unwrap().program).unwrap(),
+        End::Normal
+    );
     // The first half of one library and the second half of another.
     let e = refused(during(&|f| f.write_all_at(&b.bytes, 0).unwrap()), "E0701");
     assert!(e.contains("refused"), "{e}");
     refused(during(&|f| f.set_len(100).unwrap()), "E0701");
-    refused(during(&|f| f.write_all_at(b"more", a.bytes.len() as u64).unwrap()), "E0701");
+    refused(
+        during(&|f| f.write_all_at(b"more", a.bytes.len() as u64).unwrap()),
+        "E0701",
+    );
 }
 
 fn only_a(revoked: &[&str]) -> (Vec<u8>, Vec<u8>) {
     let keys = [("a".to_string(), fixtures::pair("test-a"))];
     let rules = [("*".to_string(), vec!["a".to_string()], 1)];
-    let rev: Vec<Vec<u8>> = revoked.iter().map(|k| fixtures::pair(k).id.to_vec()).collect();
+    let rev: Vec<Vec<u8>> = revoked
+        .iter()
+        .map(|k| fixtures::pair(k).id.to_vec())
+        .collect();
     let p = encode_policy("test", 1, &keys, &rules, &rev);
     let s = fixtures::policy_sig("test-a", &p);
     (p, s)
@@ -989,7 +1282,9 @@ fn only_a(revoked: &[&str]) -> (Vec<u8>, Vec<u8>) {
 /// Only does something when `loader_says` started it.
 #[test]
 fn loader_child() {
-    let Ok(a) = std::env::var("SEGL_LIB_CHILD") else { return };
+    let Ok(a) = std::env::var("SEGL_LIB_CHILD") else {
+        return;
+    };
     let a: Vec<String> = a.split('\n').map(String::from).collect();
     std::process::exit(segl_container::load::command(&a));
 }
@@ -998,22 +1293,38 @@ fn loader_says(t: &Tmp, app: &[u8], p: &(Vec<u8>, Vec<u8>)) -> (i32, String) {
     let pol = t.file("pol.cbor", &p.0);
     t.file("pol.cbor.sig", &p.1);
     let k = t.file("root.pair", &fixtures::key_file("test-a.pair"));
-    let a = format!("run\n{}\n--policy\n{}\n--root-key\n{}", f.display(), pol.display(), k.display());
+    let a = format!(
+        "run\n{}\n--policy\n{}\n--root-key\n{}",
+        f.display(),
+        pol.display(),
+        k.display()
+    );
     let o = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "loader_child", "--nocapture"])
         .env("SEGL_LIB_CHILD", a)
         .output()
         .unwrap();
-    (o.status.code().unwrap(), String::from_utf8_lossy(&o.stderr).into())
+    (
+        o.status.code().unwrap(),
+        String::from_utf8_lossy(&o.stderr).into(),
+    )
 }
 
 #[test]
 fn lib19_lib21_unknown_signer_and_report() {
     let t = small(1).sign("test-b");
-    let mid = lib("Mid", &format!("{}fn g() -> i32", uses("Small", "1.0", "test-b")), "fn g() -> i32 is\nreturn Small.f()\nend")
-        .needs(&[&t])
-        .sign("test-a");
-    let c = case(&uses("Mid", "1.0", "test-a"), "fn main() is\nassert(Mid.g() == 1)\nend", &[&mid, &t]);
+    let mid = lib(
+        "Mid",
+        &format!("{}fn g() -> i32", uses("Small", "1.0", "test-b")),
+        "fn g() -> i32 is\nreturn Small.f()\nend",
+    )
+    .needs(&[&t])
+    .sign("test-a");
+    let c = case(
+        &uses("Mid", "1.0", "test-a"),
+        "fn main() is\nassert(Mid.g() == 1)\nend",
+        &[&mid, &t],
+    );
     segl_compiler::native::build(&c.ok()).unwrap();
     let app = signed_file(&pack_project(&c.dir, BuildKind::Test).unwrap(), "test-a");
     let source = |p: &(Vec<u8>, Vec<u8>)| {
@@ -1028,16 +1339,29 @@ fn lib19_lib21_unknown_signer_and_report() {
         })
     };
     for out in [check(&app, good()).unwrap(), source(good()).unwrap()] {
-        assert!(!out.contains("dependencies not done") && !out.contains("warning"), "{out}");
+        assert!(
+            !out.contains("dependencies not done") && !out.contains("warning"),
+            "{out}"
+        );
         let said = &out[..out.find("dependency:").unwrap()];
-        assert!(said.contains("dependencies checked: the form of the list and that no listed signer is revoked"), "{out}");
+        assert!(
+            said.contains(
+                "dependencies checked: the form of the list and that no listed signer is revoked"
+            ),
+            "{out}"
+        );
         assert!(said.contains("dependencies not checked: the libraries themselves, their signatures and whether the program was built from them"), "{out}");
     }
     let p = only_a(&[]);
     let warned = |out: &str| {
         let w: Vec<&str> = out.lines().filter(|l| l.starts_with("warning:")).collect();
         assert_eq!(w.len(), 1, "{out}");
-        assert!(w[0].contains("Small") && w[0].contains(&id("test-b")) && w[0].contains("not in the trust policy"), "{out}");
+        assert!(
+            w[0].contains("Small")
+                && w[0].contains(&id("test-b"))
+                && w[0].contains("not in the trust policy"),
+            "{out}"
+        );
     };
     warned(&check(&app, &p).unwrap());
     warned(&source(&p).unwrap());
@@ -1049,7 +1373,10 @@ fn lib19_lib21_unknown_signer_and_report() {
         assert_eq!(code, 0, "{out}");
     }
     let rev = only_a(&["test-b"]);
-    assert_eq!(check(&app, &rev).unwrap_err(), segl_container::Error::Policy);
+    assert_eq!(
+        check(&app, &rev).unwrap_err(),
+        segl_container::Error::Policy
+    );
     assert_eq!(source(&rev).unwrap_err(), segl_container::Error::Policy);
     let (code, out) = loader_says(&c.t, &app, &rev);
     assert!(code == 3 && out.contains("L-POLICY"), "{out}");
@@ -1065,15 +1392,29 @@ fn lib20_lock_shows_new_libraries() {
     let k = c.t.file("k.pair", &fixtures::key_file("test-a.pair"));
     let lock = || {
         let o = Command::new(env!("CARGO_BIN_EXE_seglc"))
-            .arg("lock").arg(&c.dir).arg("--policy").arg(&p).arg("--root-key").arg(&k).arg("--library").arg(&c.libs[0])
-            .output().unwrap();
+            .arg("lock")
+            .arg(&c.dir)
+            .arg("--policy")
+            .arg(&p)
+            .arg("--root-key")
+            .arg(&k)
+            .arg("--library")
+            .arg(&c.libs[0])
+            .output()
+            .unwrap();
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         String::from_utf8(o.stdout).unwrap()
     };
     let first = lock();
-    assert!(first.contains(&format!("new library: Small 1.0.0 signer {}", id("test-b"))), "{first}");
+    assert!(
+        first.contains(&format!("new library: Small 1.0.0 signer {}", id("test-b"))),
+        "{first}"
+    );
     let again = lock();
-    assert!(again.starts_with("wrote") && !again.contains("new library"), "{again}");
+    assert!(
+        again.starts_with("wrote") && !again.contains("new library"),
+        "{again}"
+    );
 }
 
 use segl_compiler::rebuild::{rebuild, rebuild_between, Verdict};
@@ -1082,7 +1423,14 @@ const RB_BODY: &str = "fn main() is\nassert(Small.f() == 1)\nlet _ := Storage.cr
 
 fn rb_case() -> Case {
     let l = small(1).sign("test-b");
-    let c = case(&format!("requires storage.write(area => \"data\")\n{}", uses("Small", "1.0", "test-b")), RB_BODY, &[&l]);
+    let c = case(
+        &format!(
+            "requires storage.write(area => \"data\")\n{}",
+            uses("Small", "1.0", "test-b")
+        ),
+        RB_BODY,
+        &[&l],
+    );
     fs::create_dir(c.dir.join("assets")).unwrap();
     fs::write(c.dir.join("assets/a.txt"), "asset\n").unwrap();
     c
@@ -1098,8 +1446,10 @@ fn rb_app() -> &'static (Vec<u8>, Vec<u8>) {
         (fixtures::signed("test-a", &m, &p), m)
     })
 }
+type Change = dyn Fn(&mut Manifest, &mut Vec<PermissionEntry>, &mut Toolchain, &mut [u8]);
+
 /// The same container with another manifest or payload.
-fn rb_other(change: &dyn Fn(&mut Manifest, &mut Vec<PermissionEntry>, &mut Toolchain, &mut Vec<u8>)) -> Vec<u8> {
+fn rb_other(change: &Change) -> Vec<u8> {
     let (app, m) = rb_app();
     let (_, mut pay) = fixtures::parts(app);
     let mut man = parse_manifest(m, BuildKind::Test).unwrap();
@@ -1107,9 +1457,16 @@ fn rb_other(change: &dyn Fn(&mut Manifest, &mut Vec<PermissionEntry>, &mut Toolc
     let mut tc = toolchain(m).unwrap();
     change(&mut man, &mut perms, &mut tc, &mut pay);
     for f in &mut man.files {
-        f.sha3_512 = segl_container::sha3_512(&pay[f.offset as usize..(f.offset + f.size) as usize]);
+        f.sha3_512 =
+            segl_container::sha3_512(&pay[f.offset as usize..(f.offset + f.size) as usize]);
     }
-    let mb = encode_manifest_tools(&man, &perms, &dependencies(m).unwrap(), man.source_hash, &tc);
+    let mb = encode_manifest_tools(
+        &man,
+        &perms,
+        &dependencies(m).unwrap(),
+        man.source_hash,
+        &tc,
+    );
     fixtures::signed("test-a", &mb, &pay)
 }
 fn rb_run(c: &Case, app: &[u8]) -> (Verdict, String) {
@@ -1123,7 +1480,16 @@ fn rb_cli(c: &Case, app: &[u8]) -> Command {
     c.t.file("p.cbor.sig", &good().1);
     let k = c.t.file("k.pair", &fixtures::key_file("test-a.pair"));
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_seglc"));
-    cmd.arg("rebuild").arg(&c.dir).arg("--container").arg(f).arg("--policy").arg(p).arg("--root-key").arg(k).arg("--library").arg(&c.libs[0]);
+    cmd.arg("rebuild")
+        .arg(&c.dir)
+        .arg("--container")
+        .arg(f)
+        .arg("--policy")
+        .arg(p)
+        .arg("--root-key")
+        .arg(k)
+        .arg("--library")
+        .arg(&c.libs[0]);
     cmd
 }
 fn expect(r: (Verdict, String), v: Verdict, parts: &[&str]) {
@@ -1138,8 +1504,12 @@ fn expect(r: (Verdict, String), v: Verdict, parts: &[&str]) {
         assert!(r.1.contains(p), "{p}: {}", r.1);
     }
 }
-fn flip(man: &mut Manifest, _: &mut Vec<PermissionEntry>, _: &mut Toolchain, pay: &mut Vec<u8>) {
-    let f = man.files.iter().find(|f| f.path.starts_with("builds/")).unwrap();
+fn flip(man: &mut Manifest, _: &mut Vec<PermissionEntry>, _: &mut Toolchain, pay: &mut [u8]) {
+    let f = man
+        .files
+        .iter()
+        .find(|f| f.path.starts_with("builds/"))
+        .unwrap();
     pay[(f.offset + f.size - 1) as usize] ^= 1;
 }
 
@@ -1152,11 +1522,23 @@ fn rb1_identical() {
     assert!(!tools.ld.is_empty() && tools.ld_hash != [0; 64] && tools.runtime != [0; 64]);
     let o = rb_cli(&c, app).output().unwrap();
     let out = String::from_utf8(o.stdout).unwrap();
-    assert_eq!(o.status.code(), Some(0), "{out}{}", String::from_utf8_lossy(&o.stderr));
-    assert!(out.starts_with("identical\n") && out.contains("program sha3_512: "), "{out}");
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{out}{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(
+        out.starts_with("identical\n") && out.contains("program sha3_512: "),
+        "{out}"
+    );
     // Nothing was written or started in the folder.
     assert_eq!(fs::read_dir(&c.dir).unwrap().count(), 5);
-    let o = Command::new(env!("CARGO_BIN_EXE_seglc")).arg("rebuild").arg(&c.dir).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_seglc"))
+        .arg("rebuild")
+        .arg(&c.dir)
+        .output()
+        .unwrap();
     assert_eq!(o.status.code(), Some(2));
 }
 
@@ -1169,7 +1551,11 @@ fn rb2_to_rb5_differences() {
     fs::write(&f, src.replace("\"x\"", "\"y\"")).unwrap();
     let o = rb_cli(&c, app).output().unwrap();
     assert_eq!(o.status.code(), Some(6));
-    expect(rb_run(&c, app), Verdict::Different, &["differs: source", "differs: program"]);
+    expect(
+        rb_run(&c, app),
+        Verdict::Different,
+        &["differs: source", "differs: program"],
+    );
     fs::write(&f, src.replace("assert", "assest")).unwrap();
     expect(rb_run(&c, app), Verdict::Different, &["differs: source"]);
     fs::write(&f, &src).unwrap();
@@ -1182,9 +1568,17 @@ fn rb2_to_rb5_differences() {
 
     let other = small(2).sign("test-b");
     fs::write(&c.libs[0], &other.bytes).unwrap();
-    expect(rb_run(&c, app), Verdict::Different, &["differs: library Small"]);
-    c.set_lock(&lock_text(&[other.dep.clone()]));
-    expect(rb_run(&c, app), Verdict::Different, &["differs: library Small", "differs: program"]);
+    expect(
+        rb_run(&c, app),
+        Verdict::Different,
+        &["differs: library Small"],
+    );
+    c.set_lock(&lock_text(std::slice::from_ref(&other.dep)));
+    expect(
+        rb_run(&c, app),
+        Verdict::Different,
+        &["differs: library Small", "differs: program"],
+    );
 
     let c = rb_case();
     let r = rb_run(&c, &rb_other(&flip));
@@ -1195,7 +1589,11 @@ fn rb2_to_rb5_differences() {
 #[test]
 fn rb6_rb7_other_tools() {
     let c = rb_case();
-    expect(rb_run(&c, &rb_other(&|_, _, t, _| t.segl = "0.0.1".into())), Verdict::Identical, &["seglc"]);
+    expect(
+        rb_run(&c, &rb_other(&|_, _, t, _| t.segl = "0.0.1".into())),
+        Verdict::Identical,
+        &["seglc"],
+    );
     let app = rb_other(&|m, p, t, b| {
         t.segl = "0.0.1".into();
         flip(m, p, t, b);
@@ -1208,13 +1606,23 @@ fn rb6_rb7_other_tools() {
         flip(m, p, t, b);
     });
     expect(rb_run(&c, &app), Verdict::CannotCompare, &["ld"]);
-    expect(rb_run(&c, &rb_other(&|m, p, t, b| {
-        t.tools = None;
-        flip(m, p, t, b);
-    })), Verdict::CannotCompare, &["not recorded"]);
+    expect(
+        rb_run(
+            &c,
+            &rb_other(&|m, p, t, b| {
+                t.tools = None;
+                flip(m, p, t, b);
+            }),
+        ),
+        Verdict::CannotCompare,
+        &["not recorded"],
+    );
 
     // Another linker on this computer.
-    let real = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|p| p.join("ld")).find(|p| p.is_file()).unwrap();
+    let real = std::env::split_paths(&std::env::var_os("PATH").unwrap())
+        .map(|p| p.join("ld"))
+        .find(|p| p.is_file())
+        .unwrap();
     let bin = c.t.0.join("bin");
     fs::create_dir(&bin).unwrap();
     let ld = |more: &str| {
@@ -1222,7 +1630,10 @@ fn rb6_rb7_other_tools() {
         fs::write(bin.join("ld"), format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo other ld 9; exit 0; }}\nexec {} \"$@\" {more}\n", real.display())).unwrap();
         fs::set_permissions(bin.join("ld"), fs::Permissions::from_mode(0o755)).unwrap();
         let o = rb_cli(&c, &rb_app().0).env("PATH", &bin).output().unwrap();
-        (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap())
+        (
+            o.status.code().unwrap(),
+            String::from_utf8(o.stdout).unwrap(),
+        )
     };
     let (code, out) = ld("");
     assert!(code == 0 && out.contains("other ld 9"), "{out}");
@@ -1234,38 +1645,79 @@ fn rb6_rb7_other_tools() {
 fn rb8_changed_during_the_build() {
     let c = rb_case();
     let f = c.t.file("checked.sbx", &rb_app().0);
-    let r = rebuild_between(&c.dir, &f, &given(&c.libs), &|| fs::write(c.dir.join("assets/a.txt"), "late\n").unwrap());
-    expect((r.verdict, r.text), Verdict::CannotCompare, &["changed during"]);
+    let r = rebuild_between(&c.dir, &f, &given(&c.libs), &|| {
+        fs::write(c.dir.join("assets/a.txt"), "late\n").unwrap()
+    });
+    expect(
+        (r.verdict, r.text),
+        Verdict::CannotCompare,
+        &["changed during"],
+    );
 }
 
 #[test]
 fn rb9_independent_of_surroundings() {
     let mut seen = vec![];
-    for (n, user, lang, tz, date) in [("one", "alice", "C", "UTC0", "2001-01-01"), ("second/deeper", "bob", "tr_TR.UTF-8", "JST-9", "2031-06-07")] {
+    for (n, user, lang, tz, date) in [
+        ("one", "alice", "C", "UTC0", "2001-01-01"),
+        ("second/deeper", "bob", "tr_TR.UTF-8", "JST-9", "2031-06-07"),
+    ] {
         let mut c = rb_case();
         let top = c.t.0.join(n);
         fs::create_dir_all(&top).unwrap();
         let dir = top.join("app");
         fs::rename(&c.dir, &dir).unwrap();
         c.dir = dir;
-        for e in ["app.segl", "app.spec.segl", "segl.toml", "segl.lock", "assets/a.txt"] {
-            assert!(Command::new("touch").args(["-d", date]).arg(c.dir.join(e)).status().unwrap().success());
+        for e in [
+            "app.segl",
+            "app.spec.segl",
+            "segl.toml",
+            "segl.lock",
+            "assets/a.txt",
+        ] {
+            assert!(Command::new("touch")
+                .args(["-d", date])
+                .arg(c.dir.join(e))
+                .status()
+                .unwrap()
+                .success());
         }
         let tmp = top.join("tmp");
         fs::create_dir(&tmp).unwrap();
         let set = |cmd: &mut Command| {
-            cmd.env_clear().env("PATH", std::env::var_os("PATH").unwrap()).env("USER", user).env("LOGNAME", user).env("HOME", &top)
-                .env("LANG", lang).env("LC_ALL", lang).env("TZ", tz).env("TMPDIR", &tmp).env("SOURCE_DATE_EPOCH", "12345").env("GNUTARGET", "x").current_dir(&top);
+            cmd.env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap())
+                .env("USER", user)
+                .env("LOGNAME", user)
+                .env("HOME", &top)
+                .env("LANG", lang)
+                .env("LC_ALL", lang)
+                .env("TZ", tz)
+                .env("TMPDIR", &tmp)
+                .env("SOURCE_DATE_EPOCH", "12345")
+                .env("GNUTARGET", "x")
+                .current_dir(&top);
             let o = cmd.output().unwrap();
             assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
             o.stdout
         };
         let result = set(&mut rb_cli(&c, &rb_app().0));
         let mut b = Command::new(env!("CARGO_BIN_EXE_seglc"));
-        b.arg("build").arg(&c.dir).arg("--policy").arg(c.t.0.join("p.cbor")).arg("--root-key").arg(c.t.0.join("k.pair")).arg("--library").arg(&c.libs[0]);
+        b.arg("build")
+            .arg(&c.dir)
+            .arg("--policy")
+            .arg(c.t.0.join("p.cbor"))
+            .arg("--root-key")
+            .arg(c.t.0.join("k.pair"))
+            .arg("--library")
+            .arg(&c.libs[0]);
         set(&mut b);
         assert_eq!(fs::read_dir(&tmp).unwrap().count(), 0);
-        seen.push((fs::read(c.dir.join("app")).unwrap(), fs::read(c.dir.join("app.build")).unwrap(), result));
+        seen.push((
+            fs::read(c.dir.join("app")).unwrap(),
+            fs::read(c.dir.join("app.build")).unwrap(),
+            result,
+        ));
     }
     assert!(seen[0] == seen[1]);
 }
@@ -1273,24 +1725,46 @@ fn rb9_independent_of_surroundings() {
 #[test]
 fn rb10_rb11_manifest_and_refusal() {
     let c = rb_case();
-    let app = rb_other(&|_, p, _, _| p.insert(0, PermissionEntry { id: "console.read".into(), area: None }));
-    expect(rb_run(&c, &app), Verdict::Different, &["differs: permissions"]);
+    let app = rb_other(&|_, p, _, _| {
+        p.insert(
+            0,
+            PermissionEntry {
+                id: "console.read".into(),
+                area: None,
+            },
+        )
+    });
+    expect(
+        rb_run(&c, &app),
+        Verdict::Different,
+        &["differs: permissions"],
+    );
     let mut bad = rb_app().0.clone();
     let n = bad.len() - 1;
     bad[n] ^= 1;
     expect(rb_run(&c, &bad), Verdict::CannotCompare, &["L-HASH"]);
-    expect(rb_run(&c, &fs::read(&c.libs[0]).unwrap()), Verdict::CannotCompare, &[]);
+    expect(
+        rb_run(&c, &fs::read(&c.libs[0]).unwrap()),
+        Verdict::CannotCompare,
+        &[],
+    );
 
     let (_, m) = rb_app();
     let i = m.windows(3).position(|w| w == b"bld").unwrap();
     let mut odd = m.clone();
     odd[i + 2] = b'x';
-    assert_eq!(parse_manifest(&odd, BuildKind::Test).unwrap_err(), segl_container::Error::Manifest);
+    assert_eq!(
+        parse_manifest(&odd, BuildKind::Test).unwrap_err(),
+        segl_container::Error::Manifest
+    );
     let l = small(1).sign("test-b");
     let (lm, _) = fixtures::parts(&l.bytes);
     let man = parse_manifest(&lm, BuildKind::Test).unwrap();
     let with = encode_manifest_tools(&man, &[], &[], man.source_hash, &toolchain(m).unwrap());
-    assert_eq!(parse_manifest(&with, BuildKind::Test).unwrap_err(), segl_container::Error::Manifest);
+    assert_eq!(
+        parse_manifest(&with, BuildKind::Test).unwrap_err(),
+        segl_container::Error::Manifest
+    );
 }
 
 #[test]

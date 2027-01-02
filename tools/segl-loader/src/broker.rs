@@ -162,7 +162,11 @@ impl Head {
         let mut t = [0u8; 8];
         t.copy_from_slice(&b[24..32]);
         let h = Head {
-            op: if (16..=18).contains(&b[4]) { b[4] - BYTES } else { b[4] },
+            op: if (16..=18).contains(&b[4]) {
+                b[4] - BYTES
+            } else {
+                b[4]
+            },
             bytes: (16..=18).contains(&b[4]),
             area: u16_at(8),
             name: u16_at(10),
@@ -273,7 +277,11 @@ fn deadline(ns: u64) -> Instant {
 impl Broker {
     pub fn new(plan: Plan, input: sys::Fd, output: sys::Fd) -> Broker {
         static ALONE: AtomicU32 = AtomicU32::new(0);
-        let tty = if plan.line { sys::terminal(input.as_raw_fd()) } else { None };
+        let tty = if plan.line {
+            sys::terminal(input.as_raw_fd())
+        } else {
+            None
+        };
         Broker {
             tty: tty.map(|t| (t, &ALONE)),
             plan,

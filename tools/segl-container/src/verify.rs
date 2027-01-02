@@ -70,7 +70,15 @@ pub fn verify_library(input: VerifyInput<'_>) -> Result<Verified<'_>> {
 }
 
 /// Checks both parts of one entry against one key pair (`K13`, `K17`, `L14`).
-fn check_entry(e: &Entry, pair: &Pair, purposes: (&str, &str), body: &[u8], kind: BuildKind, registry: &Registry, test_keys: &[TestKey]) -> Result<()> {
+fn check_entry(
+    e: &Entry,
+    pair: &Pair,
+    purposes: (&str, &str),
+    body: &[u8],
+    kind: BuildKind,
+    registry: &Registry,
+    test_keys: &[TestKey],
+) -> Result<()> {
     if e.id != pair.id {
         return Err(Error::Sig);
     }
@@ -82,7 +90,12 @@ fn check_entry(e: &Entry, pair: &Pair, purposes: (&str, &str), body: &[u8], kind
     both_parts(e, pair, &sig, purposes, body)
 }
 
-fn algorithms(pair: &Pair, kind: BuildKind, registry: &Registry, test_keys: &[TestKey]) -> Result<()> {
+fn algorithms(
+    pair: &Pair,
+    kind: BuildKind,
+    registry: &Registry,
+    test_keys: &[TestKey],
+) -> Result<()> {
     let id = upper(&pair.id);
     for (alg, set) in ALGORITHMS {
         if registry.cipher_set(alg) != Some(set) {
@@ -103,11 +116,19 @@ fn algorithms(pair: &Pair, kind: BuildKind, registry: &Registry, test_keys: &[Te
 }
 
 #[cfg(feature = "test-signing")]
-fn both_parts(e: &Entry, pair: &Pair, sig: &openpgp::Signature<'_>, purposes: (&str, &str), body: &[u8]) -> Result<()> {
+fn both_parts(
+    e: &Entry,
+    pair: &Pair,
+    sig: &openpgp::Signature<'_>,
+    purposes: (&str, &str),
+    body: &[u8],
+) -> Result<()> {
     use crate::format::signed_bytes;
     use crate::helper::accepted;
     let digest = sig.digest(&signed_bytes(purposes.0, body))?;
-    if accepted(true, pair.point(), &digest, &sig.value) && accepted(false, &pair.xmss, &signed_bytes(purposes.1, body), &e.xmss) {
+    if accepted(true, pair.point(), &digest, &sig.value)
+        && accepted(false, &pair.xmss, &signed_bytes(purposes.1, body), &e.xmss)
+    {
         Ok(())
     } else {
         Err(Error::Sig)
@@ -116,7 +137,13 @@ fn both_parts(e: &Entry, pair: &Pair, sig: &openpgp::Signature<'_>, purposes: (&
 
 /// `K28`: only the test build has a signature helper in this draft.
 #[cfg(not(feature = "test-signing"))]
-fn both_parts(_: &Entry, _: &Pair, _: &openpgp::Signature<'_>, _: (&str, &str), _: &[u8]) -> Result<()> {
+fn both_parts(
+    _: &Entry,
+    _: &Pair,
+    _: &openpgp::Signature<'_>,
+    _: (&str, &str),
+    _: &[u8],
+) -> Result<()> {
     Err(Error::Sig)
 }
 
@@ -133,13 +160,23 @@ fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<Verified<'
         return Err(Error::Policy);
     }
     let root = Pair::from_file(input.root_key).ok_or(Error::Policy)?;
-    if input.kind == BuildKind::Test && !is_listed_test_key(input.kind, &upper(&root.id), &test_keys) {
+    if input.kind == BuildKind::Test
+        && !is_listed_test_key(input.kind, &upper(&root.id), &test_keys)
+    {
         return Err(Error::Policy);
     }
     algorithms(&root, input.kind, input.registry, &test_keys)?;
     let root_sig = Entry::from_file(input.policy_sig).ok_or(Error::Policy)?;
-    check_entry(&root_sig, &root, (POLICY_ECDSA, POLICY_XMSS), input.policy, input.kind, input.registry, &test_keys)
-        .map_err(|_| Error::Policy)?;
+    check_entry(
+        &root_sig,
+        &root,
+        (POLICY_ECDSA, POLICY_XMSS),
+        input.policy,
+        input.kind,
+        input.registry,
+        &test_keys,
+    )
+    .map_err(|_| Error::Policy)?;
     let policy = parse_policy(input.policy, input.kind)?;
     if policy.purpose != expected_purpose(input.kind) {
         return Err(Error::Policy);
@@ -149,8 +186,20 @@ fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<Verified<'
     let signatures = parse_signatures(input.container, &header)?;
     let mut verified: Vec<(&String, Id)> = Vec::new();
     for e in &signatures {
-        let (name, pair) = policy.keys.iter().find(|(_, p)| p.id == e.id).ok_or(Error::Sig)?;
-        check_entry(e, pair, (CONTAINER_ECDSA, CONTAINER_XMSS), signed, input.kind, input.registry, &test_keys)?;
+        let (name, pair) = policy
+            .keys
+            .iter()
+            .find(|(_, p)| p.id == e.id)
+            .ok_or(Error::Sig)?;
+        check_entry(
+            e,
+            pair,
+            (CONTAINER_ECDSA, CONTAINER_XMSS),
+            signed,
+            input.kind,
+            input.registry,
+            &test_keys,
+        )?;
         verified.push((name, pair.id));
     }
 
@@ -197,13 +246,24 @@ fn verify_inner(input: VerifyInput<'_>, check_target: bool) -> Result<Verified<'
         return Err(Error::Policy);
     }
 
-    let unknown = deps.iter().map(|d| d.signer).filter(|s| !policy.keys.iter().any(|(_, p)| p.id == *s)).collect();
+    let unknown = deps
+        .iter()
+        .map(|d| d.signer)
+        .filter(|s| !policy.keys.iter().any(|(_, p)| p.id == *s))
+        .collect();
     let payload = slice(input.container, header.payload_off, header.payload_len)?;
     let mut files = Vec::new();
     for f in &manifest.files {
         files.push((f.path.clone(), slice(payload, f.offset, f.size)?));
     }
-    Ok(Verified { manifest, manifest_bytes, signers: counted, deps, files, unknown })
+    Ok(Verified {
+        manifest,
+        manifest_bytes,
+        signers: counted,
+        deps,
+        files,
+        unknown,
+    })
 }
 
 fn expected_purpose(kind: BuildKind) -> &'static str {
@@ -225,9 +285,7 @@ fn check_payload(
             return Err(Error::Hash);
         }
         let start = file.offset as usize;
-        let end = start
-            .checked_add(file.size as usize)
-            .ok_or(Error::Hash)?;
+        let end = start.checked_add(file.size as usize).ok_or(Error::Hash)?;
         let bytes = payload.get(start..end).ok_or(Error::Hash)?;
         if crate::sha3_512(bytes) != file.sha3_512 {
             return Err(Error::Hash);

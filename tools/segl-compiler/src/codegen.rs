@@ -723,14 +723,14 @@ impl<'p> C<'_, 'p, '_> {
         let n = self.k(k.nan() as i128);
         self.b.ins().select(nan, n, r)
     }
-    fn to_float(&mut self, k: FloatK, v: Value, signed: bool) -> Value {
+    fn convert_to_float(&mut self, k: FloatK, v: Value, signed: bool) -> Value {
         if signed {
             self.b.ins().fcvt_from_sint(fty(k), v)
         } else {
             self.b.ins().fcvt_from_uint(fty(k), v)
         }
     }
-    fn to_int(&mut self, v: Value, signed: bool) -> Value {
+    fn convert_to_int(&mut self, v: Value, signed: bool) -> Value {
         if signed {
             self.b.ins().fcvt_to_sint_sat(I64, v)
         } else {
@@ -759,8 +759,8 @@ impl<'p> C<'_, 'p, '_> {
             }
             (_, Ty::Float(b)) => {
                 let s = self.g.prog.int_kind(from).ok_or("bad conversion")?.signed();
-                let y = self.to_float(*b, v, s);
-                let back = self.to_int(y, s);
+                let y = self.convert_to_float(*b, v, s);
+                let back = self.convert_to_int(y, s);
                 let same = self.b.ins().icmp(IntCC::Equal, back, v);
                 // Saturation can hide a value that was rounded up past the top.
                 let top = if s {
@@ -778,8 +778,8 @@ impl<'p> C<'_, 'p, '_> {
                 let s = self.g.prog.int_kind(to).ok_or("bad conversion")?.signed();
                 let (lo, hi) = self.g.prog.bounds(to).ok_or("bad conversion")?;
                 let x = self.unpack(*a, v);
-                let y = self.to_int(x, s);
-                let back = self.to_float(*a, y, s);
+                let y = self.convert_to_int(x, s);
+                let back = self.convert_to_float(*a, y, s);
                 let same = self.b.ins().fcmp(FloatCC::Equal, x, back);
                 let top = if s {
                     9223372036854775808.0
@@ -933,7 +933,9 @@ impl<'p> C<'_, 'p, '_> {
             IoOp::Write => &[DATA, WAIT],
             IoOp::ReadLine | IoOp::ReadSecret => &[LIMIT, WAIT],
             IoOp::Read | IoOp::ReadBytes => &[NAME, LIMIT, WAIT],
-            IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => &[NAME, DATA, WAIT],
+            IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => {
+                &[NAME, DATA, WAIT]
+            }
             IoOp::Crypto(_) => &[],
             IoOp::TestInput => &[DATA],
             IoOp::TestOutput => &[],
@@ -1433,7 +1435,12 @@ impl<'p> C<'_, 'p, '_> {
         if let Some(x) = self.g.prog.secret(t).cloned() {
             let (ap, an, bp, bn) = if matches!(x, Ty::String | Ty::Vec(_)) {
                 let sz = self.g.prog.elem(&x).map_or(1, |e| self.g.size(&e));
-                let (ap, an, bp, bn) = (self.load(a, 0), self.load(a, 8), self.load(b, 0), self.load(b, 8));
+                let (ap, an, bp, bn) = (
+                    self.load(a, 0),
+                    self.load(a, 8),
+                    self.load(b, 0),
+                    self.load(b, 8),
+                );
                 let an = self.b.ins().imul_imm_s(an, sz);
                 let bn = self.b.ins().imul_imm_s(bn, sz);
                 (ap, an, bp, bn)

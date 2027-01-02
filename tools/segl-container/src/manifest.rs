@@ -1,4 +1,7 @@
-use crate::cbor::{encode_array_header, encode_bytes, encode_map_header, encode_text, encode_uint, map_get, require_keys, Decoder};
+use crate::cbor::{
+    encode_array_header, encode_bytes, encode_map_header, encode_text, encode_uint, map_get,
+    require_keys, Decoder,
+};
 use crate::error::{Error, Result};
 use crate::registry::BuildKind;
 
@@ -33,7 +36,13 @@ pub fn encode_manifest(m: &Manifest, permissions_empty: bool) -> Vec<u8> {
     encode_manifest_for(m, permissions_empty, [0u8; 64], crate::VERSION, "none")
 }
 
-pub fn encode_manifest_for(m: &Manifest, permissions_empty: bool, hash: [u8; 64], segl: &str, backend: &str) -> Vec<u8> {
+pub fn encode_manifest_for(
+    m: &Manifest,
+    permissions_empty: bool,
+    hash: [u8; 64],
+    segl: &str,
+    backend: &str,
+) -> Vec<u8> {
     let _ = permissions_empty;
     encode_manifest_with(m, &[], hash, segl, backend)
 }
@@ -45,7 +54,13 @@ pub struct PermissionEntry {
     pub area: Option<String>,
 }
 
-pub fn encode_manifest_with(m: &Manifest, permissions: &[PermissionEntry], hash: [u8; 64], segl: &str, backend: &str) -> Vec<u8> {
+pub fn encode_manifest_with(
+    m: &Manifest,
+    permissions: &[PermissionEntry],
+    hash: [u8; 64],
+    segl: &str,
+    backend: &str,
+) -> Vec<u8> {
     encode_manifest_deps(m, permissions, &[], hash, segl, backend)
 }
 
@@ -58,8 +73,25 @@ pub struct DepEntry {
     pub signer: [u8; 64],
 }
 
-pub fn encode_manifest_deps(m: &Manifest, permissions: &[PermissionEntry], deps: &[DepEntry], hash: [u8; 64], segl: &str, backend: &str) -> Vec<u8> {
-    encode_manifest_tools(m, permissions, deps, hash, &Toolchain { segl: segl.into(), backend: backend.into(), tools: None })
+pub fn encode_manifest_deps(
+    m: &Manifest,
+    permissions: &[PermissionEntry],
+    deps: &[DepEntry],
+    hash: [u8; 64],
+    segl: &str,
+    backend: &str,
+) -> Vec<u8> {
+    encode_manifest_tools(
+        m,
+        permissions,
+        deps,
+        hash,
+        &Toolchain {
+            segl: segl.into(),
+            backend: backend.into(),
+            tools: None,
+        },
+    )
 }
 
 /// `toolchain` of a manifest (`N15`, `N18`).
@@ -77,7 +109,13 @@ pub struct Tools {
     pub ld_hash: [u8; 64],
 }
 
-pub fn encode_manifest_tools(m: &Manifest, permissions: &[PermissionEntry], deps: &[DepEntry], hash: [u8; 64], tc: &Toolchain) -> Vec<u8> {
+pub fn encode_manifest_tools(
+    m: &Manifest,
+    permissions: &[PermissionEntry],
+    deps: &[DepEntry],
+    hash: [u8; 64],
+    tc: &Toolchain,
+) -> Vec<u8> {
     let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     pairs.push(text_pair("format", "segl-manifest-2"));
     pairs.push(text_pair("purpose", &m.purpose));
@@ -136,10 +174,7 @@ pub fn encode_manifest_tools(m: &Manifest, permissions: &[PermissionEntry], deps
         encode_array_header(&mut v, m.builds.len() as u64);
         for b in &m.builds {
             let mut inner = Vec::new();
-            let mut bp = vec![
-                text_pair("path", &b.path),
-                text_pair("target", &b.target),
-            ];
+            let mut bp = vec![text_pair("path", &b.path), text_pair("target", &b.target)];
             bp.sort_by(|a, b| a.0.cmp(&b.0));
             encode_map_header(&mut inner, bp.len() as u64);
             for (k, val) in bp {
@@ -460,7 +495,11 @@ fn toolchain_keys(bytes: &[u8], keys: &[(String, usize)]) -> Result<Vec<(String,
     let mut dec = Decoder::new(bytes);
     dec.seek(pos)?;
     let inner = dec.map_start()?;
-    require_keys(&inner, &["segl", "backend"], &["runtime_sha3_512", "ld", "ld_sha3_512"])?;
+    require_keys(
+        &inner,
+        &["segl", "backend"],
+        &["runtime_sha3_512", "ld", "ld_sha3_512"],
+    )?;
     Ok(inner)
 }
 
@@ -473,18 +512,32 @@ fn read_tools(bytes: &[u8], inner: &[(String, usize)]) -> Result<Option<Tools>> 
     if inner.len() == 2 {
         return Ok(None);
     }
-    let digest = |k: &str| -> Result<[u8; 64]> { read_digest(bytes, inner, k)?.try_into().map_err(|_| Error::Manifest) };
+    let digest = |k: &str| -> Result<[u8; 64]> {
+        read_digest(bytes, inner, k)?
+            .try_into()
+            .map_err(|_| Error::Manifest)
+    };
     let ld = read_text(bytes, inner, "ld")?;
     if !crate::build_record::ld_ok(&ld) {
         return Err(Error::Manifest);
     }
-    Ok(Some(Tools { runtime: digest("runtime_sha3_512")?, ld, ld_hash: digest("ld_sha3_512")? }))
+    Ok(Some(Tools {
+        runtime: digest("runtime_sha3_512")?,
+        ld,
+        ld_hash: digest("ld_sha3_512")?,
+    }))
 }
 
 pub fn toolchain(bytes: &[u8]) -> Result<Toolchain> {
-    let keys = Decoder::new(bytes).map_start().map_err(|_| Error::Manifest)?;
+    let keys = Decoder::new(bytes)
+        .map_start()
+        .map_err(|_| Error::Manifest)?;
     let inner = toolchain_keys(bytes, &keys)?;
-    Ok(Toolchain { segl: read_text(bytes, &inner, "segl")?, backend: read_text(bytes, &inner, "backend")?, tools: read_tools(bytes, &inner)? })
+    Ok(Toolchain {
+        segl: read_text(bytes, &inner, "segl")?,
+        backend: read_text(bytes, &inner, "backend")?,
+        tools: read_tools(bytes, &inner)?,
+    })
 }
 
 fn read_text_at(bytes: &[u8], pos: usize) -> Result<String> {
@@ -499,7 +552,7 @@ fn read_uint_at(bytes: &[u8], pos: usize) -> Result<u64> {
     dec.uint()
 }
 
-fn read_bytes_at<'a>(bytes: &'a [u8], pos: usize) -> Result<&'a [u8]> {
+fn read_bytes_at(bytes: &[u8], pos: usize) -> Result<&[u8]> {
     let mut dec = Decoder::new(bytes);
     dec.seek(pos)?;
     dec.bytes()
@@ -558,13 +611,19 @@ fn read_deps(bytes: &[u8], keys: &[(String, usize)]) -> Result<Vec<DepEntry>> {
     let mut out: Vec<DepEntry> = Vec::new();
     for _ in 0..n {
         let inner = dec.map_start()?;
-        require_keys(&inner, &["name", "version", "manifest_sha3_512", "signer"], &[])?;
+        require_keys(
+            &inner,
+            &["name", "version", "manifest_sha3_512", "signer"],
+            &[],
+        )?;
         let name = read_text(bytes, &inner, "name")?;
         if !valid_name(&name) || out.last().is_some_and(|p| p.name >= name) {
             return Err(Error::Manifest);
         }
         let digest = |k: &str| -> Result<[u8; 64]> {
-            read_digest(bytes, &inner, k)?.try_into().map_err(|_| Error::Manifest)
+            read_digest(bytes, &inner, k)?
+                .try_into()
+                .map_err(|_| Error::Manifest)
         };
         out.push(DepEntry {
             name,
@@ -578,7 +637,9 @@ fn read_deps(bytes: &[u8], keys: &[(String, usize)]) -> Result<Vec<DepEntry>> {
 
 /// The dependencies of a manifest (`N17`).
 pub fn dependencies(bytes: &[u8]) -> Result<Vec<DepEntry>> {
-    let keys = Decoder::new(bytes).map_start().map_err(|_| Error::Manifest)?;
+    let keys = Decoder::new(bytes)
+        .map_start()
+        .map_err(|_| Error::Manifest)?;
     read_deps(bytes, &keys).map_err(|_| Error::Manifest)
 }
 

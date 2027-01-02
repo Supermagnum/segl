@@ -50,7 +50,9 @@ fn locate(name: &str) -> PathBuf {
 fn read_pinned(path: &Path, digest: &Id) -> Result<Vec<u8>, HelperError> {
     let f = std::fs::File::open(path).map_err(|_| HelperError::Missing)?;
     let mut b = Vec::new();
-    f.take(MAX_PROGRAM + 1).read_to_end(&mut b).map_err(|_| HelperError::Missing)?;
+    f.take(MAX_PROGRAM + 1)
+        .read_to_end(&mut b)
+        .map_err(|_| HelperError::Missing)?;
     if b.len() as u64 > MAX_PROGRAM || sha3_512(&[&b]) != *digest {
         return Err(HelperError::Replaced);
     }
@@ -87,12 +89,22 @@ impl Helper {
     pub fn open(path: &Path) -> Result<Helper, HelperError> {
         let b = read_pinned(path, &HELPER_DIGEST)?;
         let (file, path) = segl_loader::sealed_program(&b).ok_or(HelperError::Start)?;
-        Ok(Helper { _file: Some(file), path, limit: LIMIT, sandbox: true })
+        Ok(Helper {
+            _file: Some(file),
+            path,
+            limit: LIMIT,
+            sandbox: true,
+        })
     }
 
     #[cfg(test)]
     pub fn stand_in(path: &Path, limit: Duration, sandbox: bool) -> Helper {
-        Helper { _file: None, path: path.to_str().unwrap().into(), limit, sandbox }
+        Helper {
+            _file: None,
+            path: path.to_str().unwrap().into(),
+            limit,
+            sandbox,
+        }
     }
 
     pub fn ecdsa(&self, point: &[u8], digest: &[u8], sig: &[u8]) -> Result<bool, HelperError> {
@@ -153,7 +165,11 @@ impl Helper {
         }
         std::thread::spawn(move || input.write_all(&req));
         let got = next()?;
-        let verdict = answer(&got).ok_or(if got.is_empty() { HelperError::Crashed } else { HelperError::BadAnswer })?;
+        let verdict = answer(&got).ok_or(if got.is_empty() {
+            HelperError::Crashed
+        } else {
+            HelperError::BadAnswer
+        })?;
         loop {
             match child.try_wait().map_err(|_| HelperError::Crashed)? {
                 Some(s) if s.success() => return Ok(verdict),
@@ -167,7 +183,12 @@ impl Helper {
 
 fn shared() -> Option<&'static Helper> {
     static H: OnceLock<Option<Helper>> = OnceLock::new();
-    H.get_or_init(|| Helper::open(&locate("segl-crypto-helper")).map_err(|e| eprintln!("signature helper unavailable: {e:?}")).ok()).as_ref()
+    H.get_or_init(|| {
+        Helper::open(&locate("segl-crypto-helper"))
+            .map_err(|e| eprintln!("signature helper unavailable: {e:?}"))
+            .ok()
+    })
+    .as_ref()
 }
 
 /// Whether the helper accepted exactly these inputs. Any failure is `false`.
@@ -180,7 +201,11 @@ pub fn accepted(ecdsa: bool, key: &[u8], msg: &[u8], sig: &[u8]) -> bool {
         return true;
     }
     let Some(h) = shared() else { return false };
-    let r = if ecdsa { h.ecdsa(key, msg, sig) } else { h.xmss(key, msg, sig) };
+    let r = if ecdsa {
+        h.ecdsa(key, msg, sig)
+    } else {
+        h.xmss(key, msg, sig)
+    };
     match r {
         Ok(true) => {
             if let Ok(mut s) = seen.lock() {
@@ -202,11 +227,21 @@ pub fn accepted(ecdsa: bool, key: &[u8], msg: &[u8], sig: &[u8]) -> bool {
 pub fn run_signer(args: &[&str], input: &[u8]) -> Result<(i32, Vec<u8>, String), HelperError> {
     let b = read_pinned(&locate("segl-test-signer"), &SIGNER_DIGEST)?;
     let (_file, path) = segl_loader::sealed_program(&b).ok_or(HelperError::Start)?;
-    let mut c = spawn(Command::new(path).args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()))
-        .map_err(|_| HelperError::Start)?;
+    let mut c = spawn(
+        Command::new(path)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .map_err(|_| HelperError::Start)?;
     let mut i = c.stdin.take().ok_or(HelperError::Start)?;
     let data = input.to_vec();
     std::thread::spawn(move || i.write_all(&data));
     let o = c.wait_with_output().map_err(|_| HelperError::Crashed)?;
-    Ok((o.status.code().unwrap_or(5), o.stdout, String::from_utf8_lossy(&o.stderr).into()))
+    Ok((
+        o.status.code().unwrap_or(5),
+        o.stdout,
+        String::from_utf8_lossy(&o.stderr).into(),
+    ))
 }

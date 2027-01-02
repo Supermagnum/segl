@@ -14,7 +14,8 @@ pub fn embedded_test_keys() -> Result<Vec<TestKey>> {
 }
 
 pub fn parse_test_keys(text: &str) -> Result<Vec<TestKey>> {
-    crate::format::parse_test_keys(text).ok_or_else(|| crate::Error::Internal("bad test key list".into()))
+    crate::format::parse_test_keys(text)
+        .ok_or_else(|| crate::Error::Internal("bad test key list".into()))
 }
 
 pub fn is_listed_test_key(kind: BuildKind, key_id: &str, keys: &[TestKey]) -> bool {

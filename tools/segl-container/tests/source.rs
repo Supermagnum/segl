@@ -67,7 +67,6 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-
 struct Fixture {
     dir: PathBuf,
     container: PathBuf,
@@ -94,8 +93,9 @@ fn make_fixture_with(name: &str, with_assets: bool) -> Fixture {
     let secret = load_secret_key(key.id.as_bytes());
     let data = fs::read(&packed).unwrap();
     let header = parse_header(&data).unwrap();
-    let manifest =
-        data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize].to_vec();
+    let manifest = data
+        [header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize]
+        .to_vec();
     let sig = sign_c(&secret, &data, &manifest);
     let signed = attach_raw(&data, &manifest, &[sig]);
     fs::write(&packed, signed).unwrap();
@@ -155,12 +155,23 @@ fn snapshot_inner(root: &Path, path: &Path, out: &mut BTreeMap<String, Vec<u8>>)
         return;
     }
     if meta.file_type().is_symlink() {
-        let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
-        out.insert(rel, format!("link:{}", fs::read_link(path).unwrap().display()).into_bytes());
+        let rel = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        out.insert(
+            rel,
+            format!("link:{}", fs::read_link(path).unwrap().display()).into_bytes(),
+        );
         return;
     }
     if meta.is_file() && path != root {
-        let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        let rel = path
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         out.insert(rel, fs::read(path).unwrap());
     }
 }
@@ -199,7 +210,10 @@ fn vs3_toml_byte() {
     let mut data = fs::read(&path).unwrap();
     data[0] ^= 1;
     fs::write(&path, data).unwrap();
-    assert!(matches!(check_source(&fx, BuildKind::Test).unwrap_err(), Error::Source { .. }));
+    assert!(matches!(
+        check_source(&fx, BuildKind::Test).unwrap_err(),
+        Error::Source { .. }
+    ));
 }
 
 #[test]
@@ -229,7 +243,10 @@ fn vs6_swapped_files() {
     let body = fs::read(fx.dir.join("step_counter.segl")).unwrap();
     fs::write(fx.dir.join("step_counter.spec.segl"), body).unwrap();
     fs::write(fx.dir.join("step_counter.segl"), spec).unwrap();
-    assert!(matches!(check_source(&fx, BuildKind::Test).unwrap_err(), Error::Source { .. }));
+    assert!(matches!(
+        check_source(&fx, BuildKind::Test).unwrap_err(),
+        Error::Source { .. }
+    ));
 }
 
 #[test]
@@ -238,14 +255,20 @@ fn vs7_crlf() {
     let path = fx.dir.join("step_counter.segl");
     let text = fs::read_to_string(&path).unwrap().replace('\n', "\r\n");
     fs::write(&path, text).unwrap();
-    assert!(matches!(check_source(&fx, BuildKind::Test).unwrap_err(), Error::Source { .. }));
+    assert!(matches!(
+        check_source(&fx, BuildKind::Test).unwrap_err(),
+        Error::Source { .. }
+    ));
 }
 
 #[test]
 fn vs8_symlink() {
     let fx = make_fixture("vs8");
     symlink("step_counter.segl", fx.dir.join("tests/link.segl")).unwrap();
-    assert!(matches!(check_source(&fx, BuildKind::Test).unwrap_err(), Error::Source { .. }));
+    assert!(matches!(
+        check_source(&fx, BuildKind::Test).unwrap_err(),
+        Error::Source { .. }
+    ));
 }
 
 #[test]
@@ -285,7 +308,10 @@ fn vs10_changed_container() {
 #[test]
 fn vs11_test_container_in_release() {
     let fx = make_fixture("vs11");
-    assert_eq!(check_source(&fx, BuildKind::Release).unwrap_err(), Error::Sig);
+    assert_eq!(
+        check_source(&fx, BuildKind::Release).unwrap_err(),
+        Error::Sig
+    );
 }
 
 #[test]
@@ -300,10 +326,7 @@ fn vs12_folder_unchanged() {
 #[test]
 fn vs13_unknown_host_needs_target() {
     assert!(default_target_for_arch("sparc").is_err());
-    assert_eq!(
-        default_target_for_arch("sparc").unwrap_err().exit_code(),
-        2
-    );
+    assert_eq!(default_target_for_arch("sparc").unwrap_err().exit_code(), 2);
 }
 
 #[test]

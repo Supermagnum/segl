@@ -32,7 +32,6 @@ requires console.read
 requires storage.read(area => \"data\")
 requires storage.write(area => \"data\")";
 
-
 const LIB: &str = r#"
 fn bytes(r: Result<Vec<u8>, Crypto_Error>) -> Vec<u8> is
    match r is
@@ -206,14 +205,30 @@ end
 impl Tmp {
     fn new(req: &str, body: &str) -> Tmp {
         static N: AtomicUsize = AtomicUsize::new(0);
-        let top = std::env::temp_dir().join(format!("seglc-crypto-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+        let top = std::env::temp_dir().join(format!(
+            "seglc-crypto-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
         let d = top.join("first_program");
         fs::create_dir_all(&d).unwrap();
         fs::create_dir_all(top.join("data")).unwrap();
         fs::create_dir_all(top.join("tmp")).unwrap();
-        fs::write(d.join("segl.toml"), "kind = \"program\"\ntargets = [\"linux-x86_64\"]\n").unwrap();
-        fs::write(d.join("first_program.spec.segl"), format!("container First_Program version 1.0.0\nprofile server\n{req}\nend\n")).unwrap();
-        fs::write(d.join("first_program.segl"), format!("container body First_Program\n{body}\nend\n")).unwrap();
+        fs::write(
+            d.join("segl.toml"),
+            "kind = \"program\"\ntargets = [\"linux-x86_64\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            d.join("first_program.spec.segl"),
+            format!("container First_Program version 1.0.0\nprofile server\n{req}\nend\n"),
+        )
+        .unwrap();
+        fs::write(
+            d.join("first_program.segl"),
+            format!("container body First_Program\n{body}\nend\n"),
+        )
+        .unwrap();
         Tmp(top)
     }
     fn main(body: &str) -> Tmp {
@@ -252,7 +267,8 @@ impl Tmp {
     /// Exit code and everything printed, or `None` without a sandbox.
     fn finish(&self, mut c: Child) -> Option<(i32, String)> {
         c.wait().unwrap();
-        let all = fs::read_to_string(self.0.join("out")).unwrap() + &fs::read_to_string(self.0.join("err")).unwrap();
+        let all = fs::read_to_string(self.0.join("out")).unwrap()
+            + &fs::read_to_string(self.0.join("err")).unwrap();
         let code = fs::read_to_string(self.0.join("code")).unwrap_or_else(|_| panic!("{all}"));
         if code.starts_with("NOT RUN") {
             let _ = writeln!(std::io::stderr(), "{code}");
@@ -270,13 +286,21 @@ const GRANTS: &str = "crypto.use,console.write,console.read,storage.read=data,st
 /// Only does something when `start` started it.
 #[test]
 fn child_run() {
-    let Some(top) = std::env::var_os("SEGL_CRYPTO_CHILD").map(PathBuf::from) else { return };
+    let Some(top) = std::env::var_os("SEGL_CRYPTO_CHILD").map(PathBuf::from) else {
+        return;
+    };
     let gs: Vec<segl_loader::Grant> = std::env::var("SEGL_CRYPTO_GRANTS")
         .unwrap()
         .split(',')
         .map(|g| match g.split_once('=') {
-            Some((id, a)) => segl_loader::Grant { id: id.into(), args: vec![("area".into(), Some(a.into()))] },
-            None => segl_loader::Grant { id: g.into(), args: vec![] },
+            Some((id, a)) => segl_loader::Grant {
+                id: id.into(),
+                args: vec![("area".into(), Some(a.into()))],
+            },
+            None => segl_loader::Grant {
+                id: g.into(),
+                args: vec![],
+            },
         })
         .collect();
     let mut areas = vec![];
@@ -295,7 +319,13 @@ fn child_run() {
         builds: 1,
         program: fs::read(top.join("first_program/first_program")).unwrap(),
     };
-    let r = segl_loader::load_crypto(b"", |_| Ok(a), &areas, &|| (), &segl_container::helper::crypto_broker);
+    let r = segl_loader::load_crypto(
+        b"",
+        |_| Ok(a),
+        &areas,
+        &|| (),
+        &segl_container::helper::crypto_broker,
+    );
     let code = match r {
         Ok(o) => {
             let (c, m) = o.report();
@@ -314,13 +344,20 @@ fn agree(t: &Tmp) {
         assert!(r.fault.is_none(), "{:?}", r.fault);
     }
     assert_eq!(run_main(&p).unwrap(), End::Normal);
-    let mut es: Vec<Entry> = (0..p.functions.len()).filter(|&i| p.functions[i].kind == FnKind::Test).map(Entry).collect();
+    let mut es: Vec<Entry> = (0..p.functions.len())
+        .filter(|&i| p.functions[i].kind == FnKind::Test)
+        .map(Entry)
+        .collect();
     es.push(Entry(p.main.unwrap()));
     let exe = t.0.join("tests");
     link_tests(&p, &es, &exe).unwrap();
     for i in 0..es.len() {
         let o = common::start(Command::new(&exe).arg(i.to_string())).unwrap();
-        assert!(o.status.success() && o.stderr.is_empty(), "{i}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            o.status.success() && o.stderr.is_empty(),
+            "{i}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
     }
 }
 
@@ -378,24 +415,65 @@ end"#
 #[test]
 fn cr6_misuse_is_refused() {
     Tmp::new("", "fn main() is\nlet _ := Crypto.new_key()\nend").refused("E0601");
-    Tmp::new("requires console.write", "fn main() is\nlet _ := Crypto.random_bytes(4)\nend").refused("E0601");
+    Tmp::new(
+        "requires console.write",
+        "fn main() is\nlet _ := Crypto.random_bytes(4)\nend",
+    )
+    .refused("E0601");
     Tmp::new("requires crypto.use(a => 1)", "fn main() is\nend").refused("E0604");
-    Tmp::new("requires crypto.use\nrequires crypto.use", "fn main() is\nend").refused("E0102");
+    Tmp::new(
+        "requires crypto.use\nrequires crypto.use",
+        "fn main() is\nend",
+    )
+    .refused("E0102");
     Tmp::new("requires crypto.use.use", "fn main() is\nend").refused("E0001");
     for (body, code) in [
-        ("fn f(p: Password_Key) -> Seal_Key is\nreturn p\nend", "E0201"),
-        ("fn f(s: Secret<Vec<u8>>) is\nlet _ := Crypto.seal(&s, \"x\", \"c\")\nend", "E0201"),
-        ("fn f(k: Seal_Key) is\nlet _ := Crypto.seal(k, \"x\", \"c\")\nend", "E0201"),
-        ("fn f(k: Seal_Key) is\nlet _ := Crypto.seal(&k, 5, \"c\")\nend", "E0201"),
-        ("fn f(k: Seal_Key, p: Password_Key) is\nlet _ := Crypto.seal_key(&k, &p, \"c\")\nend", "E0201"),
-        ("fn f(k: Seal_Key, s: Secret<String>) is\nlet _ := Crypto.seal(&k, &s, \"c\")\nend", "E0305"),
-        ("fn f(k: Seal_Key, s: Secret<String>) is\nlet _ := Crypto.seal(&k, \"x\", s)\nend", "E0305"),
-        ("fn f(v: Vec<u8>) is\nlet _ := Crypto.key_from_password(\"x\", &v)\nend", "E0201"),
-        ("fn f(a: Seal_Key, b: Seal_Key) -> bool is\nreturn a == b\nend", "E0201"),
+        (
+            "fn f(p: Password_Key) -> Seal_Key is\nreturn p\nend",
+            "E0201",
+        ),
+        (
+            "fn f(s: Secret<Vec<u8>>) is\nlet _ := Crypto.seal(&s, \"x\", \"c\")\nend",
+            "E0201",
+        ),
+        (
+            "fn f(k: Seal_Key) is\nlet _ := Crypto.seal(k, \"x\", \"c\")\nend",
+            "E0201",
+        ),
+        (
+            "fn f(k: Seal_Key) is\nlet _ := Crypto.seal(&k, 5, \"c\")\nend",
+            "E0201",
+        ),
+        (
+            "fn f(k: Seal_Key, p: Password_Key) is\nlet _ := Crypto.seal_key(&k, &p, \"c\")\nend",
+            "E0201",
+        ),
+        (
+            "fn f(k: Seal_Key, s: Secret<String>) is\nlet _ := Crypto.seal(&k, &s, \"c\")\nend",
+            "E0305",
+        ),
+        (
+            "fn f(k: Seal_Key, s: Secret<String>) is\nlet _ := Crypto.seal(&k, \"x\", s)\nend",
+            "E0305",
+        ),
+        (
+            "fn f(v: Vec<u8>) is\nlet _ := Crypto.key_from_password(\"x\", &v)\nend",
+            "E0201",
+        ),
+        (
+            "fn f(a: Seal_Key, b: Seal_Key) -> bool is\nreturn a == b\nend",
+            "E0201",
+        ),
         ("fn f(a: Secret<Seal_Key>) is\nend", "E0201"),
         ("fn f(a: Seal_Key) is\nlet s := Secret.new(a)\nend", "E0201"),
-        ("fn f(a: Seal_Key) is\nlet s := String.from(a)\nend", "E0305"),
-        ("fn f(a: Seal_Key) is\nlet _ := Storage.create_bytes(\"data\", \"a\", &a, 1s)\nend", "E0305"),
+        (
+            "fn f(a: Seal_Key) is\nlet s := String.from(a)\nend",
+            "E0305",
+        ),
+        (
+            "fn f(a: Seal_Key) is\nlet _ := Storage.create_bytes(\"data\", \"a\", &a, 1s)\nend",
+            "E0305",
+        ),
         ("fn f(a: Seal_Key) is\nlet s := a.0\nend", "E0201"),
         ("fn f(a: Seal_Key) is\nlet b := a\nlet c := a\nend", "E0301"),
         ("fn f(a: Crypto) is\nend", "E0201"),
@@ -404,16 +482,26 @@ fn cr6_misuse_is_refused() {
         ("fn f() is\nlet e := Refused\nend", "E0101"),
         ("type Seal_Key is range 0 .. 3", "E0102"),
         ("impl Copy for Seal_Key\nend", "E0201"),
-        ("fn h() -> bool is\nreturn Crypto.new_key().is_ok()\nend\nfn f()\npre h()\nis\nend", "E0401"),
+        (
+            "fn h() -> bool is\nreturn Crypto.new_key().is_ok()\nend\nfn f()\npre h()\nis\nend",
+            "E0401",
+        ),
     ] {
         let t = Tmp::new(ALL, &format!("fn main() is\nend\n{body}"));
         let e = lower_path(&t.dir()).expect_err(body);
-        assert!(e.iter().any(|e| e.code == code), "{body}: want {code}: {e:?}");
+        assert!(
+            e.iter().any(|e| e.code == code),
+            "{body}: want {code}: {e:?}"
+        );
     }
 }
 
 fn insts(p: &mut Program) -> impl Iterator<Item = &mut InstKind> {
-    p.functions.iter_mut().flat_map(|f| &mut f.blocks).flat_map(|b| &mut b.insts).map(|i| &mut i.kind)
+    p.functions
+        .iter_mut()
+        .flat_map(|f| &mut f.blocks)
+        .flat_map(|b| &mut b.insts)
+        .map(|i| &mut i.kind)
 }
 
 #[test]
@@ -422,7 +510,11 @@ fn cr6_checkers_guard_keys() {
     let swap = |from: IoOp, to: IoOp| {
         let mut p = good.clone();
         for i in insts(&mut p) {
-            if let InstKind::Call { callee: Callee::Sys(Sys::Io(op, _)), .. } = i {
+            if let InstKind::Call {
+                callee: Callee::Sys(Sys::Io(op, _)),
+                ..
+            } = i
+            {
                 if *op == from {
                     *op = to;
                 }
@@ -433,9 +525,18 @@ fn cr6_checkers_guard_keys() {
         assert!(check_own(&p).is_err());
         assert!(recheck(&p).is_err());
     };
-    swap(IoOp::Crypto(Crypt::Open(false, Content::Secret)), IoOp::Crypto(Crypt::Open(false, Content::Text)));
-    swap(IoOp::Crypto(Crypt::Open(false, Content::Secret)), IoOp::Crypto(Crypt::Open(true, Content::Secret)));
-    swap(IoOp::Crypto(Crypt::Seal(false, Content::Secret)), IoOp::Crypto(Crypt::Seal(false, Content::Text)));
+    swap(
+        IoOp::Crypto(Crypt::Open(false, Content::Secret)),
+        IoOp::Crypto(Crypt::Open(false, Content::Text)),
+    );
+    swap(
+        IoOp::Crypto(Crypt::Open(false, Content::Secret)),
+        IoOp::Crypto(Crypt::Open(true, Content::Secret)),
+    );
+    swap(
+        IoOp::Crypto(Crypt::Seal(false, Content::Secret)),
+        IoOp::Crypto(Crypt::Seal(false, Content::Text)),
+    );
     let mut p = good.clone();
     p.shared.permissions.retain(|g| g.id != "crypto.use");
     assert!(check_sir(&p).is_err() && recheck(&p).is_err());
@@ -447,17 +548,30 @@ fn has(b: &[u8], x: &[u8]) -> bool {
 
 #[test]
 fn built_program_uses_the_real_broker() {
-    let t = Tmp::new(ALL, &format!("{LIB}{ROUND}\nfn main() is\nround()\nlet _ := Console.write(\"finished\", 5s)\nend"));
+    let t = Tmp::new(
+        ALL,
+        &format!(
+            "{LIB}{ROUND}\nfn main() is\nround()\nlet _ := Console.write(\"finished\", 5s)\nend"
+        ),
+    );
     let exe = fs::read(t.build()).unwrap();
     // CR-11.
     assert!(!has(&exe, b"FAKE-NOT-ENCRYPTED"));
-    let packed = fs::read(segl_container::pack::pack_project(&t.dir(), segl_container::BuildKind::Test).unwrap()).unwrap();
+    let packed = fs::read(
+        segl_container::pack::pack_project(&t.dir(), segl_container::BuildKind::Test).unwrap(),
+    )
+    .unwrap();
     let (m, _) = fixtures::parts(&packed);
-    assert!(segl_container::manifest::permissions(&m).unwrap().iter().any(|p| p.id == "crypto.use"));
+    assert!(segl_container::manifest::permissions(&m)
+        .unwrap()
+        .iter()
+        .any(|p| p.id == "crypto.use"));
     if let Some((c, out)) = t.run(GRANTS, b"") {
         assert_eq!(c, 0, "{out}");
         assert!(out.contains("| finished"));
-        assert!(fs::read(t.0.join("data/note")).unwrap().starts_with(b"SEGLCRY1"));
+        assert!(fs::read(t.0.join("data/note"))
+            .unwrap()
+            .starts_with(b"SEGLCRY1"));
     }
     let t = Tmp::new("requires crypto.use", "channel C: i32 capacity 2\ntask A is\nfor i in 1 .. 20 loop\nassert(Crypto.new_key().is_ok())\nend\nlet _ := C.send(1, 20s)\nend\ntask B is\nfor i in 1 .. 20 loop\nassert(Crypto.random_bytes(9).is_ok())\nend\nlet _ := C.send(1, 20s)\nend\nfn main() is\nassert(C.receive(20s).is_ok())\nassert(C.receive(20s).is_ok())\nend");
     t.build();
@@ -496,14 +610,18 @@ fn handmade(r: &[u8]) -> Vec<u8> {
     c.extend((r.len() as u32).to_le_bytes());
     c.extend([0xb8, 1, 0, 0, 0, 0x0f, 0x05]);
     // read(5, rsp, 12), then loop for ever.
-    c.extend([0x48, 0x89, 0xe6, 0xba, 12, 0, 0, 0, 0x31, 0xc0, 0x0f, 0x05, 0xeb, 0xfe]);
+    c.extend([
+        0x48, 0x89, 0xe6, 0xba, 12, 0, 0, 0, 0x31, 0xc0, 0x0f, 0x05, 0xeb, 0xfe,
+    ]);
     let off = (c.len() - 12) as u32;
     c[8..12].copy_from_slice(&off.to_le_bytes());
     c.extend(r);
     let len = 120 + c.len() as u64;
     let mut b = vec![0u8; 120];
     b[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
-    (b[16], b[18], b[20], b[24], b[32], b[52], b[54], b[56], b[64], b[68], b[113]) = (3, 62, 1, 120, 64, 64, 56, 1, 1, 5, 0x10);
+    (
+        b[16], b[18], b[20], b[24], b[32], b[52], b[54], b[56], b[64], b[68], b[113],
+    ) = (3, 62, 1, 120, 64, 64, 56, 1, 1, 5, 0x10);
     b[96..104].copy_from_slice(&len.to_le_bytes());
     b[104..112].copy_from_slice(&len.to_le_bytes());
     b.extend(c);
@@ -549,7 +667,10 @@ fn live(exe: &Path) -> (Child, UnixStream, UnixStream) {
     let (io, a) = pair();
     let (cr, b) = pair();
     let c = Command::new("bash")
-        .args(["-c", "exec -a segl-crypto \"$0\" 4<&0 5<&1 0</dev/null 1>/dev/null"])
+        .args([
+            "-c",
+            "exec -a segl-crypto \"$0\" 4<&0 5<&1 0</dev/null 1>/dev/null",
+        ])
         .arg(exe)
         .stdin(Stdio::from(a))
         .stdout(Stdio::from(b))
@@ -564,16 +685,22 @@ fn take(s: &mut UnixStream, n: usize) -> Vec<u8> {
     v
 }
 fn answer(s: &mut UnixStream, mark: &[u8], d: &[u8]) {
-    s.write_all(&[mark, &[0; 4], &(d.len() as u32).to_le_bytes(), d].concat()).unwrap();
+    s.write_all(&[mark, &[0; 4], &(d.len() as u32).to_le_bytes(), d].concat())
+        .unwrap();
 }
 fn io_request(s: &mut UnixStream) {
     let h = take(s, 32);
-    take(s, u32::from_le_bytes(h[12..16].try_into().unwrap()) as usize);
+    take(
+        s,
+        u32::from_le_bytes(h[12..16].try_into().unwrap()) as usize,
+    );
 }
 fn cr_request(s: &mut UnixStream) -> Vec<u8> {
     let h = take(s, 24);
     assert_eq!(&h[..4], b"SGC1");
-    let n = u16::from_le_bytes([h[8], h[9]]) as usize + u16::from_le_bytes([h[10], h[11]]) as usize + u32::from_le_bytes(h[12..16].try_into().unwrap()) as usize;
+    let n = u16::from_le_bytes([h[8], h[9]]) as usize
+        + u16::from_le_bytes([h[10], h[11]]) as usize
+        + u32::from_le_bytes(h[12..16].try_into().unwrap()) as usize;
     take(s, n)
 }
 
@@ -581,9 +708,19 @@ fn cr_request(s: &mut UnixStream) -> Vec<u8> {
 fn cr8_broker_stops_during_a_request() {
     let t = Tmp::main("assert(why(Crypto.new_key()) == Unavailable)\nassert(why(Crypto.new_key()) == Crypto_Error.Unavailable)");
     let exe = t.build();
-    assert!(common::start(&mut Command::new(&exe)).unwrap().status.success());
+    assert!(common::start(&mut Command::new(&exe))
+        .unwrap()
+        .status
+        .success());
     let full = [&b"SGA1\0\0\0\0\x20\0\0\0"[..], &[1; 32]].concat();
-    for a in [&b""[..], &full[..6], &full[..20], b"SGA1\0\0\0\0\x05\0\0\0abcde", b"SGA1\x05\0\0\0\0\0\0\0", b"XXXX\0\0\0\0\0\0\0\0"] {
+    for a in [
+        &b""[..],
+        &full[..6],
+        &full[..20],
+        b"SGA1\0\0\0\0\x05\0\0\0abcde",
+        b"SGA1\x05\0\0\0\0\0\0\0",
+        b"XXXX\0\0\0\0\0\0\0\0",
+    ] {
         let (mut c, _io, mut cr) = live(&exe);
         cr_request(&mut cr);
         cr.write_all(a).unwrap();
@@ -594,7 +731,11 @@ fn cr8_broker_stops_during_a_request() {
 
 fn children(pid: u32) -> Vec<u32> {
     let mut v = vec![];
-    for t in fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten() {
+    for t in fs::read_dir(format!("/proc/{pid}/task"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let s = fs::read_to_string(t.path().join("children")).unwrap_or_default();
         v.extend(s.split_whitespace().map(|x| x.parse::<u32>().unwrap()));
     }
@@ -612,7 +753,11 @@ fn until(mut f: impl FnMut() -> bool) {
 }
 fn signal(s: &str, pid: u32) {
     assert!(pid > 1);
-    assert!(Command::new("kill").args([s, &pid.to_string()]).status().unwrap().success());
+    assert!(Command::new("kill")
+        .args([s, &pid.to_string()])
+        .status()
+        .unwrap()
+        .success());
 }
 
 /// The confined process of the real broker, once the program has written `ready`.
@@ -654,7 +799,12 @@ fn cr8_real_broker_killed_during_argon2() {
     };
     // CR-9: no core dumps.
     let l = fs::read_to_string(format!("/proc/{b}/limits")).unwrap();
-    let core: Vec<&str> = l.lines().find(|l| l.starts_with("Max core")).unwrap().split_whitespace().collect();
+    let core: Vec<&str> = l
+        .lines()
+        .find(|l| l.starts_with("Max core"))
+        .unwrap()
+        .split_whitespace()
+        .collect();
     assert_eq!(&core[4..6], ["1", "1"]);
     signal("-STOP", b);
     std::thread::sleep(Duration::from_millis(1500));
@@ -667,13 +817,19 @@ fn cr8_real_broker_killed_during_argon2() {
 fn scan(pid: u32, pat: &[u8]) -> usize {
     let mem = fs::File::open(format!("/proc/{pid}/mem")).unwrap();
     let mut n = 0;
-    for l in fs::read_to_string(format!("/proc/{pid}/maps")).unwrap().lines() {
+    for l in fs::read_to_string(format!("/proc/{pid}/maps"))
+        .unwrap()
+        .lines()
+    {
         let mut w = l.split(' ');
         let (a, b) = w.next().unwrap().split_once('-').unwrap();
         if !w.next().unwrap().starts_with("rw") {
             continue;
         }
-        let (a, b) = (u64::from_str_radix(a, 16).unwrap(), u64::from_str_radix(b, 16).unwrap());
+        let (a, b) = (
+            u64::from_str_radix(a, 16).unwrap(),
+            u64::from_str_radix(b, 16).unwrap(),
+        );
         let from = a.max(b.saturating_sub(4 << 20));
         let mut buf = vec![0u8; (b - from) as usize];
         mem.read_exact_at(&mut buf, from).unwrap();
@@ -695,7 +851,9 @@ fn files(d: &Path, out: &mut Vec<PathBuf>) {
 #[test]
 fn cr9_secrets_stay_out_of_messages_and_files() {
     let t = waiting("let k := Crypto.key_from_password(&p, &salt)\nmatch k is\nwhen Err(_) => assert(false)\nwhen Ok(k) =>\nlet d := bytes(Crypto.seal_secret(&k, &p, \"c\"))\nassert(Storage.create_bytes(\"data\", \"d\", &d, 5s).is_ok())\nassert(Crypto.open_secret(&k, &d, \"c\").is_ok())\nassert(Crypto.open(&k, &d, \"c\").is_ok())\nend");
-    let Some((code, out)) = t.run(GRANTS, &[SECRET, b"\n"].concat()) else { return };
+    let Some((code, out)) = t.run(GRANTS, &[SECRET, b"\n"].concat()) else {
+        return;
+    };
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("F-ASSERT"), "{out}");
     assert!(t.0.join("data/d").exists());
@@ -762,11 +920,17 @@ fn locked_notes_example() {
     let r = run_sir(&p).unwrap();
     assert_eq!(r.len(), 2);
     assert!(r.iter().all(|r| r.ok), "{r:?}");
-    let es: Vec<Entry> = (0..p.functions.len()).filter(|&i| p.functions[i].kind == FnKind::Test).map(Entry).collect();
+    let es: Vec<Entry> = (0..p.functions.len())
+        .filter(|&i| p.functions[i].kind == FnKind::Test)
+        .map(Entry)
+        .collect();
     let exe = t.0.join("tests");
     link_tests(&p, &es, &exe).unwrap();
     for i in 0..es.len() {
-        assert!(common::start(Command::new(&exe).arg(i.to_string())).unwrap().status.success());
+        assert!(common::start(Command::new(&exe).arg(i.to_string()))
+            .unwrap()
+            .status
+            .success());
     }
     let built = segl_compiler::native::build(&segl_compiler::compile(&d).unwrap()).unwrap();
     segl_container::pack::pack_project(&d, segl_container::BuildKind::Test).unwrap();
@@ -775,11 +939,16 @@ fn locked_notes_example() {
     if let Some((c, out)) = t.run(g, b"meet at noon\nexample\nexample\n") {
         assert_eq!(c, 0, "{out}");
         assert!(out.contains("meet at noon"), "{out}");
-        assert!(fs::read(t.0.join("data/note.locked")).unwrap().starts_with(b"SEGLCRY1"));
+        assert!(fs::read(t.0.join("data/note.locked"))
+            .unwrap()
+            .starts_with(b"SEGLCRY1"));
     }
     if let Some((c, out)) = t.run(g, b"meet at noon\nexample\nother\n") {
         assert_eq!(c, 1, "{out}");
-        assert!(out.contains("could not be opened") && !out.contains("meet at noon"), "{out}");
+        assert!(
+            out.contains("could not be opened") && !out.contains("meet at noon"),
+            "{out}"
+        );
     }
 }
 
@@ -790,16 +959,41 @@ fn crypto_code_follows_the_unsafe_rule() {
         let mut c = Command::new("cargo");
         c.env("CARGO_TARGET_DIR", out)
             .current_dir(fixtures::repo().join("tools").join(dir))
-            .args(["clippy", "--offline", "--", "-D", "clippy::undocumented_unsafe_blocks", "-D", "clippy::missing_safety_doc"]);
+            .args([
+                "clippy",
+                "--offline",
+                "--",
+                "-D",
+                "clippy::undocumented_unsafe_blocks",
+                "-D",
+                "clippy::missing_safety_doc",
+            ]);
         if !cfg.is_empty() {
             c.env("RUSTFLAGS", cfg);
         }
         let o = c.output().unwrap();
-        assert!(o.status.success(), "{dir} {cfg}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            o.status.success(),
+            "{dir} {cfg}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
     };
-    for cfg in ["", " --cfg count", " --cfg tasks", " --cfg tasks --cfg count"] {
-        run("segl-rt", &format!("--cfg secret --cfg io --cfg crypt{cfg}"), t.0.join("clippy"));
+    for cfg in [
+        "",
+        " --cfg count",
+        " --cfg tasks",
+        " --cfg tasks --cfg count",
+    ] {
+        run(
+            "segl-rt",
+            &format!("--cfg secret --cfg io --cfg crypt{cfg}"),
+            t.0.join("clippy"),
+        );
     }
     let exe = std::env::current_exe().unwrap();
-    run("segl-crypto-helper", "", exe.parent().unwrap().join("helper-clippy"));
+    run(
+        "segl-crypto-helper",
+        "",
+        exe.parent().unwrap().join("helper-clippy"),
+    );
 }

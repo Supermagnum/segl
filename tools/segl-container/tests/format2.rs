@@ -21,19 +21,50 @@ fn tmp(n: &str) -> PathBuf {
     d
 }
 fn policy(keys: &[(&str, Pair)], threshold: u64) -> Vec<u8> {
-    let k: Vec<(String, Pair)> = keys.iter().map(|(n, p)| (n.to_string(), p.clone())).collect();
+    let k: Vec<(String, Pair)> = keys
+        .iter()
+        .map(|(n, p)| (n.to_string(), p.clone()))
+        .collect();
     let names = keys.iter().map(|(n, _)| n.to_string()).collect();
-    encode_policy("test", 1, &k, &[("Step_Counter".into(), names, threshold)], &[])
+    encode_policy(
+        "test",
+        1,
+        &k,
+        &[("Step_Counter".into(), names, threshold)],
+        &[],
+    )
 }
 fn both() -> Vec<u8> {
     policy(&[("a", pair("test-a")), ("b", pair("test-b"))], 1)
 }
-fn check_with(c: &[u8], p: &[u8], sig: &[u8], root: &[u8], kind: BuildKind, r: &Registry) -> Result<String, Error> {
-    verify(VerifyInput { container: c, policy: p, policy_sig: sig, root_key: root, target: None, kind, registry: r })
+fn check_with(
+    c: &[u8],
+    p: &[u8],
+    sig: &[u8],
+    root: &[u8],
+    kind: BuildKind,
+    r: &Registry,
+) -> Result<String, Error> {
+    verify(VerifyInput {
+        container: c,
+        policy: p,
+        policy_sig: sig,
+        root_key: root,
+        target: None,
+        kind,
+        registry: r,
+    })
 }
 fn check(c: &[u8]) -> Result<String, Error> {
     let p = both();
-    check_with(c, &p, &policy_sig("test-a", &p), &pair("test-a").to_file(), BuildKind::Test, &Registry::embedded().unwrap())
+    check_with(
+        c,
+        &p,
+        &policy_sig("test-a", &p),
+        &pair("test-a").to_file(),
+        BuildKind::Test,
+        &Registry::embedded().unwrap(),
+    )
 }
 fn base() -> (Vec<u8>, Vec<u8>) {
     parts(&stored("base.sbx"))
@@ -80,7 +111,13 @@ fn sg1_only_one_part() {
     let head = [&e.id[..], &(e.pgp.len() as u32).to_le_bytes(), &e.pgp].concat();
     refused(&one(&head));
     refused(&one(&[&head[..], &[0; 4]].concat()));
-    refused(&one(&[&e.id[..], &[0; 4], &(XMSS_SIG as u32).to_le_bytes(), &e.xmss].concat()));
+    refused(&one(&[
+        &e.id[..],
+        &[0; 4],
+        &(XMSS_SIG as u32).to_le_bytes(),
+        &e.xmss,
+    ]
+    .concat()));
     let mut z = e.clone();
     z.xmss = vec![0; XMSS_SIG];
     refused(&with(&[z]));
@@ -90,8 +127,16 @@ fn sg1_only_one_part() {
 fn sg2_parts_from_different_pairs() {
     let (a, b) = (good("test-a"), good("test-b"));
     for id in [a.id, b.id] {
-        refused(&with(&[Entry { id, pgp: a.pgp.clone(), xmss: b.xmss.clone() }]));
-        refused(&with(&[Entry { id, pgp: b.pgp.clone(), xmss: a.xmss.clone() }]));
+        refused(&with(&[Entry {
+            id,
+            pgp: a.pgp.clone(),
+            xmss: b.xmss.clone(),
+        }]));
+        refused(&with(&[Entry {
+            id,
+            pgp: b.pgp.clone(),
+            xmss: a.xmss.clone(),
+        }]));
     }
     refused(&with(&[Entry { id: b.id, ..a }]));
 }
@@ -100,12 +145,34 @@ fn sg2_parts_from_different_pairs() {
 fn sg3_swapped_purposes() {
     let (m, p) = base();
     let body = signed_body(&m, p.len() as u64).unwrap();
-    refused(&with(&[entry_with("test-a", CONTAINER_XMSS, CONTAINER_ECDSA, &body)]));
-    refused(&with(&[entry_with("test-a", CONTAINER_ECDSA, CONTAINER_ECDSA, &body)]));
-    refused(&with(&[entry_with("test-a", POLICY_ECDSA, POLICY_XMSS, &body)]));
+    refused(&with(&[entry_with(
+        "test-a",
+        CONTAINER_XMSS,
+        CONTAINER_ECDSA,
+        &body,
+    )]));
+    refused(&with(&[entry_with(
+        "test-a",
+        CONTAINER_ECDSA,
+        CONTAINER_ECDSA,
+        &body,
+    )]));
+    refused(&with(&[entry_with(
+        "test-a",
+        POLICY_ECDSA,
+        POLICY_XMSS,
+        &body,
+    )]));
     let pol = both();
     let sig = entry_with("test-a", POLICY_XMSS, POLICY_ECDSA, &pol).encode();
-    let r = check_with(&stored("base.sbx"), &pol, &sig, &pair("test-a").to_file(), BuildKind::Test, &Registry::embedded().unwrap());
+    let r = check_with(
+        &stored("base.sbx"),
+        &pol,
+        &sig,
+        &pair("test-a").to_file(),
+        BuildKind::Test,
+        &Registry::embedded().unwrap(),
+    );
     assert_eq!(r, Err(Error::Policy));
 }
 
@@ -144,7 +211,14 @@ fn sg5_wrong_parameter_set() {
     let mut bad = a.clone();
     bad.xmss[3] = 0x10;
     let p = policy(&[("a", bad)], 1);
-    let r = check_with(&stored("base.sbx"), &p, &[], &a.to_file(), BuildKind::Test, &Registry::embedded().unwrap());
+    let r = check_with(
+        &stored("base.sbx"),
+        &p,
+        &[],
+        &a.to_file(),
+        BuildKind::Test,
+        &Registry::embedded().unwrap(),
+    );
     assert_eq!(r, Err(Error::Policy));
     let mut e = good("test-a");
     e.pgp[4] = 22;
@@ -158,10 +232,21 @@ fn sg6_old_format() {
     assert_eq!(Error::OldFormat.code(), Some("L-HEADER"));
     assert!(Error::OldFormat.to_string().contains("format 1"));
     let f = repo().join("tests/containers/format1.sbx");
-    let o = Command::new(env!("CARGO_BIN_EXE_segl-test")).arg("manifest").arg(f).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_segl-test"))
+        .arg("manifest")
+        .arg(f)
+        .output()
+        .unwrap();
     assert_eq!(o.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&o.stderr).contains("format 1"));
-    let r = check_with(&stored("base.sbx"), &stored("format1-policy.cbor"), &[], &pair("test-a").to_file(), BuildKind::Test, &Registry::embedded().unwrap());
+    let r = check_with(
+        &stored("base.sbx"),
+        &stored("format1-policy.cbor"),
+        &[],
+        &pair("test-a").to_file(),
+        BuildKind::Test,
+        &Registry::embedded().unwrap(),
+    );
     assert_eq!(r, Err(Error::Policy));
 }
 
@@ -197,7 +282,11 @@ fn sg8_header_is_signed() {
 #[test]
 fn sg9_shared_halves_in_a_policy() {
     let (a, b) = (pair("test-a"), pair("test-b"));
-    for other in [a.clone(), Pair::new(&a.pgp, &b.xmss).unwrap(), Pair::new(&b.pgp, &a.xmss).unwrap()] {
+    for other in [
+        a.clone(),
+        Pair::new(&a.pgp, &b.xmss).unwrap(),
+        Pair::new(&b.pgp, &a.xmss).unwrap(),
+    ] {
         let p = policy(&[("a", a.clone()), ("b", other)], 1);
         assert!(segl_container::policy::parse_policy(&p, BuildKind::Test).is_err());
     }
@@ -214,11 +303,27 @@ fn sg10_policy_signature_needs_both_parts() {
     x.xmss[50] ^= 1;
     let mut y = e.clone();
     *y.pgp.last_mut().unwrap() ^= 1;
-    for s in [x.encode(), y.encode(), e.pgp.clone(), vec![], [&e.encode()[..], &[0]].concat()] {
-        assert_eq!(check_with(&c, &p, &s, &root, BuildKind::Test, &reg), Err(Error::Policy));
+    for s in [
+        x.encode(),
+        y.encode(),
+        e.pgp.clone(),
+        vec![],
+        [&e.encode()[..], &[0]].concat(),
+    ] {
+        assert_eq!(
+            check_with(&c, &p, &s, &root, BuildKind::Test, &reg),
+            Err(Error::Policy)
+        );
     }
-    for r in [pair("test-b").to_file(), pair("unlisted").to_file(), key_file("test-a.pub.asc")] {
-        assert_eq!(check_with(&c, &p, &e.encode(), &r, BuildKind::Test, &reg), Err(Error::Policy));
+    for r in [
+        pair("test-b").to_file(),
+        pair("unlisted").to_file(),
+        key_file("test-a.pub.asc"),
+    ] {
+        assert_eq!(
+            check_with(&c, &p, &e.encode(), &r, BuildKind::Test, &reg),
+            Err(Error::Policy)
+        );
     }
 }
 
@@ -228,22 +333,49 @@ fn q1_withdrawn_crypto_field() {
     p[0] += 1;
     encode_text(&mut p, "crypto");
     encode_text(&mut p, "hybrid");
-    assert_eq!(segl_container::policy::parse_policy(&p, BuildKind::Test).err(), Some(Error::Policy));
+    assert_eq!(
+        segl_container::policy::parse_policy(&p, BuildKind::Test).err(),
+        Some(Error::Policy)
+    );
 }
 
 #[test]
 fn k1_each_algorithm_is_needed() {
     let p = both();
-    let (s, root, c) = (policy_sig("test-a", &p), pair("test-a").to_file(), stored("base.sbx"));
+    let (s, root, c) = (
+        policy_sig("test-a", &p),
+        pair("test-a").to_file(),
+        stored("base.sbx"),
+    );
     for (id, _) in segl_container::verify::ALGORITHMS {
         for st in ["suspended", "removed"] {
-            assert_eq!(check_with(&c, &p, &s, &root, BuildKind::Test, &registry(id, st)), Err(Error::Sig), "{id}");
+            assert_eq!(
+                check_with(&c, &p, &s, &root, BuildKind::Test, &registry(id, st)),
+                Err(Error::Sig),
+                "{id}"
+            );
         }
         for set in ["outside", "only for existing tests"] {
-            let t: String = segl_container::verify::ALGORITHMS.iter().map(|(i, m)| {
-                format!("[[algorithm]]\nid = \"{i}\"\nstatus = \"proposed\"\ncipher_set = \"{}\"\n", if *i == id { set } else { m })
-            }).collect();
-            assert_eq!(check_with(&c, &p, &s, &root, BuildKind::Test, &Registry::parse(&t).unwrap()), Err(Error::Sig));
+            let t: String = segl_container::verify::ALGORITHMS
+                .iter()
+                .map(|(i, m)| {
+                    format!(
+                        "[[algorithm]]\nid = \"{i}\"\nstatus = \"proposed\"\ncipher_set = \"{}\"\n",
+                        if *i == id { set } else { m }
+                    )
+                })
+                .collect();
+            assert_eq!(
+                check_with(
+                    &c,
+                    &p,
+                    &s,
+                    &root,
+                    BuildKind::Test,
+                    &Registry::parse(&t).unwrap()
+                ),
+                Err(Error::Sig)
+            );
         }
     }
 }
@@ -272,8 +404,12 @@ fn l2_policy_not_deterministic() {
 fn n5_library_with_a_build() {
     let (m, p) = base();
     let mut man = segl_container::manifest::parse_manifest(&m, BuildKind::Test).unwrap();
-    man.builds.push(segl_container::manifest::BuildEntry { target: "linux-x86_64".into(), path: man.files[0].path.clone() });
-    let m2 = segl_container::manifest::encode_manifest_for(&man, true, man.source_hash, "0.0.0", "none");
+    man.builds.push(segl_container::manifest::BuildEntry {
+        target: "linux-x86_64".into(),
+        path: man.files[0].path.clone(),
+    });
+    let m2 =
+        segl_container::manifest::encode_manifest_for(&man, true, man.source_hash, "0.0.0", "none");
     assert_eq!(check(&signed("test-a", &m2, &p)), Err(Error::Manifest));
 }
 

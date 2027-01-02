@@ -37,7 +37,11 @@ pub fn is_bytes(op: u8) -> bool {
 
 /// The operation for text that `op` follows.
 fn base(op: u8) -> u8 {
-    if cfg!(any(crypt, not(runtime))) && is_bytes(op) { op - 13 } else { op }
+    if cfg!(any(crypt, not(runtime))) && is_bytes(op) {
+        op - 13
+    } else {
+        op
+    }
 }
 
 const MAX_FILE: usize = 1 << 20;

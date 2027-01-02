@@ -43,7 +43,9 @@ fn gpg_signs_test_manifest() {
         .output()
         .unwrap();
     assert!(manifest.status.success());
-    assert!(manifest.stdout.starts_with(b"segl-container-2 ecdsa\0SEGLBOX1"));
+    assert!(manifest
+        .stdout
+        .starts_with(b"segl-container-2 ecdsa\0SEGLBOX1"));
     fs::write(&manifest_path, &manifest.stdout).unwrap();
 
     let secret = root().join("tests/keys/test-a.sec.asc");
@@ -87,13 +89,23 @@ fn gpg_signs_test_manifest() {
     // GnuPG also accepts the stored part that the test signer's path made.
     let kept = dir.join("kept.sig");
     fs::write(&kept, &e.pgp).unwrap();
-    let v = Command::new("gpg").env("GNUPGHOME", &home).args(["--batch", "--verify"]).arg(&kept).arg(&manifest_path).output().unwrap();
+    let v = Command::new("gpg")
+        .env("GNUPGHOME", &home)
+        .args(["--batch", "--verify"])
+        .arg(&kept)
+        .arg(&manifest_path)
+        .output()
+        .unwrap();
     assert!(v.status.success(), "{}", String::from_utf8_lossy(&v.stderr));
     e.pgp = fs::read(&sig_path).unwrap();
     fs::write(&sig_path, e.encode()).unwrap();
 
     let attach = Command::new(env!("CARGO_BIN_EXE_segl-test"))
-        .args(["attach", packed.to_str().unwrap(), sig_path.to_str().unwrap()])
+        .args([
+            "attach",
+            packed.to_str().unwrap(),
+            sig_path.to_str().unwrap(),
+        ])
         .output()
         .unwrap();
     assert!(
@@ -121,7 +133,11 @@ fn gpg_signs_test_manifest() {
             "--policy",
             policy_path.to_str().unwrap(),
             "--root-key",
-            root().join("tests/keys").join(&key.public).to_str().unwrap(),
+            root()
+                .join("tests/keys")
+                .join(&key.public)
+                .to_str()
+                .unwrap(),
         ])
         .output()
         .unwrap();
@@ -142,7 +158,11 @@ fn gpg_signs_test_manifest() {
             "--policy",
             policy_path.to_str().unwrap(),
             "--root-key",
-            root().join("tests/keys").join(&key.public).to_str().unwrap(),
+            root()
+                .join("tests/keys")
+                .join(&key.public)
+                .to_str()
+                .unwrap(),
         ])
         .output()
         .unwrap();
@@ -150,7 +170,10 @@ fn gpg_signs_test_manifest() {
     let err = String::from_utf8_lossy(&refused.stderr);
     assert!(err.contains("L-SIG"));
 
-    let _ = Command::new("gpgconf").env("GNUPGHOME", &home).args(["--kill", "all"]).status();
+    let _ = Command::new("gpgconf")
+        .env("GNUPGHOME", &home)
+        .args(["--kill", "all"])
+        .status();
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -162,17 +185,37 @@ fn live_signing_through_segl_test() {
     fs::create_dir_all(&dir).unwrap();
     let f = dir.join("c.sbx");
     let (m, p) = parts(&stored("base.sbx"));
-    fs::write(&f, segl_container::container::assemble(&m, &[], &p).unwrap()).unwrap();
+    fs::write(
+        &f,
+        segl_container::container::assemble(&m, &[], &p).unwrap(),
+    )
+    .unwrap();
     let id = test_key("test-b").key_id;
-    let run = |a: &[&str]| Command::new(env!("CARGO_BIN_EXE_segl-test")).args(a).output().unwrap();
+    let run = |a: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_segl-test"))
+            .args(a)
+            .output()
+            .unwrap()
+    };
     let c = f.to_str().unwrap();
     let none = dir.join("none");
-    assert_eq!(run(&["sign", c, "--key", &id, "--state", none.to_str().unwrap()]).status.code(), Some(3));
+    assert_eq!(
+        run(&["sign", c, "--key", &id, "--state", none.to_str().unwrap()])
+            .status
+            .code(),
+        Some(3)
+    );
     let st = state_dir();
     let o = run(&["sign", c, "--key", &id, "--state", st.to_str().unwrap()]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert!(run(&["attach", c, &format!("{c}.sig")]).status.success());
-    let policy = encode_policy("test", 1, &[("b".into(), pair("test-b"))], &[("Step_Counter".into(), vec!["b".into()], 1)], &[]);
+    let policy = encode_policy(
+        "test",
+        1,
+        &[("b".into(), pair("test-b"))],
+        &[("Step_Counter".into(), vec!["b".into()], 1)],
+        &[],
+    );
     let r = segl_container::verify::verify(segl_container::verify::VerifyInput {
         container: &fs::read(&f).unwrap(),
         policy: &policy,

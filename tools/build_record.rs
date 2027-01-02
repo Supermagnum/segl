@@ -67,7 +67,9 @@ pub fn semver(v: &str) -> bool {
 
 /// `N18`.
 pub fn ld_ok(v: &str) -> bool {
-    (1..=200).contains(&v.len()) && v.bytes().all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\')
+    (1..=200).contains(&v.len())
+        && v.bytes()
+            .all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\')
 }
 
 fn digest(v: &str) -> bool {
@@ -116,7 +118,9 @@ impl Record {
         ];
         match ok.iter().position(|x| !x) {
             Some(i) => Err(format!("build record has a bad {}", KEYS[i])),
-            None => deps_ok(&self.deps).map_err(|m| format!("build record has a bad dependency: {m}")),
+            None => {
+                deps_ok(&self.deps).map_err(|m| format!("build record has a bad dependency: {m}"))
+            }
         }
     }
 
@@ -129,7 +133,10 @@ impl Record {
             .map(|(k, v)| format!("{k} = \"{v}\"\n"))
             .collect();
         for d in &self.deps {
-            t += &format!("dependency = \"{} {} {} {}\"\n", d.name, d.version, d.hash, d.signer);
+            t += &format!(
+                "dependency = \"{} {} {} {}\"\n",
+                d.name, d.version, d.hash, d.signer
+            );
         }
         Ok(t)
     }
@@ -158,7 +165,12 @@ impl Record {
             let [name, version, hash, signer] = p[..] else {
                 return Err(bad("bad dependency"));
             };
-            deps.push(Dep { name: name.into(), version: version.into(), hash: hash.into(), signer: signer.into() });
+            deps.push(Dep {
+                name: name.into(),
+                version: version.into(),
+                hash: hash.into(),
+                signer: signer.into(),
+            });
         }
         let mut v = Vec::new();
         for (k, l) in KEYS.iter().zip(lines) {
@@ -330,7 +342,10 @@ pub fn version_text(v: [u64; 3]) -> String {
 pub fn unhex(s: &str) -> [u8; 64] {
     let mut out = [0; 64];
     for (i, o) in out.iter_mut().enumerate() {
-        *o = s.get(2 * i..2 * i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).unwrap_or(0);
+        *o = s
+            .get(2 * i..2 * i + 2)
+            .and_then(|x| u8::from_str_radix(x, 16).ok())
+            .unwrap_or(0);
     }
     out
 }
@@ -393,7 +408,10 @@ pub fn lock_text(ds: &[Dep]) -> Result<String, String> {
         .iter()
         .map(|d| {
             let mut t = String::from("[[dependency]]\n");
-            for (k, v) in LOCK_KEYS.iter().zip([&d.name, &d.version, &d.hash, &d.signer]) {
+            for (k, v) in LOCK_KEYS
+                .iter()
+                .zip([&d.name, &d.version, &d.hash, &d.signer])
+            {
                 t += &format!("{k} = \"{v}\"\n");
             }
             t
@@ -409,7 +427,9 @@ pub fn parse_lock(bytes: &[u8]) -> Result<Vec<Dep>, String> {
         return Err(bad("too long"));
     }
     let text = std::str::from_utf8(bytes).map_err(|_| bad("not UTF-8"))?;
-    let body = text.strip_suffix('\n').ok_or_else(|| bad("no entries or no final line feed"))?;
+    let body = text
+        .strip_suffix('\n')
+        .ok_or_else(|| bad("no entries or no final line feed"))?;
     let lines: Vec<&str> = body.split('\n').collect();
     let mut out = Vec::new();
     for (n, part) in lines.chunks(6).enumerate() {
@@ -420,14 +440,22 @@ pub fn parse_lock(bytes: &[u8]) -> Result<Vec<Dep>, String> {
         let mut v = Vec::new();
         for (i, k) in LOCK_KEYS.iter().enumerate() {
             let x = part.get(i + 1).and_then(|l| value(l, k));
-            v.push(x.ok_or_else(|| bad(&format!("line {} is not {k}", at + i + 1)))?.to_string());
+            v.push(
+                x.ok_or_else(|| bad(&format!("line {} is not {k}", at + i + 1)))?
+                    .to_string(),
+            );
         }
         if part.len() == 6 && (!part[5].is_empty() || lines.len() == n * 6 + 6) {
             return Err(bad(&format!("line {} is unexpected", at + 5)));
         }
         let mut v = v.into_iter();
         let mut next = || v.next().unwrap_or_default();
-        out.push(Dep { name: next(), version: next(), hash: next(), signer: next() });
+        out.push(Dep {
+            name: next(),
+            version: next(),
+            hash: next(),
+            signer: next(),
+        });
     }
     deps_ok(&out).map_err(|m| bad(&m))?;
     Ok(out)

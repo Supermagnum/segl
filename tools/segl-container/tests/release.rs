@@ -28,7 +28,8 @@ fn release_pack_writes_release_purpose() {
     let packed = pack_project(&dir, BuildKind::Release).unwrap();
     let data = fs::read(packed).unwrap();
     let header = parse_header(&data).unwrap();
-    let manifest = &data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize];
+    let manifest =
+        &data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize];
     let parsed = segl_container::manifest::parse_manifest(manifest, BuildKind::Release).unwrap();
     assert_eq!(parsed.purpose, "release");
     let _ = fs::remove_dir_all(&dir);
@@ -113,15 +114,26 @@ fn k3_cipher_set_is_proposed_and_reviews_are_not_opened() {
 fn k4_old_algorithms_are_only_for_existing_tests() {
     use segl_container::registry::{AlgStatus, Registry};
     let registry = Registry::embedded().unwrap();
-    for id in ["Ed25519", "X25519", "ML-KEM-768", "ML-DSA-65", "AES-256-GCM", "SHA-256"] {
+    for id in [
+        "Ed25519",
+        "X25519",
+        "ML-KEM-768",
+        "ML-DSA-65",
+        "AES-256-GCM",
+        "SHA-256",
+    ] {
         assert_eq!(registry.status(id), Some(&AlgStatus::Proposed), "{id}");
-        assert!(registry_entry(id).contains("cipher_set = \"only for existing tests\""), "{id}");
+        assert!(
+            registry_entry(id).contains("cipher_set = \"only for existing tests\""),
+            "{id}"
+        );
     }
     let mark = "cipher_set = \"only for existing tests\"\n";
     for text in [
         format!("[[algorithm]]\nid = \"Ed25519\"\nstatus = \"active\"\n{mark}"),
         format!("[[algorithm]]\nid = \"Ed25519\"\n{mark}status = \"active\"\n"),
-        "[[algorithm]]\nid = \"Ed25519\"\nstatus = \"proposed\"\ncipher_set = \"other\"\n".to_string(),
+        "[[algorithm]]\nid = \"Ed25519\"\nstatus = \"proposed\"\ncipher_set = \"other\"\n"
+            .to_string(),
     ] {
         assert!(Registry::parse(&text).is_err(), "{text}");
     }
@@ -152,8 +164,14 @@ fn release_refuses_format_2_signatures_and_format_1() {
             registry: &registry,
         })
     };
-    assert_eq!(run(&read("containers/base.sbx")), Err(segl_container::Error::Sig));
-    assert_eq!(run(&read("containers/format1.sbx")), Err(segl_container::Error::OldFormat));
+    assert_eq!(
+        run(&read("containers/base.sbx")),
+        Err(segl_container::Error::Sig)
+    );
+    assert_eq!(
+        run(&read("containers/format1.sbx")),
+        Err(segl_container::Error::OldFormat)
+    );
 }
 
 #[test]
@@ -166,5 +184,7 @@ fn sha3_512_known_answer_and_nesting_limit() {
     let mut deep = vec![0xa1, 0x61, b'a'];
     deep.extend(vec![0x81; 100_000]);
     deep.push(0);
-    assert!(segl_container::cbor::Decoder::new(&deep).map_start().is_err());
+    assert!(segl_container::cbor::Decoder::new(&deep)
+        .map_start()
+        .is_err());
 }

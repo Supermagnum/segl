@@ -11,7 +11,10 @@ const REFUSED: u32 = 1;
 const LIMIT: u32 = 4;
 
 fn unhex(s: &str) -> Vec<u8> {
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
 }
 
 fn req(op: u8, kind: u8, what: u8, key: &[u8], ctx: &[u8], data: &[u8], count: u32) -> Vec<u8> {
@@ -101,7 +104,11 @@ impl B {
     }
 }
 fn kind(k: &[u8]) -> u8 {
-    if k.len() == 48 { 2 } else { 1 }
+    if k.len() == 48 {
+        2
+    } else {
+        1
+    }
 }
 
 /// `J80`: operation 100 encrypts, 101 decrypts, with a chosen nonce.
@@ -130,20 +137,34 @@ fn cr1_rfc9106() {
     // Salt, secret and associated data of section 5.3.
     let d = [&[2u8; 16][..], &[3; 8], &[4; 12]].concat();
     let got = b.ok(&req(103, 0, 0, &[1; 32], b"", &d, 0));
-    assert_eq!(got, unhex("0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"));
+    assert_eq!(
+        got,
+        unhex("0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659")
+    );
 }
 
 fn hkdf(k: &[u8], salt: &[u8], info: &[u8], n: usize) -> Vec<u8> {
     let mut o = vec![0; n];
-    hkdf::SimpleHkdf::<sha3::Sha3_512>::new(Some(salt), k).expand(info, &mut o).unwrap();
+    hkdf::SimpleHkdf::<sha3::Sha3_512>::new(Some(salt), k)
+        .expand(info, &mut o)
+        .unwrap();
     o
 }
 
 #[test]
 fn cr2_hkdf_agrees_with_a_second_library() {
     let mut b = B::at(vectors(), &[]);
-    for (n, k, s, i) in [(32, 32, 32, 100), (42, 22, 13, 10), (200, 80, 80, 80), (64, 100, 1, 300)] {
-        let f = |l: usize, m: u8| (0..l).map(|x| (x as u8).wrapping_mul(m)).collect::<Vec<u8>>();
+    for (n, k, s, i) in [
+        (32, 32, 32, 100),
+        (42, 22, 13, 10),
+        (200, 80, 80, 80),
+        (64, 100, 1, 300),
+    ] {
+        let f = |l: usize, m: u8| {
+            (0..l)
+                .map(|x| (x as u8).wrapping_mul(m))
+                .collect::<Vec<u8>>()
+        };
         let (k, s, i) = (f(k, 3), f(s, 5), f(i, 7));
         let got = b.ok(&req(102, 0, 0, &k, &s, &i, n));
         assert_eq!(got, hkdf(&k, &s, &i, n as usize));
@@ -159,7 +180,13 @@ fn outside(k: &[u8], d: &[u8], c: &[u8]) -> Vec<u8> {
     let ad = [&d[..72], c].concat();
     chacha20poly1305::ChaCha20Poly1305::new_from_slice(&m)
         .unwrap()
-        .decrypt(&[0u8; 12].into(), Payload { msg: &d[72..], aad: &ad })
+        .decrypt(
+            &[0u8; 12].into(),
+            Payload {
+                msg: &d[72..],
+                aad: &ad,
+            },
+        )
         .unwrap()
 }
 
@@ -191,7 +218,15 @@ fn cr2_argon2_and_format_agree_with_other_libraries() {
     moved[40] ^= 1;
     assert_eq!(b.open(&moved, 1, &d, b"ctx").0, REFUSED);
     // CR-5: weak and very large parameters.
-    for (at, v) in [(12, 8u32), (12, 65535), (12, u32::MAX), (16, 1), (16, u32::MAX), (20, 1), (20, 255)] {
+    for (at, v) in [
+        (12, 8u32),
+        (12, 65535),
+        (12, u32::MAX),
+        (16, 1),
+        (16, u32::MAX),
+        (20, 1),
+        (20, 255),
+    ] {
         let mut x = d.clone();
         x[at..at + 4].copy_from_slice(&v.to_le_bytes());
         assert_eq!(b.open(&k, 1, &x, b"ctx").0, REFUSED);
@@ -221,7 +256,10 @@ fn cr3_every_fault_is_refused() {
     for n in 0..d.len() {
         assert_eq!(b.open(&k, 1, &d[..n], b"file a").0, REFUSED);
     }
-    assert_eq!(b.open(&k, 1, &[&d[..], &[0]].concat(), b"file a").0, REFUSED);
+    assert_eq!(
+        b.open(&k, 1, &[&d[..], &[0]].concat(), b"file a").0,
+        REFUSED
+    );
     assert_eq!(b.open(&k2, 1, &d, b"file a").0, REFUSED);
     assert_eq!(b.open(&k, 1, &d, b"file b").0, REFUSED);
     let swapped = b.seal(&k, 1, b"other", b"file b");
@@ -282,7 +320,25 @@ fn cr7_damaged_requests() {
     let k = [7u8; 32];
     let good = req(4, 1, 1, &k, b"c", b"text", 0);
     let mut bad = vec![];
-    for (at, v) in [(0, b'X'), (4, 0), (4, 7), (4, 100), (4, 102), (4, 103), (5, 0), (5, 3), (6, 0), (6, 5), (7, 1), (8, 31), (10, 0), (11, 2), (15, 1), (16, 1), (20, 1)] {
+    for (at, v) in [
+        (0, b'X'),
+        (4, 0),
+        (4, 7),
+        (4, 100),
+        (4, 102),
+        (4, 103),
+        (5, 0),
+        (5, 3),
+        (6, 0),
+        (6, 5),
+        (7, 1),
+        (8, 31),
+        (10, 0),
+        (11, 2),
+        (15, 1),
+        (16, 1),
+        (20, 1),
+    ] {
         let mut r = good.clone();
         r[at] = v;
         bad.push(r);

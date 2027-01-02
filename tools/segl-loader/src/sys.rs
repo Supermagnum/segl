@@ -110,7 +110,23 @@ unsafe fn sc(n: usize, a: usize, b: usize, c: usize, d: usize, e: usize) -> isiz
 fn call(n: usize, a: usize, b: usize, c: usize) -> isize {
     assert!(matches!(
         n,
-        3 | 11 | 33 | 39 | 62 | 74 | 91 | 272 | 72 | 77 | 102 | 107 | 110 | 157 | 231 | 292 | 436 | 446
+        3 | 11
+            | 33
+            | 39
+            | 62
+            | 74
+            | 91
+            | 272
+            | 72
+            | 77
+            | 102
+            | 107
+            | 110
+            | 157
+            | 231
+            | 292
+            | 436
+            | 446
     ));
     // SAFETY: the calls above take integers only. The callers in this file
     // pass values that keep memory valid.
@@ -243,11 +259,7 @@ pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
     run_linked(program, skip, &w)
 }
 
-fn run_linked(
-    program: &[u8],
-    skip: Option<Layer>,
-    watch: &Watch,
-) -> Result<Outcome, Refusal> {
+fn run_linked(program: &[u8], skip: Option<Layer>, watch: &Watch) -> Result<Outcome, Refusal> {
     let no = |l: Layer| Refusal::Sandbox(l.name().into());
     let skip = Skip(if cfg!(test) { skip } else { None });
     let mut before = [[0u8; 64]; 5];
@@ -665,10 +677,8 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
         return Layer::Landlock;
     }
 
-    if on(Layer::Seccomp) {
-        if !install(plan.filter) {
-            return Layer::Seccomp;
-        }
+    if on(Layer::Seccomp) && !install(plan.filter) {
+        return Layer::Seccomp;
     }
     sh.state.store(1, Ordering::SeqCst);
     loop {
@@ -681,9 +691,17 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
     let none = [0usize; 1];
     let n = none.as_ptr() as usize;
     // `J54`: tells the runtime that descriptor 4 leads to a broker.
-    let name = if plan.watch.crypto.is_some() { c"segl-crypto" } else { c"segl-broker" };
+    let name = if plan.watch.crypto.is_some() {
+        c"segl-crypto"
+    } else {
+        c"segl-broker"
+    };
     let marked = [p(name), 0];
-    let args = if plan.link.is_some() { marked.as_ptr() as usize } else { n };
+    let args = if plan.link.is_some() {
+        marked.as_ptr() as usize
+    } else {
+        n
+    };
     // SAFETY: the path is an empty C string and both lists end with null.
     unsafe { sc(322, FD, p(c""), args, n, 0x1000) };
     Layer::Start
@@ -1238,8 +1256,24 @@ pub fn pty() -> Option<(OwnedFd, OwnedFd)> {
     let (mut off, mut n) = (0i32, 0u32);
     // SAFETY: TIOCSPTLCK reads and TIOCGPTN writes one 32-bit integer.
     unsafe {
-        res(sc(16, raw(&m), 0x4004_5431, &mut off as *mut i32 as usize, 0, 0)).ok()?;
-        res(sc(16, raw(&m), 0x8004_5430, &mut n as *mut u32 as usize, 0, 0)).ok()?;
+        res(sc(
+            16,
+            raw(&m),
+            0x4004_5431,
+            &mut off as *mut i32 as usize,
+            0,
+            0,
+        ))
+        .ok()?;
+        res(sc(
+            16,
+            raw(&m),
+            0x8004_5430,
+            &mut n as *mut u32 as usize,
+            0,
+            0,
+        ))
+        .ok()?;
     }
     let name = CString::new(format!("/dev/pts/{n}")).ok()?;
     Some((m, owned(open(&name, 2 | O_NOCTTY as usize)).ok()?))
@@ -1566,7 +1600,11 @@ pub fn run_brokered(
             )
         })
         .collect();
-    let tty = if plan.line { terminal(input.as_raw_fd()) } else { None };
+    let tty = if plan.line {
+        terminal(input.as_raw_fd())
+    } else {
+        None
+    };
     let guard = match tty {
         Some(t) => Some((high(input.as_raw_fd()).ok_or_else(d)?, t)),
         None => None,
@@ -1785,12 +1823,21 @@ impl CryptoBroker {
                 let args = [p(c"segl-crypto-broker"), 0];
                 let env = [p(c"BOTAN_THREAD_POOL_SIZE=none"), 0];
                 // SAFETY: the path is an empty C string and both lists end with null.
-                unsafe { sc(322, raw(&file), p(c""), args.as_ptr() as usize, env.as_ptr() as usize, 0x1000) };
+                unsafe {
+                    sc(
+                        322,
+                        raw(&file),
+                        p(c""),
+                        args.as_ptr() as usize,
+                        env.as_ptr() as usize,
+                        0x1000,
+                    )
+                };
             }
             die();
         }
         drop(theirs);
-        
+
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut mark = [0u8; 8];
         let mut got = 0;
@@ -1800,7 +1847,10 @@ impl CryptoBroker {
                 _ => break,
             }
         }
-        let b = CryptoBroker { pid: pid as usize, link: Some(ours).into() };
+        let b = CryptoBroker {
+            pid: pid as usize,
+            link: Some(ours).into(),
+        };
         if &mark != b"SEGLCRY!" || !is_filtered(b.pid as u32) {
             return Err(no("it did not confine itself"));
         }

@@ -16,9 +16,9 @@ mod generic;
 #[path = "units.rs"]
 mod units;
 pub use conc::Conc;
+pub use generic::{Env, Extra, Gen};
 #[cfg(feature = "test-signing")]
 pub use units::{check_units, uses_of};
-pub use generic::{Env, Extra, Gen};
 
 pub struct E {
     pub code: &'static str,
@@ -203,7 +203,8 @@ const BUILTINS: &[&str] = &[
 ];
 
 pub fn is_builtin(n: &str) -> bool {
-    BUILTINS.contains(&n) || CRYPTO && matches!(n, "Crypto" | "Seal_Key" | "Password_Key" | "Crypto_Error")
+    BUILTINS.contains(&n)
+        || CRYPTO && matches!(n, "Crypto" | "Seal_Key" | "Password_Key" | "Crypto_Error")
 }
 
 pub fn check_name(n: &str, pos: Pos) -> R<()> {
@@ -988,7 +989,7 @@ impl Cx {
         Ok(())
     }
 
-    fn bodies(&mut self, at: &mut String, errs: &mut Vec<Error>) -> R<()> {
+    fn bodies(&mut self, at: &str, errs: &mut Vec<Error>) -> R<()> {
         let (tests, lib_tests) = self.kept_tests();
         let mut push =
             |e: E, path: &str| errs.push(Error::new(e.code, e.msg, path, e.pos.line, e.pos.column));
@@ -997,9 +998,9 @@ impl Cx {
         self.prog.functions = vec![];
         self.inv_base = n + tests.len();
         self.plan_objects();
-        for i in 0..n {
+        for (i, slot) in funcs[..n].iter_mut().enumerate() {
             match lower::function(self, i) {
-                Ok(f) => funcs[i] = Some(f),
+                Ok(f) => *slot = Some(f),
                 Err(e) => push(e, at),
             }
         }
@@ -1026,9 +1027,13 @@ impl Cx {
                 Err(e) => {
                     let p = match &self.gen.extra[k] {
                         Extra::Inv(Ty::Def(d)) if !self.gen.of.contains_key(d) && !self.many() => {
-                            self.gen.def_paths.get(d).cloned().unwrap_or_else(|| at.clone())
+                            self.gen
+                                .def_paths
+                                .get(d)
+                                .cloned()
+                                .unwrap_or_else(|| at.to_owned())
                         }
-                        _ => at.clone(),
+                        _ => at.to_owned(),
                     };
                     push(e, &p)
                 }
@@ -1068,7 +1073,10 @@ impl Cx {
         }
         self.prog.defs.push(Def {
             name: format!("Secret<{}>", self.prog.ty_name(&t)),
-            kind: DefKind::Record { fields: vec![(SECRET.into(), t)], invariant: None },
+            kind: DefKind::Record {
+                fields: vec![(SECRET.into(), t)],
+                invariant: None,
+            },
             copy: false,
             pos,
         });
@@ -1249,10 +1257,7 @@ impl Cx {
                     }
                     if !self.gen.of.contains_key(&id) {
                         let key = self.variant_key(&t.name, &v.name);
-                        self.variants
-                            .entry(key)
-                            .or_default()
-                            .push((id, out.len()));
+                        self.variants.entry(key).or_default().push((id, out.len()));
                     }
                     out.push((v.name.clone(), fs));
                 }
@@ -1511,7 +1516,9 @@ impl Cx {
             "Secret" => self.secret_of(*a.remove(0), pos)?,
             "Channel_Error" => Ty::Def(self.channel_error(pos)),
             "Io_Error" => Ty::Def(self.io_error(pos)),
-            "Seal_Key" | "Password_Key" if CRYPTO => self.shape(Shape::Key(n == "Password_Key"), pos)?,
+            "Seal_Key" | "Password_Key" if CRYPTO => {
+                self.shape(Shape::Key(n == "Password_Key"), pos)?
+            }
             "Crypto_Error" if CRYPTO => Ty::Def(self.crypto_error(pos)),
             "Crypto" if CRYPTO => return err("E0201", "Crypto is a module and not a type", pos),
             "Console" | "Storage" => {

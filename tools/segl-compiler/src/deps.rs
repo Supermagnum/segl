@@ -61,7 +61,12 @@ impl Given {
 }
 
 pub(crate) fn dep(d: &DepEntry) -> Dep {
-    Dep { name: d.name.clone(), version: br::version_text(d.version), hash: br::hex(&d.hash), signer: upper(&d.signer) }
+    Dep {
+        name: d.name.clone(),
+        version: br::version_text(d.version),
+        hash: br::hex(&d.hash),
+        signer: upper(&d.signer),
+    }
 }
 
 struct Lib {
@@ -79,10 +84,20 @@ fn clauses(src: &Source) -> R<Vec<(String, String, String, Pos)>> {
     let mut seen = BTreeSet::new();
     for (n, min, key, p) in &us {
         if !seen.insert(n) {
-            return at("E0102", format!("{n} is named in two use clauses"), &src.spec_path, *p);
+            return at(
+                "E0102",
+                format!("{n} is named in two use clauses"),
+                &src.spec_path,
+                *p,
+            );
         }
         if !br::key_ok(key) {
-            return at("E0701", format!("the key identifier for {n} must be 128 uppercase hex digits"), &src.spec_path, *p);
+            return at(
+                "E0701",
+                format!("the key identifier for {n} must be 128 uppercase hex digits"),
+                &src.spec_path,
+                *p,
+            );
         }
         if !br::semver(&format!("{min}.0")) {
             return at("E0701", format!("bad version for {n}"), &src.spec_path, *p);
@@ -105,17 +120,28 @@ fn open(file: &Path, bytes: &[u8], g: &Given, reg: &Registry) -> R<(String, Lib)
     }) {
         Ok(v) => v,
         Err(e) => {
-            let why = segl_container::openpgp::explain(&e, bytes, &g.policy_sig).map(|w| format!(" ({w})")).unwrap_or_default();
+            let why = segl_container::openpgp::explain(&e, bytes, &g.policy_sig)
+                .map(|w| format!(" ({w})"))
+                .unwrap_or_default();
             return no(format!("the library was refused: {e}{why}"), &path);
         }
     };
     let m = &v.manifest;
     let name = m.name.clone();
-    let bad = |why: &str| vec![Error::new("E0701", format!("library {name}: {why}"), &path, 1, 1)];
+    let bad = |why: &str| {
+        vec![Error::new(
+            "E0701",
+            format!("library {name}: {why}"),
+            &path,
+            1,
+            1,
+        )]
+    };
     if m.kind != "library" || m.profile != "server" {
         return Err(bad("expected a library with profile server"));
     }
-    let hard = manifest::hardening_off(v.manifest_bytes).map_err(|_| bad("malformed hardening_off"))?;
+    let hard =
+        manifest::hardening_off(v.manifest_bytes).map_err(|_| bad("malformed hardening_off"))?;
     if !hard.is_empty() {
         return Err(bad("hardening is turned off"));
     }
@@ -129,7 +155,12 @@ fn open(file: &Path, bytes: &[u8], g: &Given, reg: &Registry) -> R<(String, Lib)
         if p.starts_with("bridges/") {
             return Err(bad("bridges are refused"));
         }
-        let known = p == "segl.toml" || p == "segl.lock" || *p == spec || *p == body || p.starts_with("tests/") || p.starts_with("assets/");
+        let known = p == "segl.toml"
+            || p == "segl.lock"
+            || *p == spec
+            || *p == body
+            || p.starts_with("tests/")
+            || p.starts_with("assets/");
         if !known {
             return Err(bad("the payload holds a file outside the source tree"));
         }
@@ -138,7 +169,10 @@ fn open(file: &Path, bytes: &[u8], g: &Given, reg: &Registry) -> R<(String, Lib)
     if br::tree_hash(&tree) != m.source_hash {
         return Err(bad("source_hash does not match the payload"));
     }
-    if !["segl.toml", &spec, &body].iter().all(|n| tree.contains_key(*n)) {
+    if !["segl.toml", &spec, &body]
+        .iter()
+        .all(|n| tree.contains_key(*n))
+    {
         return Err(bad("a source file is missing"));
     }
     let src = from_tree(&tree, &stem, file)?;
@@ -146,23 +180,52 @@ fn open(file: &Path, bytes: &[u8], g: &Given, reg: &Registry) -> R<(String, Lib)
         return Err(bad("a source file is missing"));
     };
     let version = br::version_text(m.version);
-    let profiles: Vec<&str> = s.clauses.iter().filter_map(|c| if let Clause::Profile(p) = c { Some(p.as_str()) } else { None }).collect();
-    if src.kind != Kind::Library || s.name != name || b.name != name || s.version.as_deref() != Some(&version) || profiles != ["server"] {
+    let profiles: Vec<&str> = s
+        .clauses
+        .iter()
+        .filter_map(|c| {
+            if let Clause::Profile(p) = c {
+                Some(p.as_str())
+            } else {
+                None
+            }
+        })
+        .collect();
+    if src.kind != Kind::Library
+        || s.name != name
+        || b.name != name
+        || s.version.as_deref() != Some(&version)
+        || profiles != ["server"]
+    {
         return Err(bad("the source does not match the manifest"));
     }
-    if s.decls.iter().chain(&b.decls).any(|d| matches!(d, Decl::Bridge(_))) {
+    if s.decls
+        .iter()
+        .chain(&b.decls)
+        .any(|d| matches!(d, Decl::Bridge(_)))
+    {
         return Err(bad("bridges are refused"));
     }
-    let mut listed = manifest::permissions(v.manifest_bytes).map_err(|_| bad("unsupported permission in the manifest"))?;
+    let mut listed = manifest::permissions(v.manifest_bytes)
+        .map_err(|_| bad("unsupported permission in the manifest"))?;
     let mut wanted = Vec::new();
     for c in &s.clauses {
         if let Clause::Requires(r) = c {
             let area = match &r.args[..] {
                 [] => None,
-                [(k, Expr { kind: ExprKind::Literal(Literal::String(a)), .. })] if k == "area" => Some(a.clone()),
+                [(
+                    k,
+                    Expr {
+                        kind: ExprKind::Literal(Literal::String(a)),
+                        ..
+                    },
+                )] if k == "area" => Some(a.clone()),
                 _ => return Err(bad("unsupported permission")),
             };
-            wanted.push(manifest::PermissionEntry { id: r.parts.join("."), area });
+            wanted.push(manifest::PermissionEntry {
+                id: r.parts.join("."),
+                area,
+            });
         }
     }
     listed.sort();
@@ -200,14 +263,27 @@ struct Graph {
 }
 
 fn too_many<T>(path: &str) -> R<T> {
-    fail("E1003", format!("a build can use at most {} libraries", br::MAX_DEPS), path)
+    fail(
+        "E1003",
+        format!("a build can use at most {} libraries", br::MAX_DEPS),
+        path,
+    )
 }
 fn too_deep<T>(path: &str) -> R<T> {
-    fail("E1003", format!("a chain of libraries is longer than {MAX_DEPTH}"), path)
+    fail(
+        "E1003",
+        format!("a chain of libraries is longer than {MAX_DEPTH}"),
+        path,
+    )
 }
 
 /// `D4`: looks for a cycle by name before any hash is compared.
-fn cycle(libs: &BTreeMap<String, Lib>, n: &str, stack: &mut Vec<String>, done: &mut BTreeSet<String>) -> R<()> {
+fn cycle(
+    libs: &BTreeMap<String, Lib>,
+    n: &str,
+    stack: &mut Vec<String>,
+    done: &mut BTreeSet<String>,
+) -> R<()> {
     if done.contains(n) {
         return Ok(());
     }
@@ -217,7 +293,12 @@ fn cycle(libs: &BTreeMap<String, Lib>, n: &str, stack: &mut Vec<String>, done: &
         if let Some(i) = stack.iter().position(|s| s == next) {
             let mut way = stack[i..].to_vec();
             way.push(next.clone());
-            return at("E0702", format!("cyclic dependency: {}", way.join(" -> ")), &l.path, *p);
+            return at(
+                "E0702",
+                format!("cyclic dependency: {}", way.join(" -> ")),
+                &l.path,
+                *p,
+            );
         }
         cycle(libs, next, stack, done)?;
     }
@@ -232,7 +313,10 @@ pub(crate) fn differ(a: &Dep, b: &Dep) -> String {
     } else if a.signer != b.signer {
         format!("{} is signed by another key than recorded", a.name)
     } else {
-        format!("the manifest hash of {} differs from the recorded one", a.name)
+        format!(
+            "the manifest hash of {} differs from the recorded one",
+            a.name
+        )
     }
 }
 
@@ -244,21 +328,49 @@ impl Graph {
     fn visit(&mut self, u: &(String, String, String, Pos), path: &str, depth: usize) -> R<()> {
         let (n, min, key, p) = u;
         let Some(l) = self.libs.get(n) else {
-            return at("E0701", format!("no file was given for library {n}"), path, *p);
+            return at(
+                "E0701",
+                format!("no file was given for library {n}"),
+                path,
+                *p,
+            );
         };
         if !l.signers.contains(key) {
-            return at("E0701", format!("library {n} is not signed by the key in this use clause"), path, *p);
+            return at(
+                "E0701",
+                format!("library {n} is not signed by the key in this use clause"),
+                path,
+                *p,
+            );
         }
         if !br::fits(min, br::numbers(&l.version)) {
-            return at("E0701", format!("library {n} has version {}, which does not fit {min}", l.version), path, *p);
+            return at(
+                "E0701",
+                format!(
+                    "library {n} has version {}, which does not fit {min}",
+                    l.version
+                ),
+                path,
+                *p,
+            );
         }
-        let me = Dep { name: n.clone(), version: l.version.clone(), hash: l.hash.clone(), signer: key.clone() };
+        let me = Dep {
+            name: n.clone(),
+            version: l.version.clone(),
+            hash: l.hash.clone(),
+            signer: key.clone(),
+        };
         if depth > MAX_DEPTH {
             return too_deep(path);
         }
         if let Some(old) = self.find(n) {
             if *old != me {
-                return at("E0701", format!("two different libraries named {n}: {}", differ(&me, old)), path, *p);
+                return at(
+                    "E0701",
+                    format!("two different libraries named {n}: {}", differ(&me, old)),
+                    path,
+                    *p,
+                );
             }
             if depth + self.height[n] - 1 > MAX_DEPTH {
                 return too_deep(path);
@@ -278,10 +390,19 @@ impl Graph {
         if found != listed {
             for (a, b) in found.iter().zip(&listed) {
                 if a.name == b.name && a != b {
-                    return no(format!("library {n} was locked with another library: {}", differ(a, b)), &inner);
+                    return no(
+                        format!(
+                            "library {n} was locked with another library: {}",
+                            differ(a, b)
+                        ),
+                        &inner,
+                    );
                 }
             }
-            return no(format!("the dependencies of library {n} differ from those found"), &inner);
+            return no(
+                format!("the dependencies of library {n} differ from those found"),
+                &inner,
+            );
         }
         self.below.insert(n.clone(), below);
         self.height.insert(n.clone(), height);
@@ -315,10 +436,17 @@ fn read_all(src: &Source, g: &Given, during: Option<&dyn Fn()>) -> R<Vec<Vec<u8>
     let uses = clauses(src)?;
     let here = src.spec_path.as_str();
     if uses.is_empty() {
-        return no("this container has no use clause, so it needs no libraries", here);
+        return no(
+            "this container has no use clause, so it needs no libraries",
+            here,
+        );
     }
     if !matches!(src.kind, Kind::Program | Kind::Library) {
-        return fail("", "not supported yet: dependencies outside a program or library folder", here);
+        return fail(
+            "",
+            "not supported yet: dependencies outside a program or library folder",
+            here,
+        );
     }
     if g.libraries.len() > br::MAX_DEPS {
         return too_many(here);
@@ -326,7 +454,12 @@ fn read_all(src: &Source, g: &Given, during: Option<&dyn Fn()>) -> R<Vec<Vec<u8>
     // Each file is read once. Everything after this uses these bytes.
     let mut bytes = Vec::new();
     for f in &g.libraries {
-        bytes.push(read_file_during(f, during).or_else(|e| no(format!("cannot read the library: {e}"), &f.display().to_string()))?);
+        bytes.push(read_file_during(f, during).or_else(|e| {
+            no(
+                format!("cannot read the library: {e}"),
+                &f.display().to_string(),
+            )
+        })?);
     }
     Ok(bytes)
 }
@@ -339,7 +472,10 @@ fn resolve_bytes(src: &Source, g: &Given, bytes: &[Vec<u8>]) -> R<Graph> {
     for (f, b) in g.libraries.iter().zip(bytes) {
         let (n, l) = open(f, b, g, &reg)?;
         if libs.contains_key(&n) {
-            return no(format!("two files were given for library {n}"), &f.display().to_string());
+            return no(
+                format!("two files were given for library {n}"),
+                &f.display().to_string(),
+            );
         }
         libs.insert(n, l);
     }
@@ -347,7 +483,12 @@ fn resolve_bytes(src: &Source, g: &Given, bytes: &[Vec<u8>]) -> R<Graph> {
     for u in &uses {
         cycle(&libs, &u.0, &mut vec![], &mut done)?;
     }
-    let mut graph = Graph { libs, order: vec![], below: BTreeMap::new(), height: BTreeMap::new() };
+    let mut graph = Graph {
+        libs,
+        order: vec![],
+        below: BTreeMap::new(),
+        height: BTreeMap::new(),
+    };
     for u in &uses {
         graph.visit(u, here, 1)?;
     }
@@ -366,7 +507,11 @@ fn sorted(g: &Graph) -> Vec<Dep> {
 fn build(src: Source, mut g: Graph) -> R<Checked> {
     let mut libs = Vec::new();
     for d in &g.order {
-        let s = g.libs.get_mut(&d.name).and_then(|l| l.src.take()).expect("each library once");
+        let s = g
+            .libs
+            .get_mut(&d.name)
+            .and_then(|l| l.src.take())
+            .expect("each library once");
         let unit = Unit {
             name: d.name.clone(),
             version: d.version.clone(),
@@ -397,7 +542,12 @@ pub fn compile_during(path: &Path, g: &Given, during: &dyn Fn()) -> R<Checked> {
     compile_hooked(path, g, Some(during), &|| ())
 }
 
-fn compile_hooked(path: &Path, g: &Given, during: Option<&dyn Fn()>, between: &dyn Fn()) -> R<Checked> {
+fn compile_hooked(
+    path: &Path,
+    g: &Given,
+    during: Option<&dyn Fn()>,
+    between: &dyn Fn(),
+) -> R<Checked> {
     let src = load(path)?;
     let graph = resolve(&src, g, during, between)?;
     let file = src.dir.join("segl.lock").display().to_string();
@@ -405,7 +555,12 @@ fn compile_hooked(path: &Path, g: &Given, during: Option<&dyn Fn()>, between: &d
     locked_build(src, graph, lock, &file)
 }
 
-fn locked_build(mut src: Source, graph: Graph, lock: Option<(Vec<u8>, Vec<Dep>)>, file: &str) -> R<Checked> {
+fn locked_build(
+    mut src: Source,
+    graph: Graph,
+    lock: Option<(Vec<u8>, Vec<Dep>)>,
+    file: &str,
+) -> R<Checked> {
     let file = file.to_string();
     let Some((bytes, locked)) = lock else {
         return no("segl.lock is missing; run seglc lock", &file);
@@ -414,12 +569,17 @@ fn locked_build(mut src: Source, graph: Graph, lock: Option<(Vec<u8>, Vec<Dep>)>
     for d in &found {
         match locked.iter().find(|l| l.name == d.name) {
             None => return no(format!("segl.lock has no entry for {}", d.name), &file),
-            Some(l) if l != d => return no(format!("segl.lock does not match: {}", differ(d, l)), &file),
+            Some(l) if l != d => {
+                return no(format!("segl.lock does not match: {}", differ(d, l)), &file)
+            }
             _ => {}
         }
     }
     if let Some(l) = locked.iter().find(|l| !found.contains(l)) {
-        return no(format!("segl.lock has an extra entry for {}", l.name), &file);
+        return no(
+            format!("segl.lock has an extra entry for {}", l.name),
+            &file,
+        );
     }
     src.read.push(("segl.lock".into(), br::sha3_512(&bytes)));
     build(src, graph)
@@ -445,21 +605,38 @@ pub fn lock_showing(path: &Path, g: &Given, allow: &Relock) -> R<(PathBuf, Strin
         }
     }
     for d in &new {
-        let Some(o) = old.iter().find(|o| o.name == d.name) else { continue };
+        let Some(o) = old.iter().find(|o| o.name == d.name) else {
+            continue;
+        };
         let n = &d.name;
         if o.signer != d.signer && !allow.new_signer.contains(n) {
-            return no(format!("the signer of {n} changed; give --allow-new-signer {n} to accept it"), &file);
+            return no(
+                format!("the signer of {n} changed; give --allow-new-signer {n} to accept it"),
+                &file,
+            );
         }
         if d.numbers() < o.numbers() && !allow.downgrade.contains(n) {
-            return no(format!("{n} would go down from {} to {}; give --allow-downgrade {n} to accept it", o.version, d.version), &file);
+            return no(
+                format!(
+                    "{n} would go down from {} to {}; give --allow-downgrade {n} to accept it",
+                    o.version, d.version
+                ),
+                &file,
+            );
         }
         if o.version == d.version && o.hash != d.hash {
-            return no(format!("{n} {} has another manifest hash than before", d.version), &file);
+            return no(
+                format!("{n} {} has another manifest hash than before", d.version),
+                &file,
+            );
         }
     }
     let mut shown = String::new();
     for d in new.iter().filter(|d| !old.iter().any(|o| o.name == d.name)) {
-        shown += &format!("new library: {} {} signer {}\n", d.name, d.version, d.signer);
+        shown += &format!(
+            "new library: {} {} signer {}\n",
+            d.name, d.version, d.signer
+        );
     }
     let text = br::lock_text(&new).or_else(|e| no(e, &file))?;
     build(src, graph)?;
@@ -489,7 +666,10 @@ pub(crate) fn compile_tree(tree: &br::Tree, stem: &str, g: &Given) -> Result<Che
     }
     let bytes = read_all(&src, g, None)?;
     let lock = match tree.get("segl.lock") {
-        Some(b) => Some((b.clone(), br::parse_lock(b).or_else(|e| no(e, "segl.lock"))?)),
+        Some(b) => Some((
+            b.clone(),
+            br::parse_lock(b).or_else(|e| no(e, "segl.lock"))?,
+        )),
         None => None,
     };
     if let Some((_, locked)) = &lock {
@@ -499,8 +679,17 @@ pub(crate) fn compile_tree(tree: &br::Tree, stem: &str, g: &Given) -> Result<Che
             let (n, l) = open(f, b, g, &reg)?;
             match locked.iter().find(|d| d.name == n) {
                 Some(d) => {
-                    let signer = if l.signers.contains(&d.signer) { d.signer.clone() } else { l.signers.first().cloned().unwrap_or_default() };
-                    let now = Dep { name: n.clone(), version: l.version, hash: l.hash, signer };
+                    let signer = if l.signers.contains(&d.signer) {
+                        d.signer.clone()
+                    } else {
+                        l.signers.first().cloned().unwrap_or_default()
+                    };
+                    let now = Dep {
+                        name: n.clone(),
+                        version: l.version,
+                        hash: l.hash,
+                        signer,
+                    };
                     if now != *d {
                         odd.push(format!("library {n}: {}", differ(&now, d)));
                     }

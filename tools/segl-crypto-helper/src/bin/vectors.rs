@@ -11,14 +11,30 @@ extern "C" {
     #[link_name = "_ZN5Botan6Argon2C1Ehmmm"]
     fn argon2_new(this: *mut u64, family: u8, m: usize, t: usize, p: usize);
     #[link_name = "_ZNK5Botan6Argon210derive_keyEPhmPKcmPKhmS5_mS5_m"]
-    fn argon2_derive(this: *const u64, out: *mut u8, out_len: usize, pw: *const u8, pw_len: usize, salt: *const u8, salt_len: usize, ad: *const u8, ad_len: usize, key: *const u8, key_len: usize);
+    fn argon2_derive(
+        this: *const u64,
+        out: *mut u8,
+        out_len: usize,
+        pw: *const u8,
+        pw_len: usize,
+        salt: *const u8,
+        salt_len: usize,
+        ad: *const u8,
+        ad_len: usize,
+        key: *const u8,
+        key_len: usize,
+    );
 }
 
 fn extra(h: &Head, key: &[u8], ctx: &[u8], data: &[u8]) -> Answer {
     match h.op {
         100 | 101 if ctx.len() >= 12 => {
             let seal = h.op == 100;
-            let n = if seal { data.len() + 16 } else { data.len().checked_sub(16).ok_or(FAILED)? };
+            let n = if seal {
+                data.len() + 16
+            } else {
+                data.len().checked_sub(16).ok_or(FAILED)?
+            };
             let mut o = Wiped::new(n);
             aead(seal, key, &ctx[..12], &ctx[12..], data, &mut o.0)?;
             Ok(o)
@@ -37,7 +53,19 @@ fn extra(h: &Head, key: &[u8], ctx: &[u8], data: &[u8]) -> Answer {
             // are valid so nothing throws, and every pointer fits its length.
             unsafe {
                 argon2_new(this.as_mut_ptr(), 2, 32, 3, 4);
-                argon2_derive(this.as_ptr(), o.0.as_mut_ptr(), 32, key.as_ptr(), 32, d, 16, d.add(24), 12, d.add(16), 8);
+                argon2_derive(
+                    this.as_ptr(),
+                    o.0.as_mut_ptr(),
+                    32,
+                    key.as_ptr(),
+                    32,
+                    d,
+                    16,
+                    d.add(24),
+                    12,
+                    d.add(16),
+                    8,
+                );
             }
             Ok(o)
         }
@@ -49,6 +77,9 @@ fn extra(h: &Head, key: &[u8], ctx: &[u8], data: &[u8]) -> Answer {
 }
 
 fn main() {
-    let seconds = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(20);
+    let seconds = std::env::args()
+        .nth(1)
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(20);
     run(seconds, Some(extra))
 }

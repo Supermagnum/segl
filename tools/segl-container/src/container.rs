@@ -43,7 +43,9 @@ pub fn parse_header(data: &[u8]) -> Result<Header> {
     if sigs_len != SIGS_LEN as u64 {
         return Err(Error::Header);
     }
-    let manifest_end = manifest_off.checked_add(manifest_len).ok_or(Error::Header)?;
+    let manifest_end = manifest_off
+        .checked_add(manifest_len)
+        .ok_or(Error::Header)?;
     if sigs_off != manifest_end {
         return Err(Error::Header);
     }
@@ -109,10 +111,7 @@ pub fn parse_signatures(data: &[u8], header: &Header) -> Result<Vec<Entry>> {
     Ok(out)
 }
 
-pub fn write_header(
-    manifest_len: u64,
-    payload_len: u64,
-) -> Result<Vec<u8>> {
+pub fn write_header(manifest_len: u64, payload_len: u64) -> Result<Vec<u8>> {
     if manifest_len == 0 || manifest_len > MAX_MANIFEST as u64 {
         return Err(Error::Header);
     }
@@ -142,7 +141,9 @@ pub fn align4096(value: u64) -> Option<u64> {
 
 fn read_u64(data: &[u8], off: usize) -> Result<u64> {
     let slice = data.get(off..off + 8).ok_or(Error::Header)?;
-    Ok(u64::from_le_bytes(slice.try_into().map_err(|_| Error::Header)?))
+    Ok(u64::from_le_bytes(
+        slice.try_into().map_err(|_| Error::Header)?,
+    ))
 }
 
 /// Header and manifest, the part both signatures cover after the purpose text (`K17`).
@@ -174,5 +175,7 @@ pub fn assemble(manifest: &[u8], entries: &[Entry], payload: &[u8]) -> Result<Ve
 /// What identifies a container: the SHA3-512 of its manifest (`N16`).
 pub fn identity(data: &[u8]) -> Result<[u8; 64]> {
     let h = parse_header(data)?;
-    Ok(crate::sha3_512(&data[h.manifest_off as usize..h.sigs_off as usize]))
+    Ok(crate::sha3_512(
+        &data[h.manifest_off as usize..h.sigs_off as usize],
+    ))
 }

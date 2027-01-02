@@ -28,6 +28,8 @@ struct GImpl {
     public: Vec<bool>,
 }
 
+pub type Later = (Vec<Generic>, Vec<Ty>, Pos);
+
 #[derive(Default)]
 pub struct Gen {
     pub types: BTreeMap<String, TypeDecl>,
@@ -52,7 +54,7 @@ pub struct Gen {
     count: usize,
     parts: BTreeMap<usize, u64>,
     /// Bounds that were met before the impls were read.
-    pub later: Option<Vec<(Vec<Generic>, Vec<Ty>, Pos)>>,
+    pub later: Option<Vec<Later>>,
     /// Function index to index into `sigs`, for copies.
     pub at: BTreeMap<usize, usize>,
     gimpls: Vec<GImpl>,
@@ -514,10 +516,12 @@ impl Cx {
             (TypeKind::Name { parts, args }, _) if !args.is_empty() => {
                 let xs: Vec<Ty> = match (parts[0].as_str(), a) {
                     ("Option", Ty::Option(x)) | ("Vec", Ty::Vec(x)) => vec![(**x).clone()],
-                    ("Secret", _) => match self.prog.secret(a).filter(|_| self.prog.key(a).is_none()) {
-                        Some(x) => vec![x.clone()],
-                        None => return,
-                    },
+                    ("Secret", _) => {
+                        match self.prog.secret(a).filter(|_| self.prog.key(a).is_none()) {
+                            Some(x) => vec![x.clone()],
+                            None => return,
+                        }
+                    }
                     ("Result", Ty::Result(x, y)) => vec![(**x).clone(), (**y).clone()],
                     (n, Ty::Def(d)) => match self.gen.of.get(d) {
                         Some((m, xs)) if m == n => xs.clone(),

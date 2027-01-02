@@ -19,9 +19,12 @@ const LEAKS: &str = "a secret is exposed or misused";
 fn inner<'a>(prog: &'a Program, t: &Ty) -> Option<&'a Ty> {
     let Ty::Def(d) = t else { return None };
     let Def { name, kind, .. } = prog.defs.get(*d)?;
-    let DefKind::Record { fields, .. } = kind else { return None };
+    let DefKind::Record { fields, .. } = kind else {
+        return None;
+    };
     let f = fields.first()?;
-    ((name.starts_with("Secret<") || name == "Seal_Key" || name == "Password_Key") && f.0 == SECRET).then_some(&f.1)
+    ((name.starts_with("Secret<") || name == "Seal_Key" || name == "Password_Key") && f.0 == SECRET)
+        .then_some(&f.1)
 }
 
 /// The name of a key type (`T53`).
@@ -43,9 +46,23 @@ fn octets(t: &Ty) -> bool {
 fn lent(t: &Ty) -> R<&Ty> {
     match t {
         Ty::Ref(false, x) => Ok(x),
-        Ty::Ref(true, _) | Ty::Unit | Ty::Bool | Ty::Int(_) | Ty::Float(_) | Ty::Def(_) | Ty::Tuple(_)
-        | Ty::Array(..) | Ty::Slice(_) | Ty::SliceMut(_) | Ty::Option(_) | Ty::Result(..) | Ty::Vec(_)
-        | Ty::Str | Ty::String | Ty::RangeError | Ty::Unknown => Err(LEAKS),
+        Ty::Ref(true, _)
+        | Ty::Unit
+        | Ty::Bool
+        | Ty::Int(_)
+        | Ty::Float(_)
+        | Ty::Def(_)
+        | Ty::Tuple(_)
+        | Ty::Array(..)
+        | Ty::Slice(_)
+        | Ty::SliceMut(_)
+        | Ty::Option(_)
+        | Ty::Result(..)
+        | Ty::Vec(_)
+        | Ty::Str
+        | Ty::String
+        | Ty::RangeError
+        | Ty::Unknown => Err(LEAKS),
     }
 }
 
@@ -77,7 +94,15 @@ fn crypto_call(prog: &Program, c: Crypt, a: &[Ty], r: &Ty) -> R<()> {
             };
             r && key(prog, lent(x)?) == Some(named(k)) && octets(lent(d)?) && *ctx == Ty::Str
         }
-        (Crypt::NewKey | Crypt::FromPassword | Crypt::Random | Crypt::SaltOf | Crypt::Seal(..) | Crypt::Open(..), _) => false,
+        (
+            Crypt::NewKey
+            | Crypt::FromPassword
+            | Crypt::Random
+            | Crypt::SaltOf
+            | Crypt::Seal(..)
+            | Crypt::Open(..),
+            _,
+        ) => false,
     };
     must(ok, LEAKS)
 }
@@ -98,7 +123,14 @@ fn sealed(prog: &Program, t: &Ty, through: bool) -> bool {
         Ty::Array(e, _) | Ty::Option(e) | Ty::Vec(e) => go(e),
         Ty::Result(a, b) => go(a) || go(b),
         Ty::Ref(_, e) | Ty::Slice(e) | Ty::SliceMut(e) => through && go(e),
-        Ty::Unit | Ty::Bool | Ty::Int(_) | Ty::Float(_) | Ty::Str | Ty::String | Ty::RangeError | Ty::Unknown => false,
+        Ty::Unit
+        | Ty::Bool
+        | Ty::Int(_)
+        | Ty::Float(_)
+        | Ty::Str
+        | Ty::String
+        | Ty::RangeError
+        | Ty::Unknown => false,
     }
 }
 
@@ -110,9 +142,20 @@ fn secret_types(prog: &Program) -> Result<(), (&'static str, Pos)> {
             prog.defs.get(*d).map(|d| &d.kind),
             Some(DefKind::Range { .. } | DefKind::New { .. })
         ),
-        Ty::Unit | Ty::Float(_) | Ty::Tuple(_) | Ty::Array(..) | Ty::Slice(_) | Ty::SliceMut(_)
-        | Ty::Option(_) | Ty::Result(..) | Ty::Ref(..) | Ty::Vec(_) | Ty::Str | Ty::String
-        | Ty::RangeError | Ty::Unknown => false,
+        Ty::Unit
+        | Ty::Float(_)
+        | Ty::Tuple(_)
+        | Ty::Array(..)
+        | Ty::Slice(_)
+        | Ty::SliceMut(_)
+        | Ty::Option(_)
+        | Ty::Result(..)
+        | Ty::Ref(..)
+        | Ty::Vec(_)
+        | Ty::Str
+        | Ty::String
+        | Ty::RangeError
+        | Ty::Unknown => false,
     };
     for (i, d) in prog.defs.iter().enumerate() {
         let t = Ty::Def(i);
@@ -180,8 +223,11 @@ fn borders(prog: &Program) -> Result<(), (&'static str, Pos)> {
         return Ok(());
     }
     let count = tab.units.len();
-    must(count > 0 && tab.fns.len() == prog.functions.len() && tab.defs.len() == prog.defs.len(), BAD)
-        .map_err(|m| (m, start))?;
+    must(
+        count > 0 && tab.fns.len() == prog.functions.len() && tab.defs.len() == prog.defs.len(),
+        BAD,
+    )
+    .map_err(|m| (m, start))?;
     must(tab.units[0].permissions == prog.shared.permissions, BAD).map_err(|m| (m, start))?;
     for (u, unit) in tab.units.iter().enumerate() {
         for &dep in &unit.uses {
@@ -191,8 +237,11 @@ fn borders(prog: &Program) -> Result<(), (&'static str, Pos)> {
             }
         }
     }
-    must(tab.defs.iter().all(|d| d.unit < count) && tab.fns.iter().all(|o| o.unit < count), BAD)
-        .map_err(|m| (m, start))?;
+    must(
+        tab.defs.iter().all(|d| d.unit < count) && tab.fns.iter().all(|o| o.unit < count),
+        BAD,
+    )
+    .map_err(|m| (m, start))?;
     // For each container, the types whose content it may not see or compare.
     for me in 0..count {
         let shut: Vec<bool> = tab.defs.iter().map(|d| d.closed && d.unit != me).collect();
@@ -229,21 +278,38 @@ fn borders(prog: &Program) -> Result<(), (&'static str, Pos)> {
                     must(checker || !is(&shut, &t), CROSSES)?;
                     t = match (step, t) {
                         (Proj::Deref, Ty::Ref(_, x)) => *x,
-                        (Proj::Index(_), Ty::Array(x, _) | Ty::Vec(x) | Ty::Slice(x) | Ty::SliceMut(x)) => *x,
+                        (
+                            Proj::Index(_),
+                            Ty::Array(x, _) | Ty::Vec(x) | Ty::Slice(x) | Ty::SliceMut(x),
+                        ) => *x,
                         (Proj::Field(i), Ty::Tuple(mut xs)) if *i < xs.len() => xs.swap_remove(*i),
                         (Proj::Variant(_, i), Ty::Option(x)) if *i == 0 => *x,
                         (Proj::Variant(v, i), Ty::Result(x, y)) if *i == 0 => {
-                            if *v == 0 { *x } else { *y }
+                            if *v == 0 {
+                                *x
+                            } else {
+                                *y
+                            }
                         }
                         (Proj::Field(i), Ty::Def(d)) => match &prog.defs.get(d).ok_or(BAD)?.kind {
                             DefKind::Record { fields, .. } => fields.get(*i).ok_or(BAD)?.1.clone(),
-                            DefKind::Enum { .. } | DefKind::Range { .. } | DefKind::New { .. } => return Err(BAD),
+                            DefKind::Enum { .. } | DefKind::Range { .. } | DefKind::New { .. } => {
+                                return Err(BAD)
+                            }
                         },
-                        (Proj::Variant(v, i), Ty::Def(d)) => match &prog.defs.get(d).ok_or(BAD)?.kind {
-                            DefKind::Enum { variants } => variants.get(*v).ok_or(BAD)?.1.get(*i).ok_or(BAD)?.clone(),
-                            DefKind::Record { .. } | DefKind::Range { .. } | DefKind::New { .. } => return Err(BAD),
-                        },
-                        (Proj::Deref | Proj::Index(_) | Proj::Field(_) | Proj::Variant(..), _) => return Err(BAD),
+                        (Proj::Variant(v, i), Ty::Def(d)) => {
+                            match &prog.defs.get(d).ok_or(BAD)?.kind {
+                                DefKind::Enum { variants } => {
+                                    variants.get(*v).ok_or(BAD)?.1.get(*i).ok_or(BAD)?.clone()
+                                }
+                                DefKind::Record { .. }
+                                | DefKind::Range { .. }
+                                | DefKind::New { .. } => return Err(BAD),
+                            }
+                        }
+                        (Proj::Deref | Proj::Index(_) | Proj::Field(_) | Proj::Variant(..), _) => {
+                            return Err(BAD)
+                        }
                     };
                 }
                 Ok(t)
@@ -283,7 +349,10 @@ fn borders(prog: &Program) -> Result<(), (&'static str, Pos)> {
                         }
                         InstKind::Cmp { dst, a, b, .. } => {
                             walk(dst)?;
-                            must(checker || !(is(&hides, &op(a)?) || is(&hides, &op(b)?)), CROSSES)?;
+                            must(
+                                checker || !(is(&hides, &op(a)?) || is(&hides, &op(b)?)),
+                                CROSSES,
+                            )?;
                         }
                         InstKind::Arith { dst, a, b, .. } | InstKind::Float { dst, a, b, .. } => {
                             walk(dst)?;
@@ -302,8 +371,12 @@ fn borders(prog: &Program) -> Result<(), (&'static str, Pos)> {
                             match callee {
                                 Callee::Fn(t) | Callee::Locked(_, t) => {
                                     let to = tab.fns.get(*t).ok_or(BAD)?;
-                                    if to.unit != me && prog.functions[*t].kind != FnKind::Invariant {
-                                        must(to.public && tab.units[me].uses.contains(&to.unit), CROSSES)?;
+                                    if to.unit != me && prog.functions[*t].kind != FnKind::Invariant
+                                    {
+                                        must(
+                                            to.public && tab.units[me].uses.contains(&to.unit),
+                                            CROSSES,
+                                        )?;
                                     }
                                 }
                                 Callee::Sys(Sys::Io(c, area)) => {
@@ -311,19 +384,27 @@ fn borders(prog: &Program) -> Result<(), (&'static str, Pos)> {
                                         IoOp::Write => Some("console.write"),
                                         IoOp::ReadLine | IoOp::ReadSecret => Some("console.read"),
                                         IoOp::Read | IoOp::ReadBytes => Some("storage.read"),
-                                        IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => Some("storage.write"),
+                                        IoOp::Create
+                                        | IoOp::Replace
+                                        | IoOp::CreateBytes
+                                        | IoOp::ReplaceBytes => Some("storage.write"),
                                         IoOp::Crypto(_) => Some("crypto.use"),
                                         IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => None,
                                     };
                                     if let Some(need) = need {
                                         let mine = &tab.units[me].permissions;
                                         must(
-                                            mine.iter().any(|g| g.id == need && g.area.clone().unwrap_or_default() == *area),
+                                            mine.iter().any(|g| {
+                                                g.id == need
+                                                    && g.area.clone().unwrap_or_default() == *area
+                                            }),
                                             CROSSES,
                                         )?;
                                     }
                                 }
-                                Callee::Sys(Sys::Send(_) | Sys::Receive(_) | Sys::Select(_)) => must(me == 0, CROSSES)?,
+                                Callee::Sys(Sys::Send(_) | Sys::Receive(_) | Sys::Select(_)) => {
+                                    must(me == 0, CROSSES)?
+                                }
                                 Callee::Sys(Sys::Now | Sys::Tick) | Callee::Builtin(_) => {}
                             }
                         }
@@ -342,7 +423,10 @@ fn borders(prog: &Program) -> Result<(), (&'static str, Pos)> {
                         | InstKind::Return(val) => {
                             op(val)?;
                         }
-                        InstKind::Drop { .. } | InstKind::End { .. } | InstKind::Jump(_) | InstKind::Fault(_) => {}
+                        InstKind::Drop { .. }
+                        | InstKind::End { .. }
+                        | InstKind::Jump(_)
+                        | InstKind::Fault(_) => {}
                     }
                     Ok(())
                 })();
@@ -404,9 +488,9 @@ fn shared(prog: &Program) -> Result<(), (&'static str, Pos)> {
                 match callee {
                     Callee::Fn(n) => todo.push(*n),
                     Callee::Locked(..)
-                    | Callee::Sys(Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_) | Sys::Io(..)) => {
-                        return Err(("a wait while a lock is held", inst.pos))
-                    }
+                    | Callee::Sys(
+                        Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_) | Sys::Io(..),
+                    ) => return Err(("a wait while a lock is held", inst.pos)),
                     Callee::Builtin(_) | Callee::Sys(Sys::Now) => {}
                 }
             }
@@ -631,11 +715,19 @@ impl V<'_> {
             }
             Ok(())
         };
-        for p in k.dst().into_iter().chain(k.inspected()).chain(k.ops().into_iter().filter_map(Op::place)) {
+        for p in k
+            .dst()
+            .into_iter()
+            .chain(k.inspected())
+            .chain(k.ops().into_iter().filter_map(Op::place))
+        {
             closed(p)?;
         }
         let moved = |o: &Op| -> R<()> {
-            must(!(matches!(o, Op::Load(_)) && sealed(prog, &self.op_ty(o)?, false)), COPY)
+            must(
+                !(matches!(o, Op::Load(_)) && sealed(prog, &self.op_ty(o)?, false)),
+                COPY,
+            )
         };
         match k {
             InstKind::Assign { src, .. } | InstKind::Return(src) => moved(src),
@@ -655,7 +747,10 @@ impl V<'_> {
             InstKind::Cmp { op, a, b, .. } => {
                 let (x, y) = (self.op_ty(a)?, self.op_ty(b)?);
                 if sealed(prog, &x, true) || sealed(prog, &y, true) {
-                    must(x == y && inner(prog, &x).is_some() && key(prog, &x).is_none(), LEAKS)?;
+                    must(
+                        x == y && inner(prog, &x).is_some() && key(prog, &x).is_none(),
+                        LEAKS,
+                    )?;
                     must(matches!(op, Cmp::Eq | Cmp::Ne), LEAKS)?;
                 }
                 Ok(())
@@ -664,21 +759,41 @@ impl V<'_> {
             InstKind::Call { dst, callee, args } => {
                 args.iter().try_for_each(moved)?;
                 if let Callee::Sys(Sys::Io(IoOp::Crypto(c), _)) = callee {
-                    let Ty::Result(a, _) = self.ty(dst)? else { return Err(BAD) };
+                    let Ty::Result(a, _) = self.ty(dst)? else {
+                        return Err(BAD);
+                    };
                     let ts = args.iter().map(|o| self.op_ty(o)).collect::<R<Vec<Ty>>>()?;
                     return crypto_call(prog, *c, &ts, &a);
                 }
                 let out = matches!(
                     callee,
                     Callee::Sys(Sys::Io(..))
-                        | Callee::Builtin(Builtin::StrPush | Builtin::StrPushInt | Builtin::StrByte)
+                        | Callee::Builtin(
+                            Builtin::StrPush | Builtin::StrPushInt | Builtin::StrByte
+                        )
                 );
                 for o in args {
                     must(!(out && sealed(prog, &self.op_ty(o)?, true)), LEAKS)?;
                 }
                 Ok(())
             }
-            InstKind::Borrow { .. } | InstKind::Slice { .. } | InstKind::Len { .. } | InstKind::IsVariant { .. } | InstKind::Arith { .. } | InstKind::Float { .. } | InstKind::Not { .. } | InstKind::Drop { .. } | InstKind::End { .. } | InstKind::CheckRange { .. } | InstKind::CheckOverflow { .. } | InstKind::CheckDivZero { .. } | InstKind::CheckBounds { .. } | InstKind::Check { .. } | InstKind::Branch { .. } | InstKind::Jump(_) | InstKind::Fault(_) => {
+            InstKind::Borrow { .. }
+            | InstKind::Slice { .. }
+            | InstKind::Len { .. }
+            | InstKind::IsVariant { .. }
+            | InstKind::Arith { .. }
+            | InstKind::Float { .. }
+            | InstKind::Not { .. }
+            | InstKind::Drop { .. }
+            | InstKind::End { .. }
+            | InstKind::CheckRange { .. }
+            | InstKind::CheckOverflow { .. }
+            | InstKind::CheckDivZero { .. }
+            | InstKind::CheckBounds { .. }
+            | InstKind::Check { .. }
+            | InstKind::Branch { .. }
+            | InstKind::Jump(_)
+            | InstKind::Fault(_) => {
                 for o in k.ops() {
                     must(!sealed(prog, &self.op_ty(o)?, false), LEAKS)?;
                 }
@@ -1106,7 +1221,10 @@ impl V<'_> {
                             IoOp::Write => "console.write",
                             IoOp::ReadLine | IoOp::ReadSecret => "console.read",
                             IoOp::Read | IoOp::ReadBytes => "storage.read",
-                            IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => "storage.write",
+                            IoOp::Create
+                            | IoOp::Replace
+                            | IoOp::CreateBytes
+                            | IoOp::ReplaceBytes => "storage.write",
                             IoOp::Crypto(_) => "crypto.use",
                             IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => "",
                         };

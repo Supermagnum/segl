@@ -97,7 +97,11 @@ pub struct Decoder<'a> {
 
 impl<'a> Decoder<'a> {
     pub fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0, depth: 0 }
+        Self {
+            data,
+            pos: 0,
+            depth: 0,
+        }
     }
 
     pub fn remaining(&self) -> usize {
@@ -285,7 +289,7 @@ impl<'a> Decoder<'a> {
     }
 }
 
-pub fn map_get<'a>(keys: &'a [(String, usize)], name: &str) -> Option<usize> {
+pub fn map_get(keys: &[(String, usize)], name: &str) -> Option<usize> {
     keys.iter().find(|(k, _)| k == name).map(|(_, pos)| *pos)
 }
 

@@ -197,7 +197,11 @@ pub fn receive(r: &Ring, end: u64, take: impl Fn(usize)) -> bool {
         }
         let at = r.head.load(Relaxed);
         take(at * r.size());
-        let next = if at + 1 >= r.cap.load(Relaxed) { 0 } else { at + 1 };
+        let next = if at + 1 >= r.cap.load(Relaxed) {
+            0
+        } else {
+            at + 1
+        };
         r.head.store(next, Relaxed);
         r.len.store(len - 1, Relaxed);
         changed();

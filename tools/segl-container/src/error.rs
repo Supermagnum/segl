@@ -14,7 +14,9 @@ pub enum Error {
     Policy,
     Hash,
     Target,
-    Source { detail: String },
+    Source {
+        detail: String,
+    },
     Internal(String),
 }
 

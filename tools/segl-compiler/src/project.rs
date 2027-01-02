@@ -180,7 +180,11 @@ fn read_toml(
 
 /// The source of a library, taken from memory (`D9`).
 #[cfg(feature = "test-signing")]
-pub fn from_tree(t: &crate::build_record::Tree, stem: &str, file: &Path) -> Result<Source, Vec<Error>> {
+pub fn from_tree(
+    t: &crate::build_record::Tree,
+    stem: &str,
+    file: &Path,
+) -> Result<Source, Vec<Error>> {
     let get = |n: &str, kind: FileKind| -> Result<(File, String), Vec<Error>> {
         let p = file.join(n);
         let shown = p.display().to_string();

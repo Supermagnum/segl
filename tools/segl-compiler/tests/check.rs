@@ -83,7 +83,7 @@ fn compile_fail_stage2_reports_spec_error() {
             .unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
         assert_eq!(out.status.code(), Some(1), "{}: {err}", path.display());
-        let needle = format!("{code}");
+        let needle = code.to_string();
         assert!(err.contains(&needle), "{}: {err}", path.display());
         let pos = format!("{line}:{col}");
         assert!(

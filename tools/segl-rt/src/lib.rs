@@ -8,10 +8,10 @@
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 compile_error!("segl-rt supports only linux-x86_64");
 
-#[cfg(io)]
-mod io;
 #[cfg(crypt)]
 mod crypt;
+#[cfg(io)]
+mod io;
 #[cfg(tasks)]
 mod sync;
 mod sys;
@@ -152,7 +152,14 @@ pub fn wide(op: u64, signed: bool, a: u128, b: u128) -> (u128, bool) {
             }
             let (q, r) = udivmod(x.unsigned_abs(), y.unsigned_abs());
             if op == 3 {
-                (if (x < 0) != (y < 0) { q.wrapping_neg() } else { q }, false)
+                (
+                    if (x < 0) != (y < 0) {
+                        q.wrapping_neg()
+                    } else {
+                        q
+                    },
+                    false,
+                )
             } else {
                 (if x < 0 { r.wrapping_neg() } else { r }, false)
             }

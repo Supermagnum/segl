@@ -34,13 +34,21 @@ pub struct Call<'a> {
 }
 
 fn key_len(kind: u8) -> usize {
-    if kind == 2 { 48 } else { 32 }
+    if kind == 2 {
+        48
+    } else {
+        32
+    }
 }
 
 impl Call<'_> {
     /// Operation, kind of key and kind of content.
     pub fn decode(code: usize) -> (u8, u8, u8) {
-        (code as u8 & 15, (code >> 4) as u8 & 3, (code >> 8) as u8 & 7)
+        (
+            code as u8 & 15,
+            (code >> 4) as u8 & 3,
+            (code >> 8) as u8 & 7,
+        )
     }
 
     /// `T55`. Zero when the call may be sent.
@@ -147,9 +155,18 @@ mod fake {
                 total: 0,
                 stored: 0,
                 count: 0,
-                kept: [Kept { key: [0; 48], ctx: [0; 256], ctx_len: 0, at: 0, len: 0 }; KEPT],
+                kept: [Kept {
+                    key: [0; 48],
+                    ctx: [0; 256],
+                    ctx_len: 0,
+                    at: 0,
+                    len: 0,
+                }; KEPT],
                 words: 0,
-                word: [Word { text: [0; 1024], len: 0 }; 100],
+                word: [Word {
+                    text: [0; 1024],
+                    len: 0,
+                }; 100],
             }
         }
 
@@ -205,7 +222,11 @@ mod fake {
             let n;
             match c.op {
                 NEW_KEY | RANDOM => {
-                    n = if c.op == NEW_KEY { 32 } else { c.count as usize };
+                    n = if c.op == NEW_KEY {
+                        32
+                    } else {
+                        c.count as usize
+                    };
                     if let Some(o) = small.get_mut(..n) {
                         self.next(o);
                     }
@@ -245,7 +266,9 @@ mod fake {
                         return LIMIT;
                     }
                     let at = self.stored;
-                    let Some(o) = mem.get_mut(at..at + len) else { return FAILED };
+                    let Some(o) = mem.get_mut(at..at + len) else {
+                        return FAILED;
+                    };
                     put(o, 0, MARK);
                     put(o, 18, &[c.kind, c.what]);
                     if c.kind == 2 {
@@ -267,7 +290,9 @@ mod fake {
                     return 0;
                 }
                 OPEN => {
-                    let Some(k) = self.find(mem, c.data) else { return REFUSED };
+                    let Some(k) = self.find(mem, c.data) else {
+                        return REFUSED;
+                    };
                     let d = part(mem, k.at, k.len);
                     if byte(d, 18) != c.kind
                         || byte(d, 19) != c.what
@@ -284,7 +309,9 @@ mod fake {
                     return 0;
                 }
                 _ => {
-                    let Some(k) = self.find(mem, c.data) else { return REFUSED };
+                    let Some(k) = self.find(mem, c.data) else {
+                        return REFUSED;
+                    };
                     if byte(mem, k.at + 18) != 2 {
                         return REFUSED;
                     }

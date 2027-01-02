@@ -1,7 +1,7 @@
 #![cfg(feature = "test-signing")]
 
 use segl_container::cbor::{encode_text, Decoder};
-use segl_container::container::{parse_header};
+use segl_container::container::parse_header;
 use segl_container::keys::parse_test_keys;
 use segl_container::pack::pack_project;
 use segl_container::policy_encode::encode_policy;
@@ -65,7 +65,6 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-
 fn hex_bytes(text: &str) -> Vec<u8> {
     (0..text.len())
         .step_by(2)
@@ -106,9 +105,16 @@ fn signed_case_with(
     let secret = load_secret_key(key.id.as_bytes());
     let data = fs::read(&packed).unwrap();
     let header = parse_header(&data).unwrap();
-    let mut manifest =
-        data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize].to_vec();
-    if container_purpose != if pack_kind == BuildKind::Test { "test" } else { "release" } {
+    let mut manifest = data
+        [header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize]
+        .to_vec();
+    if container_purpose
+        != if pack_kind == BuildKind::Test {
+            "test"
+        } else {
+            "release"
+        }
+    {
         manifest = replace_purpose(&manifest, container_purpose);
     }
     let sig = sign_c(&secret, &data, &manifest);
@@ -168,20 +174,35 @@ fn check_with_registry(case: &Case, kind: BuildKind, registry: &Registry) -> Res
         target: None,
         kind,
         registry,
-    })
-;
+    });
     // RUN-4: the loader refuses the same containers with the same code.
     if let (BuildKind::Test, Err(e)) = (kind, &r) {
-        let input = VerifyInput { container: &case.container, policy: &case.policy, policy_sig: &case.policy_sig, root_key: &case.root, target: None, kind, registry };
+        let input = VerifyInput {
+            container: &case.container,
+            policy: &case.policy,
+            policy_sig: &case.policy_sig,
+            root_key: &case.root,
+            target: None,
+            kind,
+            registry,
+        };
         let got = segl_container::load::load_bytes(input, &|| panic!("started"));
-        assert_eq!(got, Err(segl_loader::Refusal::Verify { text: e.to_string(), exit: e.exit_code() }));
+        assert_eq!(
+            got,
+            Err(segl_loader::Refusal::Verify {
+                text: e.to_string(),
+                exit: e.exit_code()
+            })
+        );
     }
     r
 }
 
 fn manifest_of(case: &Case) -> Vec<u8> {
     let header = parse_header(&case.container).unwrap();
-    case.container[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize].to_vec()
+    case.container
+        [header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize]
+        .to_vec()
 }
 
 #[test]
@@ -293,9 +314,13 @@ fn n4_case_duplicate_paths() {
     let secret = load_secret_key(key.id.as_bytes());
     let data = fs::read(&packed).unwrap();
     let header = parse_header(&data).unwrap();
-    let manifest =
-        data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize].to_vec();
-    let at = manifest.windows(8).position(|w| w == b"\x67release").unwrap();
+    let manifest = data
+        [header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize]
+        .to_vec();
+    let at = manifest
+        .windows(8)
+        .position(|w| w == b"\x67release")
+        .unwrap();
     let mut manifest = manifest;
     manifest.splice(at..at + 8, *b"\x64test");
     let sig = sign_c(&secret, &data, &manifest);
@@ -332,7 +357,8 @@ fn h2_padding() {
     let mut case = signed_case("h2");
     let header = parse_header(&case.container).unwrap();
     let manifest = segl_container::manifest::parse_manifest(
-        &case.container[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize],
+        &case.container
+            [header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize],
         BuildKind::Test,
     )
     .unwrap();
@@ -357,7 +383,9 @@ fn p2_same_key_twice() {
     let secret = load_secret_key(key.id.as_bytes());
     let manifest = manifest_of(&case);
     let sig1 = sign_c(&secret, &case.container, &manifest);
-    let body = segl_container::container::signed_body(&manifest, parts(&case.container).1.len() as u64).unwrap();
+    let body =
+        segl_container::container::signed_body(&manifest, parts(&case.container).1.len() as u64)
+            .unwrap();
     let sig2 = entry_with("test-a#2", CONTAINER_ECDSA, CONTAINER_XMSS, &body);
     assert_ne!(sig1, sig2);
     case.container = rebuild(&case.container, &manifest, &[sig1, sig2]);
@@ -494,7 +522,10 @@ fn byte_flip_outside_signatures() {
                         continue;
                     }
                     changed.container[i] ^= 1;
-                    assert!(check(&changed, BuildKind::Test).is_err(), "byte {i} was accepted");
+                    assert!(
+                        check(&changed, BuildKind::Test).is_err(),
+                        "byte {i} was accepted"
+                    );
                     changed.container[i] ^= 1;
                 }
             });
@@ -584,14 +615,20 @@ struct Unlisted {
 }
 
 fn make_unlisted_key() -> Unlisted {
-    Unlisted { public: stored("unlisted.pair"), secret: b"unlisted".to_vec() }
+    Unlisted {
+        public: stored("unlisted.pair"),
+        secret: b"unlisted".to_vec(),
+    }
 }
 
 fn remove_purpose(manifest: &[u8]) -> Vec<u8> {
     let mut needle = Vec::new();
     encode_text(&mut needle, "purpose");
     encode_text(&mut needle, "test");
-    let pos = manifest.windows(needle.len()).position(|w| w == needle).unwrap();
+    let pos = manifest
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .unwrap();
     let mut out = Vec::new();
     out.extend_from_slice(&manifest[..pos]);
     out.extend_from_slice(&manifest[pos + needle.len()..]);
@@ -605,7 +642,10 @@ fn replace_text(manifest: &[u8], old: &str, new: &str) -> Vec<u8> {
     encode_text(&mut needle, old);
     let mut repl = Vec::new();
     encode_text(&mut repl, new);
-    let pos = manifest.windows(needle.len()).position(|w| w == needle).unwrap();
+    let pos = manifest
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .unwrap();
     let mut out = Vec::new();
     out.extend_from_slice(&manifest[..pos]);
     out.extend_from_slice(&repl);

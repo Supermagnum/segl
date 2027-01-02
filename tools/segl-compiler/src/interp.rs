@@ -123,16 +123,20 @@ fn same_secret(a: &Val, b: &Val) -> bool {
         match (a, b) {
             (Val::Int(x), Val::Int(y)) => (*x ^ *y) as u128,
             (Val::Bool(x), Val::Bool(y)) => (*x ^ *y) as u128,
-            (Val::List(x), Val::List(y)) => {
-                x.iter().zip(y.iter()).fold(0, |d, (x, y)| d | std::hint::black_box(diff(x, y)))
-            }
+            (Val::List(x), Val::List(y)) => x
+                .iter()
+                .zip(y.iter())
+                .fold(0, |d, (x, y)| d | std::hint::black_box(diff(x, y))),
             _ => 1,
         }
     }
     match (a, b) {
         (Val::Str(x), Val::Str(y)) => {
             x.len() == y.len()
-                && x.iter().zip(y.iter()).fold(0u8, |d, (x, y)| d | std::hint::black_box(x ^ y)) == 0
+                && x.iter()
+                    .zip(y.iter())
+                    .fold(0u8, |d, (x, y)| d | std::hint::black_box(x ^ y))
+                    == 0
         }
         (Val::List(x), Val::List(y)) => x.len() == y.len() && diff(a, b) == 0,
         _ => diff(a, b) == 0,

@@ -1499,8 +1499,14 @@ impl<'a> L<'a> {
                 let qualified = parts.len() > 1;
                 if qualified || args.is_some() || vs.iter().any(|v| v.0 == *name) {
                     self.cx.open_def(t, pos)?;
-                    if !qualified && matches!(t, Ty::Def(d) if self.cx.conc.crypto_error != Some(*d) && self.cx.owner(self.cx.def_name(*d)) != self.cx.units.here) {
-                        return err("E0201", format!("write the full name of variant {name} of {}", self.tn(t)), pos);
+                    if !qualified
+                        && matches!(t, Ty::Def(d) if self.cx.conc.crypto_error != Some(*d) && self.cx.owner(self.cx.def_name(*d)) != self.cx.units.here)
+                    {
+                        return err(
+                            "E0201",
+                            format!("write the full name of variant {name} of {}", self.tn(t)),
+                            pos,
+                        );
                     }
                 }
                 let key = self.cx.bare(name);
@@ -2354,7 +2360,12 @@ impl<'a> L<'a> {
             _ if self.cx.prog.secret(t).is_some() => true,
             _ if self.cx.prog.holds_secret(t) => false,
             Ty::Def(d) if self.cx.is_opaque(*d) => false,
-            Ty::Def(d) if self.cx.is_closed(self.cx.def_name(*d)) && self.cx.prog.int_kind(t).is_none() => false,
+            Ty::Def(d)
+                if self.cx.is_closed(self.cx.def_name(*d))
+                    && self.cx.prog.int_kind(t).is_none() =>
+            {
+                false
+            }
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Str | Ty::String => true,
             Ty::Def(d) => match &self.cx.prog.defs[*d].kind {
                 DefKind::Range { .. } | DefKind::New { .. } => true,
@@ -3072,7 +3083,11 @@ impl<'a> L<'a> {
         let own = self.cx.variants.contains_key(&key) || self.cx.gen.variants.contains_key(&key);
         let n = n.split_once("..").map_or(n, |x| x.1);
         if let Some(v) = CRYPTO_ERRORS.iter().position(|x| CRYPTO && *x == n) {
-            let wanted = self.cx.conc.crypto_error.is_some_and(|d| want == Some(&Ty::Def(d)));
+            let wanted = self
+                .cx
+                .conc
+                .crypto_error
+                .is_some_and(|d| want == Some(&Ty::Def(d)));
             if wanted || !own && n == "Invalid_Input" {
                 return Some((self.cx.crypto_error(pos), v));
             }
@@ -3101,7 +3116,10 @@ impl<'a> L<'a> {
 
     /// A call of `Console` or `Storage` (`T42` to `T49`).
     fn io_call(&mut self, tn: &str, name: &str, args: &[Arg], pos: Pos) -> R<V> {
-        let Some(op) = IoOp::ALL.into_iter().find(|o| o.name() == (tn, name) && (CRYPTO || !o.extended())) else {
+        let Some(op) = IoOp::ALL
+            .into_iter()
+            .find(|o| o.name() == (tn, name) && (CRYPTO || !o.extended()))
+        else {
             return err("E0101", format!("{tn} has no function {name}"), pos);
         };
         if matches!(self.ctx, Ctx::Pre | Ctx::Post) {
@@ -3109,7 +3127,11 @@ impl<'a> L<'a> {
         }
         if op.permission().is_none() {
             if self.f.kind != FnKind::Test {
-                return err("E0201", format!("{tn}.{name} exists only in a test block"), pos);
+                return err(
+                    "E0201",
+                    format!("{tn}.{name} exists only in a test block"),
+                    pos,
+                );
             }
             if !matches!(self.cx.prog.kind, Kind::Program | Kind::Library) {
                 return unsupported(&format!("{tn} outside a program"), pos);
@@ -3190,7 +3212,11 @@ impl<'a> L<'a> {
             return err("E0201", format!("Crypto.{name} takes {n} arguments"), pos);
         }
         if !self.cx.io_here(IoOp::Crypto(c), "", self.f.kind) {
-            return err("E0601", format!("Crypto.{name} needs requires crypto.use in the specification file"), pos);
+            return err(
+                "E0601",
+                format!("Crypto.{name} needs requires crypto.use in the specification file"),
+                pos,
+            );
         }
         if matches!(c, Crypt::Seal(..) | Crypt::Open(..)) {
             let a = &args[0].value;
@@ -3200,7 +3226,11 @@ impl<'a> L<'a> {
                 _ => None,
             };
             let Some(k) = k else {
-                return err("E0201", format!("expected &Seal_Key or &Password_Key, found {}", self.tn(&t)), root_pos(a));
+                return err(
+                    "E0201",
+                    format!("expected &Seal_Key or &Password_Key, found {}", self.tn(&t)),
+                    root_pos(a),
+                );
             };
             let mut w = Text;
             if name == "seal" {
@@ -3224,7 +3254,12 @@ impl<'a> L<'a> {
             s => self.cx.shape(s, pos)?,
         };
         let e = Ty::Def(self.cx.crypto_error(pos));
-        self.sys(Sys::Io(IoOp::Crypto(c), String::new()), ops, Ty::Result(Box::new(r), Box::new(e)), pos)
+        self.sys(
+            Sys::Io(IoOp::Crypto(c), String::new()),
+            ops,
+            Ty::Result(Box::new(r), Box::new(e)),
+            pos,
+        )
     }
 
     /// `M21` and `M39`.
@@ -3233,7 +3268,8 @@ impl<'a> L<'a> {
             return Ok(());
         }
         if let ExprKind::Call { callee, args } = &e.kind {
-            if matches!(&callee.kind, ExprKind::Name(p) if matches!(p[0].as_str(), "Some" | "Ok" | "Err")) {
+            if matches!(&callee.kind, ExprKind::Name(p) if matches!(p[0].as_str(), "Some" | "Ok" | "Err"))
+            {
                 return args.iter().try_for_each(|a| self.no_secret(&a.value));
             }
         }
@@ -3249,7 +3285,10 @@ impl<'a> L<'a> {
         if self.cx.prog.holds_secret(t) {
             return err(
                 "E0305",
-                format!("{} holds a secret and cannot be shown, stored or turned into text", self.tn(t)),
+                format!(
+                    "{} holds a secret and cannot be shown, stored or turned into text",
+                    self.tn(t)
+                ),
                 pos,
             );
         }
@@ -3272,7 +3311,10 @@ impl<'a> L<'a> {
             return err("E0201", "Secret.new takes one argument", pos);
         }
         let x = &args[0].value;
-        let inner = want.filter(|w| self.cx.prog.key(w).is_none()).and_then(|w| self.cx.prog.secret(w)).cloned();
+        let inner = want
+            .filter(|w| self.cx.prog.key(w).is_none())
+            .and_then(|w| self.cx.prog.secret(w))
+            .cloned();
         let v = match &inner {
             Some(t) => self.expr_as(x, t)?,
             None => self.known(x)?,

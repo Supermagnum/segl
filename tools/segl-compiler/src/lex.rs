@@ -656,16 +656,16 @@ impl Lexer {
 }
 
 fn continues_expression(kind: Option<&Kind>) -> bool {
-    match kind {
+    matches!(
+        kind,
         Some(Kind::Name(_))
-        | Some(Kind::Int(_))
-        | Some(Kind::Decimal(_))
-        | Some(Kind::Duration(_))
-        | Some(Kind::String(_))
-        | Some(Kind::Keyword("true" | "false" | "self" | "not" | "mut")) => true,
-        Some(Kind::Symbol("-" | "~" | "*" | "&" | "(" | "[" | "{")) => true,
-        _ => false,
-    }
+            | Some(Kind::Int(_))
+            | Some(Kind::Decimal(_))
+            | Some(Kind::Duration(_))
+            | Some(Kind::String(_))
+            | Some(Kind::Keyword("true" | "false" | "self" | "not" | "mut"))
+            | Some(Kind::Symbol("-" | "~" | "*" | "&" | "(" | "[" | "{"))
+    )
 }
 
 fn ignored_after(kind: &Kind) -> bool {

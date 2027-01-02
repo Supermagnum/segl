@@ -1329,7 +1329,7 @@ impl Parser {
     fn parse_range_expr(&mut self) -> Result<Expr, Error> {
         let start = self.parse_expr()?;
         if self.check_sym("..") {
-            let pos = start.pos.clone();
+            let pos = start.pos;
             self.bump();
             let end = self.parse_expr()?;
             return Ok(self.expr(
@@ -1701,7 +1701,7 @@ impl Parser {
                 continue;
             }
             if self.check_sym("(") {
-                let pos = e.pos.clone();
+                let pos = e.pos;
                 self.bump();
                 let mut args = Vec::new();
                 if !self.check_sym(")") {

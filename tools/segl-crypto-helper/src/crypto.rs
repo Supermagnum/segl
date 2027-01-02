@@ -40,12 +40,27 @@ impl Drop for Wiped {
 pub type Answer = Result<Wiped, u32>;
 
 fn ok(r: i32) -> Result<(), u32> {
-    if r == 0 { Ok(()) } else { Err(FAILED) }
+    if r == 0 {
+        Ok(())
+    } else {
+        Err(FAILED)
+    }
 }
 
 /// ChaCha20-Poly1305. The result goes into `out`, which has exactly the right length.
-pub fn aead(seal: bool, key: &[u8], nonce: &[u8], ad: &[u8], input: &[u8], out: &mut [u8]) -> Result<(), u32> {
-    let want = if seal { Some(input.len() + TAG) } else { input.len().checked_sub(TAG) };
+pub fn aead(
+    seal: bool,
+    key: &[u8],
+    nonce: &[u8],
+    ad: &[u8],
+    input: &[u8],
+    out: &mut [u8],
+) -> Result<(), u32> {
+    let want = if seal {
+        Some(input.len() + TAG)
+    } else {
+        input.len().checked_sub(TAG)
+    };
     if key.len() != 32 || nonce.len() != 12 || want != Some(out.len()) {
         return Err(FAILED);
     }
@@ -53,14 +68,31 @@ pub fn aead(seal: bool, key: &[u8], nonce: &[u8], ad: &[u8], input: &[u8], out: 
     // SAFETY: every pointer is valid for the length given with it, and `c`
     // is destroyed once.
     unsafe {
-        ok(ffi::botan_cipher_init(&mut c, c"ChaCha20Poly1305".as_ptr(), (!seal) as u32))?;
+        ok(ffi::botan_cipher_init(
+            &mut c,
+            c"ChaCha20Poly1305".as_ptr(),
+            (!seal) as u32,
+        ))?;
         let r = (|| {
             ok(ffi::botan_cipher_set_key(c, key.as_ptr(), key.len()))?;
-            ok(ffi::botan_cipher_set_associated_data(c, ad.as_ptr(), ad.len()))?;
+            ok(ffi::botan_cipher_set_associated_data(
+                c,
+                ad.as_ptr(),
+                ad.len(),
+            ))?;
             ok(ffi::botan_cipher_start(c, nonce.as_ptr(), nonce.len()))?;
             let (mut wrote, mut took) = (0usize, 0usize);
             // Flag 1 finishes the message.
-            let r = ffi::botan_cipher_update(c, 1, out.as_mut_ptr(), out.len(), &mut wrote, input.as_ptr(), input.len(), &mut took);
+            let r = ffi::botan_cipher_update(
+                c,
+                1,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut wrote,
+                input.as_ptr(),
+                input.len(),
+                &mut took,
+            );
             if !seal && r == ffi::BOTAN_FFI_ERROR_BAD_MAC {
                 return Err(REFUSED);
             }
@@ -209,11 +241,20 @@ pub struct Broker {
 
 impl Broker {
     pub fn new(random: fn(&mut [u8]) -> bool) -> Broker {
-        Broker { random, requests: 0, passwords: 0, total: 0 }
+        Broker {
+            random,
+            requests: 0,
+            passwords: 0,
+            total: 0,
+        }
     }
 
     fn fill(&self, b: &mut [u8]) -> Result<(), u32> {
-        if (self.random)(b) { Ok(()) } else { Err(FAILED) }
+        if (self.random)(b) {
+            Ok(())
+        } else {
+            Err(FAILED)
+        }
     }
 
     fn charge(&mut self, n: usize) -> Result<(), u32> {
@@ -284,7 +325,10 @@ impl Broker {
                 Ok(o)
             }
             _ => {
-                if data.len() < HEAD + TAG || !(1..=4).contains(&data[9]) || data[..40] != prefix(2, data[9], &data[24..40]) {
+                if data.len() < HEAD + TAG
+                    || !(1..=4).contains(&data[9])
+                    || data[..40] != prefix(2, data[9], &data[24..40])
+                {
                     return Err(REFUSED);
                 }
                 Ok(Wiped(data[24..40].to_vec()))
@@ -324,7 +368,9 @@ fn warm() -> Result<(), u32> {
 }
 
 pub fn run(seconds: u64, extra: Option<Extra>) -> ! {
-    let v = botan::Version::current().ok().map(|v| (v.major, v.minor, v.patch));
+    let v = botan::Version::current()
+        .ok()
+        .map(|v| (v.major, v.minor, v.patch));
     if v != Some((3, 14, 1)) || warm().is_err() {
         std::process::exit(5);
     }
@@ -348,7 +394,9 @@ pub fn run(seconds: u64, extra: Option<Extra>) -> ! {
             Some(_) => segl_loader::end_helper(2),
             None => segl_loader::end_helper(0),
         }
-        let Some(h) = Head::fields(&raw) else { segl_loader::end_helper(2) };
+        let Some(h) = Head::fields(&raw) else {
+            segl_loader::end_helper(2)
+        };
         let other = extra.filter(|_| h.op >= 100 && h.data <= MAX_FILE);
         if other.is_none() && !h.valid() {
             segl_loader::end_helper(2);
@@ -365,7 +413,9 @@ pub fn run(seconds: u64, extra: Option<Extra>) -> ! {
                 let (ctx, data) = rest.split_at(h.ctx);
                 f(&h, key, ctx, data)
             }
-            None => b.answer(&h, &body.0).unwrap_or_else(|| segl_loader::end_helper(2)),
+            None => b
+                .answer(&h, &body.0)
+                .unwrap_or_else(|| segl_loader::end_helper(2)),
         };
         drop(body);
         let (status, out) = match r {
@@ -376,7 +426,10 @@ pub fn run(seconds: u64, extra: Option<Extra>) -> ! {
         head[..4].copy_from_slice(b"SGA1");
         head[4..8].copy_from_slice(&status.to_le_bytes());
         head[8..].copy_from_slice(&(out.0.len() as u32).to_le_bytes());
-        let sent = io.write_all(&head).and_then(|_| io.write_all(&out.0)).is_ok();
+        let sent = io
+            .write_all(&head)
+            .and_then(|_| io.write_all(&out.0))
+            .is_ok();
         drop(out);
         busy.end();
         if !sent {
@@ -389,27 +442,44 @@ pub fn run(seconds: u64, extra: Option<Extra>) -> ! {
 mod tests {
     use super::*;
 
-    fn ask(b: &mut Broker, op: u8, kind: u8, what: u8, key: &[u8], ctx: &[u8], data: &[u8], count: usize) -> Result<Vec<u8>, u32> {
-        let h = Head { op, kind, what, key: key.len(), ctx: ctx.len(), data: data.len(), count };
+    fn ask(
+        b: &mut Broker,
+        (op, kind, what): (u8, u8, u8),
+        key: &[u8],
+        ctx: &[u8],
+        data: &[u8],
+        count: usize,
+    ) -> Result<Vec<u8>, u32> {
+        let h = Head {
+            op,
+            kind,
+            what,
+            key: key.len(),
+            ctx: ctx.len(),
+            data: data.len(),
+            count,
+        };
         assert!(h.valid());
-        b.answer(&h, &[key, ctx, data].concat()).unwrap().map(|w| w.0.clone())
+        b.answer(&h, &[key, ctx, data].concat())
+            .unwrap()
+            .map(|w| w.0.clone())
     }
 
     #[test]
     fn cr12_no_random_bytes_is_failed() {
         let mut b = Broker::new(|_| false);
-        assert_eq!(ask(&mut b, 1, 0, 0, b"", b"", b"", 0), Err(FAILED));
-        assert_eq!(ask(&mut b, 3, 0, 0, b"", b"", b"", 8), Err(FAILED));
-        assert_eq!(ask(&mut b, 4, 1, 1, &[1; 32], b"c", b"d", 0), Err(FAILED));
+        assert_eq!(ask(&mut b, (1, 0, 0), b"", b"", b"", 0), Err(FAILED));
+        assert_eq!(ask(&mut b, (3, 0, 0), b"", b"", b"", 8), Err(FAILED));
+        assert_eq!(ask(&mut b, (4, 1, 1), &[1; 32], b"c", b"d", 0), Err(FAILED));
     }
 
     #[test]
     fn j77_limits() {
         let mut b = Broker::new(segl_loader::os_random);
         b.passwords = MAX_PASSWORDS;
-        assert_eq!(ask(&mut b, 2, 0, 0, b"p", b"", &[0; 16], 0), Err(LIMIT));
+        assert_eq!(ask(&mut b, (2, 0, 0), b"p", b"", &[0; 16], 0), Err(LIMIT));
         b.requests = MAX_REQUESTS;
-        assert_eq!(ask(&mut b, 1, 0, 0, b"", b"", b"", 0), Err(LIMIT));
+        assert_eq!(ask(&mut b, (1, 0, 0), b"", b"", b"", 0), Err(LIMIT));
     }
 
     #[test]
@@ -421,7 +491,10 @@ mod tests {
             let (head, out) = d.split_at_mut(HEAD);
             let (k, ad) = message_key(&[1; 32], head, b"c").unwrap();
             aead(true, &k.0, &[0; 12], &ad, &[0xff], out).unwrap();
-            assert_eq!(ask(&mut b, 5, 1, what, &[1; 32], b"c", &d, 0), Err(REFUSED));
+            assert_eq!(
+                ask(&mut b, (5, 1, what), &[1; 32], b"c", &d, 0),
+                Err(REFUSED)
+            );
         }
     }
 }

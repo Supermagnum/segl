@@ -191,8 +191,12 @@ impl M<'_> {
             let out = self.exec();
             if out.is_err() {
                 for p in std::mem::take(&mut all) {
-                    self.sched.left_over.extend(p.waiting.map(|w| w.1).unwrap_or_default());
-                    self.sched.left_over.extend(p.frames.into_iter().flat_map(|f| f.slots));
+                    self.sched
+                        .left_over
+                        .extend(p.waiting.map(|w| w.1).unwrap_or_default());
+                    self.sched
+                        .left_over
+                        .extend(p.frames.into_iter().flat_map(|f| f.slots));
                 }
             }
             match out? {
@@ -244,7 +248,10 @@ impl M<'_> {
 
     fn list(&mut self, b: Vec<u8>) -> Val {
         let id = if b.is_empty() { 0 } else { self.alloc() };
-        Val::List(Buf { items: b.into_iter().map(|x| Val::Int(x as i128)).collect(), id })
+        Val::List(Buf {
+            items: b.into_iter().map(|x| Val::Int(x as i128)).collect(),
+            id,
+        })
     }
 
     fn crypto(&mut self, c: Crypt, vs: &[Val]) -> R<Val> {
@@ -261,11 +268,26 @@ impl M<'_> {
                 parts[2] = self.octets(&vs[1])?;
             }
             Crypt::Seal(..) | Crypt::Open(..) => {
-                parts = [self.octets(&vs[0])?, self.octets(&vs[2])?, self.octets(&vs[1])?];
+                parts = [
+                    self.octets(&vs[0])?,
+                    self.octets(&vs[2])?,
+                    self.octets(&vs[1])?,
+                ];
             }
         }
-        let call = k::Call { op, kind, what, key: &parts[0], ctx: &parts[1], data: &parts[2], count };
-        let st = self.sched.fake.get_or_insert_with(|| Box::new((k::Fake::new(), vec![0; k::MEMORY])));
+        let call = k::Call {
+            op,
+            kind,
+            what,
+            key: &parts[0],
+            ctx: &parts[1],
+            data: &parts[2],
+            count,
+        };
+        let st = self
+            .sched
+            .fake
+            .get_or_insert_with(|| Box::new((k::Fake::new(), vec![0; k::MEMORY])));
         let mut got = Vec::new();
         let status = st.0.serve(&mut st.1, &call, &mut |x| got = x.to_vec());
         for p in &mut parts {
@@ -280,7 +302,11 @@ impl M<'_> {
             s => {
                 let id = if got.is_empty() { 0 } else { self.alloc() };
                 let v = Val::Str(Buf { items: got, id });
-                if s == Shape::Text { v } else { Val::Secret(Box::new(v)) }
+                if s == Shape::Text {
+                    v
+                } else {
+                    Val::Secret(Box::new(v))
+                }
             }
         };
         Ok(Val::Enum(0, vec![v]))
@@ -290,7 +316,11 @@ impl M<'_> {
         if let IoOp::Crypto(c) = op {
             return self.crypto(c, vs);
         }
-        let raw = if matches!(op, IoOp::CreateBytes | IoOp::ReplaceBytes) { self.octets(&vs[1])? } else { vec![] };
+        let raw = if matches!(op, IoOp::CreateBytes | IoOp::ReplaceBytes) {
+            self.octets(&vs[1])?
+        } else {
+            vec![]
+        };
         let mut r = crate::io::Request {
             op: op.code(),
             area: area.as_bytes(),

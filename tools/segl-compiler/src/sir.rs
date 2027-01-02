@@ -447,7 +447,10 @@ pub fn unit_pos(p: Pos, unit: usize, spec: bool) -> Pos {
     if unit == 0 {
         return p;
     }
-    Pos { line: p.line | ((unit as u32) << (LINE_BITS + 1)) | ((spec as u32) << LINE_BITS), column: p.column }
+    Pos {
+        line: p.line | ((unit as u32) << (LINE_BITS + 1)) | ((spec as u32) << LINE_BITS),
+        column: p.column,
+    }
 }
 
 impl Program {
@@ -456,7 +459,14 @@ impl Program {
         match self.shared.border.units.get(unit_of(p)) {
             Some(u) if unit_of(p) > 0 => {
                 let spec = p.line & (1 << LINE_BITS) != 0;
-                (if spec { u.spec_path.clone() } else { u.body_path.clone() }, line_of(p))
+                (
+                    if spec {
+                        u.spec_path.clone()
+                    } else {
+                        u.body_path.clone()
+                    },
+                    line_of(p),
+                )
             }
             _ => (self.path.clone(), line_of(p)),
         }
@@ -535,7 +545,14 @@ pub enum IoOp {
 pub const CRYPTO: bool = cfg!(feature = "test-signing");
 
 /// Variants of `Crypto_Error`. The status of `J76` is the index plus one.
-pub const CRYPTO_ERRORS: [&str; 6] = ["Refused", "Invalid_Input", "Too_Large", "Limit", "Unavailable", "Failed"];
+pub const CRYPTO_ERRORS: [&str; 6] = [
+    "Refused",
+    "Invalid_Input",
+    "Too_Large",
+    "Limit",
+    "Unavailable",
+    "Failed",
+];
 
 /// The kind of content in sealed data (`K32`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -644,7 +661,11 @@ impl Crypt {
 }
 
 pub fn key_name(password: bool) -> &'static str {
-    if password { "Password_Key" } else { "Seal_Key" }
+    if password {
+        "Password_Key"
+    } else {
+        "Seal_Key"
+    }
 }
 
 impl IoOp {
@@ -688,7 +709,10 @@ impl IoOp {
     }
     /// Whether the call needs the runtime of `J79`.
     pub fn extended(self) -> bool {
-        matches!(self, IoOp::ReadBytes | IoOp::CreateBytes | IoOp::ReplaceBytes | IoOp::Crypto(_))
+        matches!(
+            self,
+            IoOp::ReadBytes | IoOp::CreateBytes | IoOp::ReplaceBytes | IoOp::Crypto(_)
+        )
     }
     /// The operation number of `J42`. Test calls follow after 6.
     pub fn code(self) -> u8 {
@@ -707,7 +731,9 @@ impl IoOp {
             IoOp::Write => Some("console.write"),
             IoOp::ReadLine | IoOp::ReadSecret => Some("console.read"),
             IoOp::Read | IoOp::ReadBytes => Some("storage.read"),
-            IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => Some("storage.write"),
+            IoOp::Create | IoOp::Replace | IoOp::CreateBytes | IoOp::ReplaceBytes => {
+                Some("storage.write")
+            }
             IoOp::Crypto(_) => Some("crypto.use"),
             _ => None,
         }
@@ -722,7 +748,9 @@ impl IoOp {
             IoOp::Write => vec![t, d],
             IoOp::ReadLine | IoOp::ReadSecret => vec![n, d],
             IoOp::Read | IoOp::ReadBytes => vec![t, n, d],
-            IoOp::CreateBytes | IoOp::ReplaceBytes => vec![t, Ty::Ref(false, Box::new(bytes_ty())), d],
+            IoOp::CreateBytes | IoOp::ReplaceBytes => {
+                vec![t, Ty::Ref(false, Box::new(bytes_ty())), d]
+            }
             // `Program::io_params` knows the types of keys.
             IoOp::Crypto(_) => vec![],
             IoOp::Create | IoOp::Replace => vec![t.clone(), t, d],
@@ -732,7 +760,10 @@ impl IoOp {
         }
     }
     pub fn gives_text(self) -> bool {
-        matches!(self, IoOp::ReadLine | IoOp::ReadSecret | IoOp::Read | IoOp::TestOutput)
+        matches!(
+            self,
+            IoOp::ReadLine | IoOp::ReadSecret | IoOp::Read | IoOp::TestOutput
+        )
     }
     /// The result as the runtime gives it. `Program::io_result` wraps a secret.
     pub fn result(self) -> Ty {
@@ -758,7 +789,9 @@ impl Program {
             DefKind::Record { fields, .. }
                 if fields.len() == 1
                     && fields[0].0 == SECRET
-                    && (d.name.starts_with("Secret<") || d.name == key_name(false) || d.name == key_name(true)) =>
+                    && (d.name.starts_with("Secret<")
+                        || d.name == key_name(false)
+                        || d.name == key_name(true)) =>
             {
                 Some(&fields[0].1)
             }
@@ -769,7 +802,9 @@ impl Program {
     pub fn key(&self, t: &Ty) -> Option<bool> {
         self.secret(t)?;
         let Ty::Def(d) = t else { return None };
-        [false, true].into_iter().find(|&k| self.defs[*d].name == key_name(k))
+        [false, true]
+            .into_iter()
+            .find(|&k| self.defs[*d].name == key_name(k))
     }
     fn plain_secret(&self, t: &Ty) -> bool {
         self.secret(t) == Some(&Ty::String) && self.key(t).is_none()
@@ -803,7 +838,9 @@ impl Program {
         matches!(t, Ty::Def(d) if self.defs.get(*d).is_some_and(|d| d.name == "Crypto_Error" && d.copy))
             && self.variants(t).is_some_and(|v| {
                 v.len() == CRYPTO_ERRORS.len()
-                    && v.iter().zip(CRYPTO_ERRORS).all(|(v, n)| v.0 == n && v.1.is_empty())
+                    && v.iter()
+                        .zip(CRYPTO_ERRORS)
+                        .all(|(v, n)| v.0 == n && v.1.is_empty())
             })
     }
     /// Whether the program needs the runtime of `J79`.
@@ -819,9 +856,9 @@ impl Program {
                         Some(DefKind::Record { fields, .. }) => {
                             fields.iter().any(|f| self.holds_secret(&f.1))
                         }
-                        Some(DefKind::Enum { variants }) => {
-                            variants.iter().any(|v| v.1.iter().any(|f| self.holds_secret(f)))
-                        }
+                        Some(DefKind::Enum { variants }) => variants
+                            .iter()
+                            .any(|v| v.1.iter().any(|f| self.holds_secret(f))),
                         _ => false,
                     }
             }
@@ -848,7 +885,13 @@ impl Program {
                     d.copy
                         || !self.secret_ok(x)
                         || self.key(&t).is_some() && (!CRYPTO || *x != Ty::String)
-                        || matches!(d.kind, DefKind::Record { invariant: Some(_), .. })
+                        || matches!(
+                            d.kind,
+                            DefKind::Record {
+                                invariant: Some(_),
+                                ..
+                            }
+                        )
                 }
                 None => d.copy && self.holds_secret(&t),
             };
@@ -858,8 +901,12 @@ impl Program {
     /// Whether the place reaches into a secret.
     pub fn opens_secret(&self, f: &Function, p: &Place) -> bool {
         (0..p.proj.len()).any(|i| {
-            let q = Place { slot: p.slot, proj: p.proj[..i].to_vec() };
-            self.place_ty(f, &q).is_some_and(|t| self.secret(&t).is_some())
+            let q = Place {
+                slot: p.slot,
+                proj: p.proj[..i].to_vec(),
+            };
+            self.place_ty(f, &q)
+                .is_some_and(|t| self.secret(&t).is_some())
         })
     }
     pub fn needs_secret(&self) -> bool {
@@ -883,7 +930,9 @@ impl Program {
         matches!(t, Ty::Def(d) if self.defs.get(*d).is_some_and(|d| d.name == "Io_Error" && d.copy))
             && self.variants(t).is_some_and(|v| {
                 v.len() == IO_ERRORS.len()
-                    && v.iter().zip(IO_ERRORS).all(|(v, n)| v.0 == n && v.1.is_empty())
+                    && v.iter()
+                        .zip(IO_ERRORS)
+                        .all(|(v, n)| v.0 == n && v.1.is_empty())
             })
     }
     /// Whether a call may stand in a function of this kind.
@@ -914,7 +963,11 @@ impl Program {
     pub fn keeps_secrets(&self, f: &Function, k: &InstKind) -> Result<(), &'static str> {
         let ty = |o: &Op| o.place().and_then(|p| self.place_ty(f, p));
         let places = k.ops().into_iter().filter_map(|o| o.place());
-        if places.chain(k.dst()).chain(k.inspected()).any(|p| self.opens_secret(f, p)) {
+        if places
+            .chain(k.dst())
+            .chain(k.inspected())
+            .any(|p| self.opens_secret(f, p))
+        {
             return Err("access to the content of a secret");
         }
         let taken: Vec<&Op> = match k {
@@ -923,18 +976,27 @@ impl Program {
             InstKind::Call { args, .. } => args.iter().collect(),
             InstKind::Cmp { .. } => vec![],
             _ => {
-                if k.ops().into_iter().any(|o| ty(o).is_some_and(|t| self.owns_secret(&t))) {
+                if k.ops()
+                    .into_iter()
+                    .any(|o| ty(o).is_some_and(|t| self.owns_secret(&t)))
+                {
                     return Err("bad use of a secret");
                 }
                 vec![]
             }
         };
-        if taken.iter().any(|o| matches!(o, Op::Load(_)) && ty(o).is_some_and(|t| self.owns_secret(&t))) {
+        if taken
+            .iter()
+            .any(|o| matches!(o, Op::Load(_)) && ty(o).is_some_and(|t| self.owns_secret(&t)))
+        {
             return Err("copy of a secret");
         }
         match k {
             InstKind::Make { dst, fields, .. } => {
-                if self.place_ty(f, dst).is_some_and(|t| self.key(&t).is_some()) {
+                if self
+                    .place_ty(f, dst)
+                    .is_some_and(|t| self.key(&t).is_some())
+                {
                     return Err("a key made by hand");
                 }
                 if let Some(x) = self.place_ty(f, dst).as_ref().and_then(|t| self.secret(t)) {
@@ -946,9 +1008,12 @@ impl Program {
             }
             InstKind::Cmp { op, a, b, .. } => {
                 let (x, y) = (ty(a), ty(b));
-                let any = [&x, &y].iter().any(|t| t.as_ref().is_some_and(|t| self.holds_secret(t)));
+                let any = [&x, &y]
+                    .iter()
+                    .any(|t| t.as_ref().is_some_and(|t| self.holds_secret(t)));
                 let ok = x == y
-                    && x.as_ref().is_some_and(|t| self.secret(t).is_some() && self.key(t).is_none())
+                    && x.as_ref()
+                        .is_some_and(|t| self.secret(t).is_some() && self.key(t).is_none())
                     && matches!(op, Cmp::Eq | Cmp::Ne);
                 if any && !ok {
                     return Err("bad comparison of a secret");
@@ -971,10 +1036,15 @@ impl Program {
                         &[][..]
                     }
                     Callee::Sys(Sys::Io(..)) => &args[..],
-                    Callee::Builtin(Builtin::StrPush | Builtin::StrPushInt | Builtin::StrByte) => &args[..],
+                    Callee::Builtin(Builtin::StrPush | Builtin::StrPushInt | Builtin::StrByte) => {
+                        &args[..]
+                    }
                     _ => &[][..],
                 };
-                if shown.iter().any(|o| ty(o).is_some_and(|t| self.holds_secret(&t))) {
+                if shown
+                    .iter()
+                    .any(|o| ty(o).is_some_and(|t| self.holds_secret(&t)))
+                {
                     return Err("secret passed to output");
                 }
                 if let Callee::Sys(Sys::Io(op, _)) = callee {
@@ -1120,7 +1190,9 @@ impl Callee {
     pub fn blocks(&self) -> bool {
         match self {
             Callee::Locked(..)
-            | Callee::Sys(Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_) | Sys::Io(..)) => true,
+            | Callee::Sys(
+                Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_) | Sys::Io(..),
+            ) => true,
             Callee::Fn(_) | Callee::Builtin(_) | Callee::Sys(Sys::Now) => false,
         }
     }
@@ -1275,8 +1347,22 @@ impl Program {
         Some(t)
     }
     pub fn fault_text(&self, code: Fault, pos: Pos) -> String {
-        if let Some(u) = self.shared.border.units.get(unit_of(pos)).filter(|_| unit_of(pos) > 0) {
-            return format!("{} {} {} {}:{}:{}", code.name(), u.name, u.version, u.file, line_of(pos), pos.column);
+        if let Some(u) = self
+            .shared
+            .border
+            .units
+            .get(unit_of(pos))
+            .filter(|_| unit_of(pos) > 0)
+        {
+            return format!(
+                "{} {} {} {}:{}:{}",
+                code.name(),
+                u.name,
+                u.version,
+                u.file,
+                line_of(pos),
+                pos.column
+            );
         }
         format!(
             "{} {} {} {}:{}:{}",
@@ -1824,15 +1910,30 @@ impl Program {
         let _ = writeln!(o, "container {} {}", self.name, self.version);
         let b = &self.shared.border;
         for (i, u) in b.units.iter().enumerate() {
-            let _ = writeln!(o, "unit #{i} {} {} uses {:?} {} {}", u.name, u.version, u.uses, u.hash, u.signer);
+            let _ = writeln!(
+                o,
+                "unit #{i} {} {} uses {:?} {} {}",
+                u.name, u.version, u.uses, u.hash, u.signer
+            );
             if i > 0 {
                 for x in &u.permissions {
-                    let _ = writeln!(o, "unit #{i} permission {} {}", x.id, x.area.as_deref().unwrap_or(""));
+                    let _ = writeln!(
+                        o,
+                        "unit #{i} permission {} {}",
+                        x.id,
+                        x.area.as_deref().unwrap_or("")
+                    );
                 }
             }
         }
         for (d, x) in self.defs.iter().zip(&b.defs) {
-            let _ = writeln!(o, "unit #{} type {}{}", x.unit, d.name, if x.closed { " closed" } else { "" });
+            let _ = writeln!(
+                o,
+                "unit #{} type {}{}",
+                x.unit,
+                d.name,
+                if x.closed { " closed" } else { "" }
+            );
         }
         for d in &self.defs {
             let body = match &d.kind {
@@ -1865,7 +1966,9 @@ impl Program {
             let _ = writeln!(
                 o,
                 "type {} = {body}  -- {}:{}",
-                d.name, line_of(d.pos), d.pos.column
+                d.name,
+                line_of(d.pos),
+                d.pos.column
             );
         }
         for (i, x) in self.shared.objects.iter().enumerate() {
@@ -1914,7 +2017,12 @@ impl Program {
                 .map(|(n, s)| format!("_{n}: {}", self.ty_name(&s.ty)))
                 .collect();
             if let Some(x) = b.fns.get(i) {
-                let _ = write!(o, "\nunit #{} {} @{i}", x.unit, if x.public { "public" } else { "private" });
+                let _ = write!(
+                    o,
+                    "\nunit #{} {} @{i}",
+                    x.unit,
+                    if x.public { "public" } else { "private" }
+                );
             }
             let _ = writeln!(
                 o,

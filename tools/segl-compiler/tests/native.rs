@@ -407,7 +407,7 @@ fn oversized_functions_are_refused() {
         .insts
         .splice(0..0, std::iter::repeat_n(i, MAX_INSTS));
     refused(&p, "instructions");
-    assert!(MAX_CODE <= 64 << 20);
+    const { assert!(MAX_CODE <= 64 << 20) };
 }
 
 #[test]

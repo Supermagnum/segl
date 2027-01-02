@@ -226,7 +226,7 @@ unsafe extern "C" fn segl_rt_compare(a: *const u8, an: usize, b: *const u8, bn: 
 /// Same contract as C `memmove`.
 #[no_mangle]
 unsafe extern "C" fn segl_rt_move(d: *mut u8, s: *const u8, n: usize) {
-    if n == 0 || d as *const u8 == s {
+    if n == 0 || core::ptr::eq(d, s) {
         return;
     }
     if (d as usize) < (s as usize) || (d as usize) >= (s as usize) + n {
@@ -245,28 +245,30 @@ unsafe extern "C" fn segl_rt_move(d: *mut u8, s: *const u8, n: usize) {
     }
 }
 
+use core::ffi::c_void;
+
 /// # Safety
 /// Same contract as C `memcpy`.
 #[no_mangle]
-unsafe extern "C" fn memcpy(d: *mut u8, s: *const u8, n: usize) -> *mut u8 {
+unsafe extern "C" fn memcpy(d: *mut c_void, s: *const c_void, n: usize) -> *mut c_void {
     // SAFETY: same contract.
-    unsafe { segl_rt_move(d, s, n) };
+    unsafe { segl_rt_move(d.cast(), s.cast(), n) };
     d
 }
 
 /// # Safety
 /// Same contract as C `memmove`.
 #[no_mangle]
-unsafe extern "C" fn memmove(d: *mut u8, s: *const u8, n: usize) -> *mut u8 {
+unsafe extern "C" fn memmove(d: *mut c_void, s: *const c_void, n: usize) -> *mut c_void {
     // SAFETY: same contract.
-    unsafe { segl_rt_move(d, s, n) };
+    unsafe { segl_rt_move(d.cast(), s.cast(), n) };
     d
 }
 
 /// # Safety
 /// Same contract as C `memset`.
 #[no_mangle]
-unsafe extern "C" fn memset(d: *mut u8, c: i32, n: usize) -> *mut u8 {
+unsafe extern "C" fn memset(d: *mut c_void, c: i32, n: usize) -> *mut c_void {
     // SAFETY: the caller vouches for the range.
     unsafe {
         asm!("rep stosb", inout("rcx") n => _, inout("rdi") d => _, in("al") c as u8,
@@ -446,7 +448,11 @@ unsafe extern "C" fn segl_rt_free(b: *mut Buf, size: usize) {
         if b.cap != 0 {
             free(b.ptr, b.cap * size);
         }
-        *b = Buf { ptr: 0, len: 0, cap: 0 };
+        *b = Buf {
+            ptr: 0,
+            len: 0,
+            cap: 0,
+        };
     }
 }
 
@@ -455,7 +461,7 @@ unsafe extern "C" fn segl_rt_free(b: *mut Buf, size: usize) {
 #[no_mangle]
 unsafe extern "C" fn segl_rt_zero(p: *mut u8, n: usize) {
     // SAFETY: same contract.
-    unsafe { memset(p, 0, n) };
+    unsafe { memset(p.cast(), 0, n) };
 }
 
 /// Overwriting and comparison for programs with secrets (`M37`, `M38`, `F5`).
@@ -536,7 +542,9 @@ mod secret {
     }
 
     pub fn large(bytes: usize) -> usize {
-        let Some(len) = bytes.checked_add(16) else { return 0 };
+        let Some(len) = bytes.checked_add(16) else {
+            return 0;
+        };
         let at = map(len);
         if at == 0 {
             return 0;
@@ -739,9 +747,23 @@ mod threads {
     pub fn wait(w: &AtomicU32, v: u32, until: Option<u64>) {
         const WAIT_BITSET_PRIVATE: usize = 9 | 128;
         let t = spec(until.unwrap_or(0));
-        let tp = if until.is_some() { t.as_ptr() as usize } else { 0 };
+        let tp = if until.is_some() {
+            t.as_ptr() as usize
+        } else {
+            0
+        };
         // SAFETY: `w` and `t` live through the call. The mask selects every bit.
-        unsafe { syscall(202, w.as_ptr() as usize, WAIT_BITSET_PRIVATE, v as usize, tp, 0, 0xffff_ffff) };
+        unsafe {
+            syscall(
+                202,
+                w.as_ptr() as usize,
+                WAIT_BITSET_PRIVATE,
+                v as usize,
+                tp,
+                0,
+                0xffff_ffff,
+            )
+        };
     }
     pub fn wake(w: &AtomicU32, n: u32) {
         const WAKE_PRIVATE: usize = 1 | 128;
@@ -805,7 +827,12 @@ mod threads {
     /// # Safety
     /// `list` must hold the addresses of `n` prepared channels.
     #[no_mangle]
-    unsafe extern "C" fn segl_rt_select(list: *const usize, n: usize, from: u64, timeout: u64) -> usize {
+    unsafe extern "C" fn segl_rt_select(
+        list: *const usize,
+        n: usize,
+        from: u64,
+        timeout: u64,
+    ) -> usize {
         // SAFETY: generated code passes `n` addresses of channels, and `select` asks only below `n`.
         sync::select(n, from.saturating_add(timeout), |i| unsafe {
             &*(*list.add(i) as *const Ring)
@@ -1130,7 +1157,8 @@ mod link {
         }
         // SAFETY: `p` holds `len` bytes that only this function uses, and it is freed once.
         unsafe {
-            let ok = all(0, p, len) && (cfg!(crypt) && io::is_bytes(r.op) || io::utf8(bytes(p as *const u8, len)));
+            let ok = all(0, p, len)
+                && (cfg!(crypt) && io::is_bytes(r.op) || io::utf8(bytes(p as *const u8, len)));
             if ok {
                 give(bytes(p as *const u8, len));
             }
@@ -1142,7 +1170,9 @@ mod link {
     /// Without tasks nothing waits for a turn, and the broker keeps the time (`J53`).
     #[cfg(not(any(count, tasks)))]
     pub fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
-        if r.op > io::SECRET && !(cfg!(crypt) && io::is_bytes(r.op)) || OPEN.load(Ordering::Relaxed) == 0 {
+        if r.op > io::SECRET && !(cfg!(crypt) && io::is_bytes(r.op))
+            || OPEN.load(Ordering::Relaxed) == 0
+        {
             return io::UNAVAILABLE;
         }
         exchange(r, r.timeout, give).unwrap_or_else(|| {
@@ -1155,7 +1185,9 @@ mod link {
     pub fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
         use core::sync::atomic::AtomicU32;
         static BUSY: AtomicU32 = AtomicU32::new(0);
-        if r.op > io::SECRET && !(cfg!(crypt) && io::is_bytes(r.op)) || OPEN.load(Ordering::Relaxed) == 0 {
+        if r.op > io::SECRET && !(cfg!(crypt) && io::is_bytes(r.op))
+            || OPEN.load(Ordering::Relaxed) == 0
+        {
             return io::UNAVAILABLE;
         }
         let end = now().saturating_add(r.timeout);
@@ -1269,7 +1301,15 @@ mod crypt {
         unsafe {
             let a = &*a;
             let s = |i: usize| bytes(a.s[i][0] as *const u8, a.s[i][1]);
-            let mut call = Call { op, kind, what, key: s(0), ctx: s(1), data: s(2), count: a.count };
+            let mut call = Call {
+                op,
+                kind,
+                what,
+                key: s(0),
+                ctx: s(1),
+                data: s(2),
+                count: a.count,
+            };
             let bad = call.check();
             if bad != 0 {
                 return bad as usize;

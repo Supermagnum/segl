@@ -196,7 +196,12 @@ pub fn broker(tty: Option<u32>) -> Vec<Insn> {
         jeq(0, 1, 0),
         op(RET, KILL),
         op(LOAD, 24),
-        Insn { code: JGE, jt: 0, jf: 1, k: 0o1000 },
+        Insn {
+            code: JGE,
+            jt: 0,
+            jf: 1,
+            k: 0o1000,
+        },
         op(RET, KILL),
         op(RET, ALLOW),
         op(RET, KILL),

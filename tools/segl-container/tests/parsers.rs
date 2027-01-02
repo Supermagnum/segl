@@ -5,7 +5,7 @@ use common::*;
 use segl_container::cbor::*;
 use segl_container::container::*;
 use segl_container::format::*;
-use segl_container::manifest::{parse_manifest, BuildEntry, encode_manifest_for};
+use segl_container::manifest::{encode_manifest_for, parse_manifest, BuildEntry};
 use segl_container::openpgp;
 use segl_container::policy_encode::encode_policy;
 use segl_container::source::{verify_source, SourceInput};
@@ -24,14 +24,35 @@ fn tmp(n: &str) -> PathBuf {
     d
 }
 fn policy() -> Vec<u8> {
-    let k = vec![("a".to_string(), pair("test-a")), ("b".to_string(), pair("test-b"))];
-    encode_policy("test", 1, &k, &[("Step_Counter".into(), vec!["a".into(), "b".into()], 1)], &[])
+    let k = vec![
+        ("a".to_string(), pair("test-a")),
+        ("b".to_string(), pair("test-b")),
+    ];
+    encode_policy(
+        "test",
+        1,
+        &k,
+        &[("Step_Counter".into(), vec!["a".into(), "b".into()], 1)],
+        &[],
+    )
 }
 fn check_with(c: &[u8], sig: &[u8], root: &[u8]) -> Result<String, Error> {
-    verify(VerifyInput { container: c, policy: &policy(), policy_sig: sig, root_key: root, target: None, kind: BuildKind::Test, registry: &Registry::embedded().unwrap() })
+    verify(VerifyInput {
+        container: c,
+        policy: &policy(),
+        policy_sig: sig,
+        root_key: root,
+        target: None,
+        kind: BuildKind::Test,
+        registry: &Registry::embedded().unwrap(),
+    })
 }
 fn check(c: &[u8]) -> Result<String, Error> {
-    check_with(c, &policy_sig("test-a", &policy()), &key_file("test-a.pair"))
+    check_with(
+        c,
+        &policy_sig("test-a", &policy()),
+        &key_file("test-a.pair"),
+    )
 }
 fn good(id: &str) -> Entry {
     let (m, p) = parts(&stored("base.sbx"));
@@ -67,7 +88,15 @@ fn n6_source_hash_without_segl_toml() {
     m[at..at + 64].copy_from_slice(&segl_container::sha3_512(&tree));
     let c = signed("test-a", &m, &p);
     assert!(check(&c).unwrap().contains("source_hash not checked"));
-    let r = verify_source(SourceInput { folder: &d, container: &c, policy: &policy(), policy_sig: &policy_sig("test-a", &policy()), root_key: &key_file("test-a.pair"), kind: BuildKind::Test, registry: &Registry::embedded().unwrap() });
+    let r = verify_source(SourceInput {
+        folder: &d,
+        container: &c,
+        policy: &policy(),
+        policy_sig: &policy_sig("test-a", &policy()),
+        root_key: &key_file("test-a.pair"),
+        kind: BuildKind::Test,
+        registry: &Registry::embedded().unwrap(),
+    });
     assert_eq!(r.unwrap_err().code(), Some("L-SOURCE"));
     let _ = fs::remove_dir_all(d);
 }
@@ -89,11 +118,31 @@ fn l3_build_that_is_not_static_pie() {
     man.files[0].path = "builds/linux-x86_64/step_counter".into();
     man.files[0].size = elf.len() as u64;
     man.files[0].sha3_512 = segl_container::sha3_512(&elf);
-    man.builds = vec![BuildEntry { target: "linux-x86_64".into(), path: man.files[0].path.clone() }];
+    man.builds = vec![BuildEntry {
+        target: "linux-x86_64".into(),
+        path: man.files[0].path.clone(),
+    }];
     let m2 = encode_manifest_for(&man, true, man.source_hash, "0.0.0", "none");
     let c = signed("test-a", &m2, &elf);
-    let (pol, sig, root, reg) = (policy(), policy_sig("test-a", &policy()), key_file("test-a.pair"), Registry::embedded().unwrap());
-    let r = segl_container::load::load_bytes(VerifyInput { container: &c, policy: &pol, policy_sig: &sig, root_key: &root, target: None, kind: BuildKind::Test, registry: &reg }, &|| panic!("started")).unwrap_err();
+    let (pol, sig, root, reg) = (
+        policy(),
+        policy_sig("test-a", &policy()),
+        key_file("test-a.pair"),
+        Registry::embedded().unwrap(),
+    );
+    let r = segl_container::load::load_bytes(
+        VerifyInput {
+            container: &c,
+            policy: &pol,
+            policy_sig: &sig,
+            root_key: &root,
+            target: None,
+            kind: BuildKind::Test,
+            registry: &reg,
+        },
+        &|| panic!("started"),
+    )
+    .unwrap_err();
     assert!(r.to_string().starts_with("L-TARGET"), "{r}");
     assert_eq!(r.exit_code(), 3);
 }
@@ -159,7 +208,11 @@ fn sg13_container_too_large() {
     assert_eq!(read_file(&f), Err(Error::Header));
     assert_eq!(read_file(&d), Err(Error::Header));
     assert!(write_header(10, MAX_CONTAINER).is_err());
-    let o = Command::new(env!("CARGO_BIN_EXE_segl-test")).arg("manifest").arg(&f).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_segl-test"))
+        .arg("manifest")
+        .arg(&f)
+        .output()
+        .unwrap();
     assert_eq!(o.status.code(), Some(3));
     assert!(String::from_utf8_lossy(&o.stderr).contains("L-HEADER"));
     let _ = fs::remove_dir_all(d);
@@ -172,7 +225,10 @@ fn sg14_largest_map_is_read_quickly() {
     let mut m = vec![];
     encode_map_header(&mut m, n as u64);
     for i in 0..n {
-        let k: String = [i / 4096, (i / 64) % 64, i % 64].iter().map(|v| (48 + *v as u8) as char).collect();
+        let k: String = [i / 4096, (i / 64) % 64, i % 64]
+            .iter()
+            .map(|v| (48 + *v as u8) as char)
+            .collect();
         encode_text(&mut m, &k);
         m.push(0);
     }
@@ -180,16 +236,24 @@ fn sg14_largest_map_is_read_quickly() {
     let t = Instant::now();
     assert_eq!(Decoder::new(&m).map_start().unwrap().len(), n);
     assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
-    assert!(Decoder::new(&[0xa2, 0x61, b'a', 0, 0x61, b'a', 0]).map_start().is_err());
+    assert!(Decoder::new(&[0xa2, 0x61, b'a', 0, 0x61, b'a', 0])
+        .map_start()
+        .is_err());
 }
 
 #[test]
 fn sg15_identity_is_the_manifest_hash() {
-    let (a, b) = (with(&[good("test-a")]), with(&[good("test-b"), good("test-a")]));
+    let (a, b) = (
+        with(&[good("test-a")]),
+        with(&[good("test-b"), good("test-a")]),
+    );
     assert!(check(&a).is_ok() && check(&b).is_ok());
     assert_ne!(a, b);
     assert_eq!(identity(&a).unwrap(), identity(&b).unwrap());
-    assert_eq!(identity(&a).unwrap(), segl_container::sha3_512(&parts(&a).0));
+    assert_eq!(
+        identity(&a).unwrap(),
+        segl_container::sha3_512(&parts(&a).0)
+    );
 }
 
 // PS-1 to PS-3. These call the parsers directly.
@@ -246,7 +310,16 @@ fn ps2_every_changed_bit() {
     }
     println!("accepted by the parser alone: {parsed:?}");
     for f in parsed.keys() {
-        assert!(["issuer fingerprint", "creation time", "digest prefix", "r and s"].contains(f), "{f}");
+        assert!(
+            [
+                "issuer fingerprint",
+                "creation time",
+                "digest prefix",
+                "r and s"
+            ]
+            .contains(f),
+            "{f}"
+        );
     }
     for i in 0..e.pgp.len() * 8 {
         if (23..31).contains(&(i / 8)) {
@@ -257,7 +330,10 @@ fn ps2_every_changed_bit() {
     }
     // Every changed bit that passes the parser and the digest prefix goes to the helper.
     let all: Vec<Entry> = passed.values().flatten().cloned().collect();
-    println!("sent on to the helper: {:?}", passed.iter().map(|(k, v)| (k, v.len())).collect::<Vec<_>>());
+    println!(
+        "sent on to the helper: {:?}",
+        passed.iter().map(|(k, v)| (k, v.len())).collect::<Vec<_>>()
+    );
     std::thread::scope(|s| {
         for part in all.chunks(all.len().div_ceil(12).max(1)) {
             s.spawn(move || {
@@ -274,18 +350,32 @@ fn ps3_length_fields() {
     // Runs in a child process whose address space is limited to 256 MiB.
     if std::env::var_os("SEGL_PS3").is_none() {
         let o = Command::new("sh")
-            .args(["-c", "ulimit -v 262144 && exec \"$0\" --exact ps3_length_fields --nocapture"])
+            .args([
+                "-c",
+                "ulimit -v 262144 && exec \"$0\" --exact ps3_length_fields --nocapture",
+            ])
             .arg(std::env::current_exe().unwrap())
             .env("SEGL_PS3", "1")
             .output()
             .unwrap();
         let out = String::from_utf8_lossy(&o.stdout);
-        assert!(o.status.success() && out.contains("1 passed"), "{out}{}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            o.status.success() && out.contains("1 passed"),
+            "{out}{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
         return;
     }
     let c = stored("base.sbx");
     let h = parse_header(&c).unwrap();
-    let fields = [(16, 64), (24, MAX_MANIFEST as u64), (32, 64 + MAX_MANIFEST as u64), (40, SIGS_LEN as u64), (48, 299_008), (56, MAX_CONTAINER - h.payload_off)];
+    let fields = [
+        (16, 64),
+        (24, MAX_MANIFEST as u64),
+        (32, 64 + MAX_MANIFEST as u64),
+        (40, SIGS_LEN as u64),
+        (48, 299_008),
+        (56, MAX_CONTAINER - h.payload_off),
+    ];
     for (at, most) in fields {
         for v in [0, 1, u64::MAX, most + 1] {
             let mut x = c.clone();
@@ -295,7 +385,11 @@ fn ps3_length_fields() {
     }
     let e = good("test-a");
     let start = h.sigs_off as usize;
-    for (at, most) in [(start, 8u32), (start + 68, MAX_PGP_SIG as u32), (start + 72 + e.pgp.len(), XMSS_SIG as u32)] {
+    for (at, most) in [
+        (start, 8u32),
+        (start + 68, MAX_PGP_SIG as u32),
+        (start + 72 + e.pgp.len(), XMSS_SIG as u32),
+    ] {
         for v in [0, 1, u32::MAX, most + 1] {
             let mut x = c.clone();
             x[at..at + 4].copy_from_slice(&v.to_le_bytes());
@@ -334,16 +428,38 @@ fn writer() -> Vec<u8> {
     r.extend([0; 8]);
     r.extend(1_000_000_000u64.to_le_bytes());
     r.extend(b"hello");
-    let mut c = vec![0xbf, 4, 0, 0, 0, 0xba, r.len() as u8, 0, 0, 0, 0x48, 0x8d, 0x35, 0, 0, 0, 0];
+    let mut c = vec![
+        0xbf,
+        4,
+        0,
+        0,
+        0,
+        0xba,
+        r.len() as u8,
+        0,
+        0,
+        0,
+        0x48,
+        0x8d,
+        0x35,
+        0,
+        0,
+        0,
+        0,
+    ];
     c.extend([0xb8, 1, 0, 0, 0, 0x0f, 0x05]);
-    c.extend([0x48, 0x83, 0xec, 0x40, 0x48, 0x89, 0xe6, 0xba, 12, 0, 0, 0, 0x31, 0xc0, 0x0f, 0x05]);
+    c.extend([
+        0x48, 0x83, 0xec, 0x40, 0x48, 0x89, 0xe6, 0xba, 12, 0, 0, 0, 0x31, 0xc0, 0x0f, 0x05,
+    ]);
     c.extend([0x8b, 0x7c, 0x24, 0x04, 0xb8, 231, 0, 0, 0, 0x0f, 0x05]);
     c[13] = (c.len() - 17) as u8;
     c.extend(r);
     let len = 120 + c.len() as u64;
     let mut b = vec![0u8; 120];
     b[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
-    (b[16], b[18], b[20], b[24], b[32], b[52], b[54], b[56], b[64], b[68], b[113]) = (3, 62, 1, 120, 64, 64, 56, 1, 1, 5, 0x10);
+    (
+        b[16], b[18], b[20], b[24], b[32], b[52], b[54], b[56], b[64], b[68], b[113],
+    ) = (3, 62, 1, 120, 64, 64, 56, 1, 1, 5, 0x10);
     b[96..104].copy_from_slice(&len.to_le_bytes());
     b[104..112].copy_from_slice(&len.to_le_bytes());
     b.extend(c);
@@ -363,26 +479,56 @@ fn br1_br10_permissions_come_from_the_manifest() {
     man.files[0].offset = 0;
     man.files[0].size = elf.len() as u64;
     man.files[0].sha3_512 = segl_container::sha3_512(&elf);
-    man.builds = vec![BuildEntry { target: "linux-x86_64".into(), path: man.files[0].path.clone() }];
+    man.builds = vec![BuildEntry {
+        target: "linux-x86_64".into(),
+        path: man.files[0].path.clone(),
+    }];
     fs::write(d.join("pol"), policy()).unwrap();
     fs::write(d.join("pol.sig"), policy_sig("test-a", &policy())).unwrap();
     let mut made = BTreeMap::new();
-    for (id, area) in [("storage.read", Some("a")), ("console.write", None), ("gui.window", None), ("storage.read", None)] {
-        let e = PermissionEntry { id: id.into(), area: area.map(String::from) };
+    for (id, area) in [
+        ("storage.read", Some("a")),
+        ("console.write", None),
+        ("gui.window", None),
+        ("storage.read", None),
+    ] {
+        let e = PermissionEntry {
+            id: id.into(),
+            area: area.map(String::from),
+        };
         let m2 = encode_manifest_with(&man, &[e], man.source_hash, "0.0.0", "none");
         made.insert((id, area), signed("test-a", &m2, &elf));
     }
     let run = |id: &str, area: Option<&str>, more: &[&str]| {
         fs::write(d.join("c.sbx"), &made[&(id, area)]).unwrap();
-        let o = Command::new(env!("CARGO_BIN_EXE_segl-test")).arg("run").arg(d.join("c.sbx")).arg("--policy").arg(d.join("pol")).arg("--root-key").arg(repo().join("tests/keys/test-a.pair")).args(more).output().unwrap();
-        (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).to_string(), String::from_utf8_lossy(&o.stderr).to_string())
+        let o = Command::new(env!("CARGO_BIN_EXE_segl-test"))
+            .arg("run")
+            .arg(d.join("c.sbx"))
+            .arg("--policy")
+            .arg(d.join("pol"))
+            .arg("--root-key")
+            .arg(repo().join("tests/keys/test-a.pair"))
+            .args(more)
+            .output()
+            .unwrap();
+        (
+            o.status.code().unwrap(),
+            String::from_utf8_lossy(&o.stdout).to_string(),
+            String::from_utf8_lossy(&o.stderr).to_string(),
+        )
     };
     let area = format!("a={}", d.display());
     let (c, _, e) = run("storage.read", Some("a"), &[]);
     assert!(c == 3 && e.contains("L-SANDBOX"), "{e}");
     let (c, _, e) = run("console.write", None, &["--area", &area]);
     assert!(c == 3 && e.contains("L-SANDBOX"), "{e}");
-    for bad in [&["--area"][..], &["--area", "a"], &["--area", "/x=y"], &["--area", "a="], &["--area", &area, "--area", &area]] {
+    for bad in [
+        &["--area"][..],
+        &["--area", "a"],
+        &["--area", "/x=y"],
+        &["--area", "a="],
+        &["--area", &area, "--area", &area],
+    ] {
         assert_eq!(run("console.write", None, bad).0, 2, "{bad:?}");
     }
     assert_eq!(run("gui.window", None, &[]).0, 2);
@@ -403,8 +549,15 @@ fn br1_br10_permissions_come_from_the_manifest() {
 fn sg16_other_form_is_explained() {
     let d = tmp("sg16");
     let tool = |a: &[&str]| {
-        let o = Command::new(env!("CARGO_BIN_EXE_segl-test")).current_dir(&d).args(a).output().unwrap();
-        (o.status.code().unwrap(), String::from_utf8(o.stderr).unwrap())
+        let o = Command::new(env!("CARGO_BIN_EXE_segl-test"))
+            .current_dir(&d)
+            .args(a)
+            .output()
+            .unwrap();
+        (
+            o.status.code().unwrap(),
+            String::from_utf8(o.stderr).unwrap(),
+        )
     };
     let root = repo().join("tests/keys/test-a.pair");
     let root = root.to_str().unwrap();
@@ -418,7 +571,10 @@ fn sg16_other_form_is_explained() {
     fs::write(d.join("u"), assemble(&m, &[], &p).unwrap()).unwrap();
     fs::write(d.join("s"), e.encode()).unwrap();
     let said = |r: (i32, String), code: &str| {
-        assert!(r.0 == 3 && r.1.contains(code) && r.1.contains("form") && r.1.contains("GnuPG 2.4.4"), "{r:?}");
+        assert!(
+            r.0 == 3 && r.1.contains(code) && r.1.contains("form") && r.1.contains("GnuPG 2.4.4"),
+            "{r:?}"
+        );
     };
     said(tool(&["attach", "u", "s"]), "L-SIG");
     said(tool(&[&["verify", "c"][..], &opts].concat()), "L-SIG");

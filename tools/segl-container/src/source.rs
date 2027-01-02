@@ -43,7 +43,13 @@ pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
 
     let mut source = BTreeMap::new();
     let mut unchecked = Vec::new();
-    collect_tree(input.folder, input.folder, &stem, &mut source, &mut unchecked)?;
+    collect_tree(
+        input.folder,
+        input.folder,
+        &stem,
+        &mut source,
+        &mut unchecked,
+    )?;
 
     let files: Vec<(String, Vec<u8>)> = source.into_iter().collect();
     let hash = source_tree_hash(&files);
@@ -59,7 +65,9 @@ pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
     if hash != manifest.source_hash {
         if manifest.kind != "library" {
             detail.push_str("source tree differs\n");
-            detail.push_str("a program or service manifest holds one hash for the whole source tree\n");
+            detail.push_str(
+                "a program or service manifest holds one hash for the whole source tree\n",
+            );
         } else if detail.is_empty() {
             detail.push_str("source tree differs\n");
         }

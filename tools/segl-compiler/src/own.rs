@@ -9,7 +9,13 @@ pub fn check_own(prog: &Program) -> Result<(), Vec<Error>> {
     let mut errs = Vec::new();
     if let Some(p) = prog.secrets_ok() {
         let m = "a secret cannot be Copy or hold this type";
-        return Err(vec![Error::new("E0201", m, prog.path.clone(), p.line, p.column)]);
+        return Err(vec![Error::new(
+            "E0201",
+            m,
+            prog.path.clone(),
+            p.line,
+            p.column,
+        )]);
     }
     if let Err((code, msg, pos)) = border(prog) {
         let (path, line) = prog.place_of(pos);
@@ -18,13 +24,7 @@ pub fn check_own(prog: &Program) -> Result<(), Vec<Error>> {
     for f in &prog.functions {
         if let Err((code, msg, pos)) = check_fn(prog, f) {
             let (path, line) = prog.place_of(pos);
-            errs.push(Error::new(
-                code,
-                msg,
-                path,
-                line,
-                pos.column,
-            ));
+            errs.push(Error::new(code, msg, path, line, pos.column));
         }
     }
     errs.sort_by_key(|e| (e.line, e.column));
@@ -55,14 +55,20 @@ fn border(prog: &Program) -> Result<(), Fail> {
         || b.defs.len() != prog.defs.len()
         || b.fns.iter().any(|o| o.unit >= n)
         || b.defs.iter().any(|o| o.unit >= n)
-        || b.units.iter().enumerate().any(|(i, u)| u.uses.iter().any(|&x| x == 0 || x == i || x >= n))
+        || b.units
+            .iter()
+            .enumerate()
+            .any(|(i, u)| u.uses.iter().any(|&x| x == 0 || x == i || x >= n))
         || b.units[0].permissions != prog.shared.permissions
     {
         return fail("E0201", "malformed table of containers", top);
     }
     for u in &b.units {
         for &x in &u.uses {
-            if b.units[x].permissions.iter().any(|g| !u.permissions.contains(g))
+            if b.units[x]
+                .permissions
+                .iter()
+                .any(|g| !u.permissions.contains(g))
             {
                 return fail("E0603", "a permission of a library is missing", top);
             }
@@ -79,10 +85,12 @@ fn border(prog: &Program) -> Result<(), Fail> {
             return true;
         }
         match &prog.defs[*d].kind {
-            DefKind::Record { fields, .. } => fields.iter().any(|f| holds(prog, &f.1, here, depth + 1)),
-            DefKind::Enum { variants } => {
-                variants.iter().any(|v| v.1.iter().any(|f| holds(prog, f, here, depth + 1)))
+            DefKind::Record { fields, .. } => {
+                fields.iter().any(|f| holds(prog, &f.1, here, depth + 1))
             }
+            DefKind::Enum { variants } => variants
+                .iter()
+                .any(|v| v.1.iter().any(|f| holds(prog, f, here, depth + 1))),
             DefKind::Range { .. } | DefKind::New { .. } => false,
         }
     }
@@ -90,7 +98,11 @@ fn border(prog: &Program) -> Result<(), Fail> {
         let here = o.unit;
         let inv = f.kind == FnKind::Invariant;
         if here > 0 && !matches!(f.kind, FnKind::User | FnKind::Invariant) {
-            return fail("E0201", "this kind of function cannot come from a library", f.pos);
+            return fail(
+                "E0201",
+                "this kind of function cannot come from a library",
+                f.pos,
+            );
         }
         for i in f.blocks.iter().flat_map(|b| &b.insts) {
             let k = &i.kind;
@@ -100,37 +112,66 @@ fn border(prog: &Program) -> Result<(), Fail> {
                         let to = b.fns[*t];
                         if prog.functions[*t].kind != FnKind::Invariant && to.unit != here {
                             if !to.public {
-                                return fail("E0101", "call of a private function of another container", i.pos);
+                                return fail(
+                                    "E0101",
+                                    "call of a private function of another container",
+                                    i.pos,
+                                );
                             }
                             if !b.units[here].uses.contains(&to.unit) {
-                                return fail("E0101", "call into a container that is not used", i.pos);
+                                return fail(
+                                    "E0101",
+                                    "call into a container that is not used",
+                                    i.pos,
+                                );
                             }
                         }
                     }
                     Callee::Sys(Sys::Io(op, area)) => {
                         if let Some(id) = op.permission() {
-                            let g = Grant { id: id.into(), area: op.has_area().then(|| area.clone()) };
+                            let g = Grant {
+                                id: id.into(),
+                                area: op.has_area().then(|| area.clone()),
+                            };
                             if !b.units[here].permissions.contains(&g) {
-                                return fail("E0601", "the container of this call has no such permission", i.pos);
+                                return fail(
+                                    "E0601",
+                                    "the container of this call has no such permission",
+                                    i.pos,
+                                );
                             }
                         }
                     }
                     Callee::Sys(Sys::Send(_) | Sys::Receive(_) | Sys::Select(_)) if here > 0 => {
                         return fail("E0201", "a library cannot use channels", i.pos);
                     }
-                    Callee::Sys(Sys::Now | Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_))
+                    Callee::Sys(
+                        Sys::Now | Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_),
+                    )
                     | Callee::Builtin(_) => {}
                 }
             }
             if inv {
                 continue;
             }
-            let places = k.ops().into_iter().filter_map(|o| o.place()).chain(k.dst()).chain(k.inspected());
+            let places = k
+                .ops()
+                .into_iter()
+                .filter_map(|o| o.place())
+                .chain(k.dst())
+                .chain(k.inspected());
             for p in places {
                 for j in 0..p.proj.len() {
-                    let q = Place { slot: p.slot, proj: p.proj[..j].to_vec() };
+                    let q = Place {
+                        slot: p.slot,
+                        proj: p.proj[..j].to_vec(),
+                    };
                     if prog.place_ty(f, &q).is_some_and(|t| closed(&t, here)) {
-                        return fail("E0101", "access to a private type of another container", i.pos);
+                        return fail(
+                            "E0101",
+                            "access to a private type of another container",
+                            i.pos,
+                        );
                     }
                 }
             }
@@ -138,8 +179,15 @@ fn border(prog: &Program) -> Result<(), Fail> {
                 InstKind::Make { dst, .. } => Some(dst),
                 InstKind::IsVariant { place, .. } => Some(place),
                 InstKind::Cmp { a, .. } => {
-                    if a.place().and_then(|p| prog.place_ty(f, p)).is_some_and(|t| holds(prog, &t, here, 0)) {
-                        return fail("E0201", "comparison of a private type of another container", i.pos);
+                    if a.place()
+                        .and_then(|p| prog.place_ty(f, p))
+                        .is_some_and(|t| holds(prog, &t, here, 0))
+                    {
+                        return fail(
+                            "E0201",
+                            "comparison of a private type of another container",
+                            i.pos,
+                        );
                     }
                     None
                 }
@@ -164,8 +212,15 @@ fn border(prog: &Program) -> Result<(), Fail> {
                 | InstKind::Return(_)
                 | InstKind::Fault(_) => None,
             };
-            if opened.and_then(|p| prog.place_ty(f, p)).is_some_and(|t| closed(&t, here)) {
-                return fail("E0101", "access to a private type of another container", i.pos);
+            if opened
+                .and_then(|p| prog.place_ty(f, p))
+                .is_some_and(|t| closed(&t, here))
+            {
+                return fail(
+                    "E0101",
+                    "access to a private type of another container",
+                    i.pos,
+                );
             }
         }
     }
@@ -341,8 +396,8 @@ fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
         report: false,
     };
     let mut start = State::default();
-    for i in 0..f.params {
-        let t = &f.slots[i].ty;
+    for (i, slot) in f.slots[..f.params].iter().enumerate() {
+        let t = &slot.ty;
         if t.tracks() {
             let id = c.loan(
                 (usize::MAX, i),
@@ -626,7 +681,7 @@ impl C<'_> {
         if sl.temp {
             "this value".into()
         } else {
-            format!("{}", sl.name)
+            sl.name.to_string()
         }
     }
 
@@ -912,17 +967,17 @@ impl C<'_> {
                 );
                 new = self.borrow(at, st, place, *mutable);
                 // The same instruction may have made a loan on an earlier turn of a loop.
-                if self.report && *mutable {
-                    if new
+                if self.report
+                    && *mutable
+                    && new
                         .iter()
                         .any(|l| self.loans[*l].mutable && act.contains(l))
-                    {
-                        self.fail(
-                            "E0302",
-                            "a &mut reference from an earlier turn of the loop is still in use",
-                            pos,
-                        );
-                    }
+                {
+                    self.fail(
+                        "E0302",
+                        "a &mut reference from an earlier turn of the loop is still in use",
+                        pos,
+                    );
                 }
             }
             InstKind::Slice { place, .. } => {

@@ -778,14 +778,19 @@ fn run16_no_threads_without_tasks() {
         let g = [grant("console.write", None)];
         assert_eq!(go(&p, &g, None, Default::default()), Ok(Outcome::Forbidden));
         let clock = Asm::default().call(228, &[1, 0]).exit(0);
-        assert_eq!(go(&clock, &g, None, Default::default()), Ok(Outcome::Forbidden));
+        assert_eq!(
+            go(&clock, &g, None, Default::default()),
+            Ok(Outcome::Forbidden)
+        );
     });
 }
 
 /// A program that writes `text` `times` times to descriptor `fd`.
 fn writer(fd: u32, text: &[u8], times: u32, code: u32) -> Vec<u8> {
     let make = |off: u32| {
-        let mut a = Asm::default().call(1, &[fd, 0, text.len() as u32]).raw(&[0xbb]);
+        let mut a = Asm::default()
+            .call(1, &[fd, 0, text.len() as u32])
+            .raw(&[0xbb]);
         a = a.raw(&times.to_le_bytes());
         let top = a.0.len();
         a = a.raw(&[0x48, 0x8d, 0x35]).raw(&off.to_le_bytes());
@@ -803,7 +808,9 @@ fn writer(fd: u32, text: &[u8], times: u32, code: u32) -> Vec<u8> {
 /// Only does something when `run17` started it.
 #[test]
 fn run17_child() {
-    let Ok(n) = std::env::var("SEGL_RUN17") else { return };
+    let Ok(n) = std::env::var("SEGL_RUN17") else {
+        return;
+    };
     let big = [&[b'x'; 4095][..], b"\n"].concat();
     let p = match n.as_str() {
         "1" => writer(1, b"a\x1b[2J\nF-ASSERT\n", 1, 1),
@@ -846,7 +853,12 @@ fn br15_replaced_files_keep_their_mode() {
     assert_eq!(mode(&f), 0o600);
     assert_eq!(d.st(&create("g", b"1")), OK);
     assert_eq!(mode(&d.t.at("g")), 0o600);
-    for (old, new) in [(0o7755, 0o755), (0o644, 0o644), (0o400, 0o400), (0o2640, 0o640)] {
+    for (old, new) in [
+        (0o7755, 0o755),
+        (0o644, 0o644),
+        (0o400, 0o400),
+        (0o2640, 0o640),
+    ] {
         set(&f, old);
         assert_eq!(d.st(&replace("f", b"2")), OK);
         assert_eq!(mode(&f), new);
@@ -855,7 +867,12 @@ fn br15_replaced_files_keep_their_mode() {
         let t = Tmp::new();
         fs::write(t.at("f"), "old").unwrap();
         set(&t.at("f"), 0o4751);
-        let r = go(&asker(&replace("f", b"new")), &all(), Some(&t.at("")), Default::default());
+        let r = go(
+            &asker(&replace("f", b"new")),
+            &all(),
+            Some(&t.at("")),
+            Default::default(),
+        );
         assert_eq!(r, Ok(Outcome::Exit(0)));
         assert_eq!(mode(&t.at("f")), 0o751);
         assert_eq!(sys::broker_try(91, [200, 0o4755, 0, 0]) & 0x7f, 31);
@@ -896,7 +913,10 @@ fn until_hidden(fd: i32) {
 }
 
 fn on(fd: i32) -> sys::Opts {
-    sys::Opts { console: Some((fd, fd)), ..Default::default() }
+    sys::Opts {
+        console: Some((fd, fd)),
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -913,7 +933,11 @@ fn br17_secret_line_is_not_shown() {
     assert_eq!(d.ask(&secret(10, SEC)), (OK, b"last".to_vec()));
     assert_eq!(d.st(&secret(10, SEC)), END_OF_INPUT);
     assert!(d.b.kept().is_empty());
-    for bad in [secret(MAX_LINE as u32 + 1, SEC), req(6, "a", b"", b"", 1), req(6, "", b"", b"x", 1)] {
+    for bad in [
+        secret(MAX_LINE as u32 + 1, SEC),
+        req(6, "a", b"", b"", 1),
+        req(6, "", b"", b"x", 1),
+    ] {
         assert!(Head::parse(bad[..32].try_into().unwrap()).is_none());
     }
     sandbox("br17", || {
@@ -942,7 +966,11 @@ fn br18_terminal_is_restored() {
     // A timeout drops what was typed.
     let (m, s) = sys::pty().unwrap();
     let plan = connect(&g, &[]).unwrap().unwrap();
-    let mut b = Broker::new(plan, s.try_clone().unwrap().into(), m.try_clone().unwrap().into());
+    let mut b = Broker::new(
+        plan,
+        s.try_clone().unwrap().into(),
+        m.try_clone().unwrap().into(),
+    );
     let r = secret(20, SEC / 5);
     let h = Head::parse(r[..32].try_into().unwrap()).unwrap();
     let fd = s.as_raw_fd();
@@ -967,7 +995,11 @@ fn br18_terminal_is_restored() {
         let mut p = asker(&secret(20, 60 * SEC));
         let at = p.windows(3).position(|w| w == [0x48, 0x81, 0xec]).unwrap();
         // A pause, then exit.
-        let quit = [&[0xb9, 0, 0, 0, 0x20, 0xff, 0xc9, 0x75, 0xfc][..], &[0x31, 0xff, 0xb8, 231, 0, 0, 0, 0x0f, 0x05]].concat();
+        let quit = [
+            &[0xb9, 0, 0, 0, 0x20, 0xff, 0xc9, 0x75, 0xfc][..],
+            &[0x31, 0xff, 0xb8, 231, 0, 0, 0, 0x0f, 0x05],
+        ]
+        .concat();
         p[at..at + quit.len()].copy_from_slice(&quit);
         let t = std::time::Instant::now();
         assert_eq!(go(&p, &g, None, on(s)), Ok(Outcome::Exit(0)));
@@ -975,8 +1007,14 @@ fn br18_terminal_is_restored() {
         assert_eq!(sys::terminal(s).unwrap(), before);
 
         // The broker dies while echo is off.
-        let o = sys::Opts { crash: true, ..on(s) };
-        assert_eq!(go(&asker(&secret(20, 10 * SEC)), &g, None, o), Ok(Outcome::Exit(99)));
+        let o = sys::Opts {
+            crash: true,
+            ..on(s)
+        };
+        assert_eq!(
+            go(&asker(&secret(20, 10 * SEC)), &g, None, o),
+            Ok(Outcome::Exit(99))
+        );
         assert_eq!(sys::terminal(s).unwrap(), before);
     });
 }
@@ -1015,7 +1053,14 @@ fn cr13_bytes_follow_the_rules_of_text() {
     assert_eq!(d.st(&q(16, "l", b"", 100)), NOT_A_FILE);
     let mut big = q(18, "f", b"", 0);
     big[12..16].copy_from_slice(&(MAX_FILE as u32 + 1).to_le_bytes());
-    for bad in [big, q(16, "f", b"", MAX_FILE as u32 + 1), q(16, "f", b"x", 1), q(17, "f", b"", 1), q(15, "f", b"", 0), q(19, "f", b"", 0)] {
+    for bad in [
+        big,
+        q(16, "f", b"", MAX_FILE as u32 + 1),
+        q(16, "f", b"x", 1),
+        q(17, "f", b"", 1),
+        q(15, "f", b"", 0),
+        q(19, "f", b"", 0),
+    ] {
         assert!(Head::parse(bad[..32].try_into().unwrap()).is_none());
     }
     let mut r = Direct::new(&[grant("storage.read", Some("a"))], b"");
@@ -1027,7 +1072,7 @@ fn cr13_bytes_follow_the_rules_of_text() {
 #[test]
 fn j74_crypto_needs_its_broker() {
     let g = grant("crypto.use", None);
-    assert!(rights(&[g.clone()]).is_some());
+    assert!(rights(std::slice::from_ref(&g)).is_some());
     assert!(rights(&[g.clone(), g.clone()]).is_none());
     assert!(rights(&[grant("crypto.use", Some("a"))]).is_none());
     let a = Admitted {
@@ -1042,9 +1087,18 @@ fn j74_crypto_needs_its_broker() {
         builds: 1,
         program: exits(0),
     };
-    assert!(matches!(load_areas(b"", |_| Ok(a.clone()), &[], &|| ()), Err(Refusal::Sandbox(_))));
-    assert!(matches!(crate::load_crypto(b"", |_| Ok(a.clone()), &[], &|| (), &|| None), Err(Refusal::Sandbox(_))));
+    assert!(matches!(
+        load_areas(b"", |_| Ok(a.clone()), &[], &|| ()),
+        Err(Refusal::Sandbox(_))
+    ));
+    assert!(matches!(
+        crate::load_crypto(b"", |_| Ok(a.clone()), &[], &|| (), &|| None),
+        Err(Refusal::Sandbox(_))
+    ));
     // A broker that cannot confine itself.
     let not = exits(0);
-    assert!(matches!(crate::load_crypto(b"", |_| Ok(a.clone()), &[], &|| (), &|| Some(not.clone())), Err(Refusal::Sandbox(_))));
+    assert!(matches!(
+        crate::load_crypto(b"", |_| Ok(a.clone()), &[], &|| (), &|| Some(not.clone())),
+        Err(Refusal::Sandbox(_))
+    ));
 }

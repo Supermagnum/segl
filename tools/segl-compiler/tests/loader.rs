@@ -254,7 +254,10 @@ fn run5_other_containers_are_refused() {
     // `N17`: a malformed dependency is refused earlier.
     fs::write(t.sbx(), t.remake(|_| (), |b| fill(b, "dependencies", &map))).unwrap();
     let r = go(&t.sbx(), &|| panic!("started"));
-    assert!(matches!(&r, Err(Refusal::Verify { text, .. }) if text.starts_with("L-MANIFEST")), "{r:?}");
+    assert!(
+        matches!(&r, Err(Refusal::Verify { text, .. }) if text.starts_with("L-MANIFEST")),
+        "{r:?}"
+    );
     for c in cases {
         fs::write(t.sbx(), &c).unwrap();
         let r = go(&t.sbx(), &|| panic!("started"));

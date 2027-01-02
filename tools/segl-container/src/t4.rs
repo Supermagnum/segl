@@ -27,17 +27,38 @@ fn tmp(n: &str) -> PathBuf {
     d
 }
 fn made_up(status: &str) -> Registry {
-    let t: String = ALGORITHMS.iter().map(|(i, m)| format!("[[algorithm]]\nid = \"{i}\"\nstatus = \"{status}\"\ncipher_set = \"{m}\"\n")).collect();
+    let t: String = ALGORITHMS
+        .iter()
+        .map(|(i, m)| {
+            format!("[[algorithm]]\nid = \"{i}\"\nstatus = \"{status}\"\ncipher_set = \"{m}\"\n")
+        })
+        .collect();
     Registry::parse(&t).unwrap()
 }
 
 #[test]
 fn t4_release_rules_with_made_up_registry() {
     let a = pair("test-a.pair");
-    let policy = encode_policy("release", 1, &[("k1".into(), a.clone())], &[("Step_Counter".into(), vec!["k1".into()], 1)], &[]);
+    let policy = encode_policy(
+        "release",
+        1,
+        &[("k1".into(), a.clone())],
+        &[("Step_Counter".into(), vec!["k1".into()], 1)],
+        &[],
+    );
     let c = stored("base.sbx");
     let root = a.to_file();
-    let run = |r: &Registry| verify(VerifyInput { container: &c, policy: &policy, policy_sig: &fs::read(repo().join("tests/containers/release-policy.sig")).unwrap(), root_key: &root, target: None, kind: BuildKind::Release, registry: r });
+    let run = |r: &Registry| {
+        verify(VerifyInput {
+            container: &c,
+            policy: &policy,
+            policy_sig: &fs::read(repo().join("tests/containers/release-policy.sig")).unwrap(),
+            root_key: &root,
+            target: None,
+            kind: BuildKind::Release,
+            registry: r,
+        })
+    };
     assert_eq!(run(&made_up("active")), Err(Error::Purpose));
     assert_eq!(run(&made_up("proposed")), Err(Error::Sig));
 }
@@ -71,12 +92,18 @@ fn fake(body: &str) -> Helper {
 #[test]
 fn ch1_helper_crashes() {
     assert!(ask(&fake("kill -SEGV $$")).is_err());
-    assert!(ask(&fake("printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD; exit 1")).is_err());
+    assert!(ask(&fake(
+        "printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD; exit 1"
+    ))
+    .is_err());
 }
 #[test]
 fn ch2_helper_hangs() {
     assert_eq!(ask(&fake("exec sleep 30")), Err(HelperError::Timeout));
-    assert_eq!(ask(&fake("printf SEGLRDY1; exec sleep 30")), Err(HelperError::Timeout));
+    assert_eq!(
+        ask(&fake("printf SEGLRDY1; exec sleep 30")),
+        Err(HelperError::Timeout)
+    );
 }
 #[test]
 fn ch3_helper_returns_too_much() {
@@ -86,11 +113,20 @@ fn ch3_helper_returns_too_much() {
 #[test]
 fn ch4_helper_wrong_answer() {
     for a in ["", "SEGLGOO", "yes", "SEGLGOODSEGLGOOD"] {
-        assert!(ask(&fake(&format!("printf SEGLRDY1; cat >/dev/null; printf '{a}'"))).is_err());
+        assert!(ask(&fake(&format!(
+            "printf SEGLRDY1; cat >/dev/null; printf '{a}'"
+        )))
+        .is_err());
     }
-    assert_eq!(ask(&fake("printf SEGLRDY1; cat >/dev/null; printf 'SEGLBAD!'")), Ok(false));
+    assert_eq!(
+        ask(&fake("printf SEGLRDY1; cat >/dev/null; printf 'SEGLBAD!'")),
+        Ok(false)
+    );
     // The control case shows that the refusals above come from the fault.
-    assert_eq!(ask(&fake("printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD")), Ok(true));
+    assert_eq!(
+        ask(&fake("printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD")),
+        Ok(true)
+    );
 }
 #[test]
 fn ch5_helper_missing_or_replaced() {
@@ -101,14 +137,20 @@ fn ch5_helper_missing_or_replaced() {
     // CH-7: no dynamic loader, so the digest covers the libraries.
     let off = u64::from_le_bytes(real[32..40].try_into().unwrap()) as usize;
     let n = u16::from_le_bytes([real[56], real[57]]) as usize;
-    assert!(real[off..off + n * 56].chunks(56).all(|h| h[..4] != [3, 0, 0, 0]));
+    assert!(real[off..off + n * 56]
+        .chunks(56)
+        .all(|h| h[..4] != [3, 0, 0, 0]));
     fs::write(&f, &real).unwrap();
     assert_eq!(ask(&Helper::open(&f).unwrap()), Ok(true));
     let last = real.len() - 1;
     real[last] ^= 1;
     fs::write(&f, &real).unwrap();
     assert_eq!(Helper::open(&f).err(), Some(HelperError::Replaced));
-    fs::write(&f, script("printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD")).unwrap();
+    fs::write(
+        &f,
+        script("printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD"),
+    )
+    .unwrap();
     assert_eq!(Helper::open(&f).err(), Some(HelperError::Replaced));
     let _ = fs::remove_dir_all(d);
 }

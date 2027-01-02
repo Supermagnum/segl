@@ -15,7 +15,9 @@ fn usage(m: &str) -> ExitCode {
     if cfg!(feature = "test-signing") {
         eprintln!("       seglc check|emit-sir|test|build|lock <folder> --policy <p> --root-key <k> --library <file>...");
         eprintln!("       seglc rebuild <folder> --container <file> --policy <p> --root-key <k> [--library <file>]...");
-        eprintln!("       seglc lock also takes --allow-new-signer <name> and --allow-downgrade <name>");
+        eprintln!(
+            "       seglc lock also takes --allow-new-signer <name> and --allow-downgrade <name>"
+        );
     }
     ExitCode::from(2)
 }
@@ -46,7 +48,9 @@ fn main() -> ExitCode {
         }
     }
     if let [cmd, path, rest @ ..] = args.as_slice() {
-        let libs = rest.first().is_some_and(|o| matches!(o.as_str(), "--policy" | "--root-key" | "--library"));
+        let libs = rest
+            .first()
+            .is_some_and(|o| matches!(o.as_str(), "--policy" | "--root-key" | "--library"));
         if cmd == "lock" || libs {
             return with_libraries(cmd, path, rest);
         }
@@ -90,11 +94,15 @@ fn rebuild(_: &[String]) -> ExitCode {
 
 #[cfg(feature = "test-signing")]
 fn rebuild(args: &[String]) -> ExitCode {
-    let [path, rest @ ..] = args else { return usage("expected a folder") };
+    let [path, rest @ ..] = args else {
+        return usage("expected a folder");
+    };
     let (mut file, mut policy, mut root) = (None, None, None);
     let mut libs = Vec::new();
     for pair in rest.chunks(2) {
-        let [o, v] = pair else { return usage("an option has no value") };
+        let [o, v] = pair else {
+            return usage("an option has no value");
+        };
         match o.as_str() {
             "--container" if file.is_none() => file = Some(v),
             "--policy" if policy.is_none() => policy = Some(v),
@@ -131,7 +139,9 @@ fn with_libraries(cmd: &str, path: &str, rest: &[String]) -> ExitCode {
     let mut libs = Vec::new();
     let mut allow = Relock::default();
     for pair in rest.chunks(2) {
-        let [o, v] = pair else { return usage("an option has no value") };
+        let [o, v] = pair else {
+            return usage("an option has no value");
+        };
         match o.as_str() {
             "--policy" if policy.is_none() => policy = Some(v),
             "--root-key" if root.is_none() => root = Some(v),
@@ -172,7 +182,13 @@ fn with_libraries(cmd: &str, path: &str, rest: &[String]) -> ExitCode {
     }
 }
 
-fn run(cmd: &str, path: &str, previous: Option<&String>, checked: segl_compiler::Checked, rest: &[String]) -> ExitCode {
+fn run(
+    cmd: &str,
+    path: &str,
+    previous: Option<&String>,
+    checked: segl_compiler::Checked,
+    rest: &[String],
+) -> ExitCode {
     if cmd == "build" {
         return match segl_compiler::native::build(&checked) {
             Ok(out) => {

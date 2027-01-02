@@ -146,7 +146,9 @@ fn start_with(
 ) -> Result<Outcome, Refusal> {
     let mut plan = connect(&a.grants, areas)?;
     if let Some(c) = plan.as_mut().and_then(|p| p.crypto.as_mut()) {
-        *c = crypto().ok_or(Refusal::Sandbox("the crypto broker is missing or replaced".into()))?;
+        *c = crypto().ok_or(Refusal::Sandbox(
+            "the crypto broker is missing or replaced".into(),
+        ))?;
     }
     ready();
     match plan {
@@ -156,7 +158,12 @@ fn start_with(
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-fn start_with(a: &Admitted, _: &[(String, PathBuf)], ready: &dyn Fn(), _: &dyn Fn() -> Option<Vec<u8>>) -> Result<Outcome, Refusal> {
+fn start_with(
+    a: &Admitted,
+    _: &[(String, PathBuf)],
+    ready: &dyn Fn(),
+    _: &dyn Fn() -> Option<Vec<u8>>,
+) -> Result<Outcome, Refusal> {
     ready();
     start(&a.program)
 }
@@ -203,7 +210,10 @@ fn admit(a: &Admitted) -> Result<(), Refusal> {
         (a.kind == "program", "starting anything but a program"),
         (a.profile == "server", "profiles other than server"),
         (granted(a), "programs with permissions"),
-        (a.dependencies <= 16, "programs with more than 16 dependencies"),
+        (
+            a.dependencies <= 16,
+            "programs with more than 16 dependencies",
+        ),
         (a.bridges == 0, "programs with bridges"),
         (a.hardening_off == 0, "programs with hardening turned off"),
         (a.builds == 1, "more than one build for this target"),
@@ -429,7 +439,10 @@ pub struct TestTerminal {
 impl TestTerminal {
     pub fn new() -> Option<TestTerminal> {
         let (m, slave) = sys::pty()?;
-        Some(TestTerminal { master: m.into(), slave })
+        Some(TestTerminal {
+            master: m.into(),
+            slave,
+        })
     }
     fn fd(&self) -> i32 {
         std::os::fd::AsRawFd::as_raw_fd(&self.slave)

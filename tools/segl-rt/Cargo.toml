@@ -10,3 +10,6 @@ license = "Apache-2.0 WITH LLVM-exception"
 crate-type = ["lib"]
 test = false
 doctest = false
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(runtime)', 'cfg(count)', 'cfg(tasks)', 'cfg(text)', 'cfg(io)', 'cfg(secret)', 'cfg(crypt)'] }

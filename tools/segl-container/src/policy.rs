@@ -88,7 +88,10 @@ fn read_keys(bytes: &[u8], keys: &[(String, usize)]) -> Result<Vec<(String, Pair
         };
         let pair = Pair::new(get("openpgp")?, get("xmss")?).ok_or(Error::Policy)?;
         // L13: no half of a pair appears twice.
-        if out.iter().any(|(_, p)| p.point() == pair.point() || p.xmss == pair.xmss) {
+        if out
+            .iter()
+            .any(|(_, p)| p.point() == pair.point() || p.xmss == pair.xmss)
+        {
             return Err(Error::Policy);
         }
         out.push((id, pair));
@@ -104,8 +107,12 @@ fn read_rules(bytes: &[u8], keys: &[(String, usize)]) -> Result<Vec<Rule>> {
     let mut out = Vec::new();
     for _ in 0..len {
         let inner = dec.map_start().map_err(|_| Error::Policy)?;
-        require_keys(&inner, &["containers", "keys", "threshold"], &["unsafe_threshold"])
-            .map_err(|_| Error::Policy)?;
+        require_keys(
+            &inner,
+            &["containers", "keys", "threshold"],
+            &["unsafe_threshold"],
+        )
+        .map_err(|_| Error::Policy)?;
         let containers = read_text_at(bytes, map_get(&inner, "containers").ok_or(Error::Policy)?)?;
         let key_ids = read_text_array_at(bytes, map_get(&inner, "keys").ok_or(Error::Policy)?)?;
         if key_ids.is_empty() {
@@ -133,7 +140,12 @@ fn read_revoked(bytes: &[u8], keys: &[(String, usize)]) -> Result<Vec<Id>> {
     let len = dec.array_len().map_err(|_| Error::Policy)?;
     let mut out = Vec::new();
     for _ in 0..len {
-        out.push(dec.bytes().map_err(|_| Error::Policy)?.try_into().map_err(|_| Error::Policy)?);
+        out.push(
+            dec.bytes()
+                .map_err(|_| Error::Policy)?
+                .try_into()
+                .map_err(|_| Error::Policy)?,
+        );
     }
     Ok(out)
 }
@@ -168,6 +180,8 @@ pub fn matching_rule<'a>(policy: &'a Policy, name: &str) -> Option<&'a Rule> {
     policy
         .rules
         .iter()
-        .filter(|r| r.containers.ends_with('*') && name.starts_with(&r.containers[..r.containers.len() - 1]))
+        .filter(|r| {
+            r.containers.ends_with('*') && name.starts_with(&r.containers[..r.containers.len() - 1])
+        })
         .max_by_key(|r| r.containers.len())
 }

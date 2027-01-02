@@ -7,14 +7,17 @@ use segl_loader::{Admitted, Grant, Outcome, Refusal};
 use crate::cbor::{map_get, require_keys, Decoder};
 use crate::container::parse_header;
 use crate::error::{Error, Result};
+use crate::format::{MAX_ENTRY, PAIR_FILE};
 use crate::manifest::parse_manifest;
 use crate::pack::manifest_bytes;
 use crate::registry::{BuildKind, Registry};
-use crate::format::{MAX_ENTRY, PAIR_FILE};
 use crate::verify::{read_file, read_limited, verify_program, VerifyInput};
 
 fn refused(e: Error) -> Refusal {
-    Refusal::Verify { text: e.to_string(), exit: e.exit_code() }
+    Refusal::Verify {
+        text: e.to_string(),
+        exit: e.exit_code(),
+    }
 }
 
 fn count(m: &[u8], keys: &[(String, usize)], name: &str) -> Result<u64> {
@@ -40,7 +43,9 @@ fn grants(m: &[u8], keys: &[(String, usize)]) -> Result<Vec<Grant>> {
     for _ in 0..n {
         let inner = d.map_start()?;
         require_keys(&inner, &["id", "args"], &[])?;
-        let id = at(map_get(&inner, "id").ok_or(Error::Manifest)?)?.text()?.to_string();
+        let id = at(map_get(&inner, "id").ok_or(Error::Manifest)?)?
+            .text()?
+            .to_string();
         let mut args = Vec::new();
         for (k, pos) in at(map_get(&inner, "args").ok_or(Error::Manifest)?)?.map_start()? {
             args.push((k, at(pos)?.text().ok().map(String::from)));
@@ -56,17 +61,33 @@ fn admit(input: VerifyInput<'_>) -> Result<Admitted> {
 
 fn admit_with(input: VerifyInput<'_>, deps: &mut String) -> Result<Admitted> {
     let data = input.container;
-    *deps = verify_program(VerifyInput { kind: BuildKind::Test, target: None, ..input })?.deps_text();
+    *deps = verify_program(VerifyInput {
+        kind: BuildKind::Test,
+        target: None,
+        ..input
+    })?
+    .deps_text();
     let raw = manifest_bytes(data)?;
     let m = parse_manifest(raw, BuildKind::Test)?;
     let keys = Decoder::new(raw).map_start()?;
-    let builds: Vec<_> = m.builds.iter().filter(|b| b.target == segl_loader::TARGET).collect();
+    let builds: Vec<_> = m
+        .builds
+        .iter()
+        .filter(|b| b.target == segl_loader::TARGET)
+        .collect();
     let mut program = Vec::new();
     if let Some(b) = builds.first() {
         let h = parse_header(data)?;
-        let f = m.files.iter().find(|f| f.path == b.path).ok_or(Error::Target)?;
+        let f = m
+            .files
+            .iter()
+            .find(|f| f.path == b.path)
+            .ok_or(Error::Target)?;
         let start = (h.payload_off + f.offset) as usize;
-        program = data.get(start..start + f.size as usize).ok_or(Error::Hash)?.to_vec();
+        program = data
+            .get(start..start + f.size as usize)
+            .ok_or(Error::Hash)?
+            .to_vec();
     }
     Ok(Admitted {
         permissions: count(raw, &keys, "permissions")?,
@@ -83,20 +104,51 @@ fn admit_with(input: VerifyInput<'_>, deps: &mut String) -> Result<Admitted> {
 }
 
 /// Verifies and starts. `between` runs after verification and before the start.
-pub fn load_bytes(input: VerifyInput<'_>, between: &dyn Fn()) -> std::result::Result<Outcome, Refusal> {
+pub fn load_bytes(
+    input: VerifyInput<'_>,
+    between: &dyn Fn(),
+) -> std::result::Result<Outcome, Refusal> {
     load_bytes_with(input, &[], between)
 }
 
 /// Like `load_bytes`, with a folder for each area (`J39`).
-pub fn load_bytes_with(input: VerifyInput<'_>, areas: &[(String, PathBuf)], between: &dyn Fn()) -> std::result::Result<Outcome, Refusal> {
+pub fn load_bytes_with(
+    input: VerifyInput<'_>,
+    areas: &[(String, PathBuf)],
+    between: &dyn Fn(),
+) -> std::result::Result<Outcome, Refusal> {
     let data = input.container;
-    segl_loader::load_crypto(data, |_| admit(input).map_err(refused), areas, between, &crate::helper::crypto_broker)
+    segl_loader::load_crypto(
+        data,
+        |_| admit(input).map_err(refused),
+        areas,
+        between,
+        &crate::helper::crypto_broker,
+    )
 }
 
 /// Reads the container once. Later changes to the file have no effect.
-pub fn load_file(file: &Path, policy: &[u8], policy_sig: &[u8], root_key: &[u8], registry: &Registry, between: &dyn Fn()) -> std::result::Result<Outcome, Refusal> {
+pub fn load_file(
+    file: &Path,
+    policy: &[u8],
+    policy_sig: &[u8],
+    root_key: &[u8],
+    registry: &Registry,
+    between: &dyn Fn(),
+) -> std::result::Result<Outcome, Refusal> {
     let container = read_file(file).map_err(refused)?;
-    load_bytes(VerifyInput { container: &container, policy, policy_sig, root_key, target: None, kind: BuildKind::Test, registry }, between)
+    load_bytes(
+        VerifyInput {
+            container: &container,
+            policy,
+            policy_sig,
+            root_key,
+            target: None,
+            kind: BuildKind::Test,
+            registry,
+        },
+        between,
+    )
 }
 
 type Areas = Vec<(String, PathBuf)>;
@@ -105,7 +157,12 @@ fn parse(args: &[String]) -> Result<(&str, &str, &str, Areas)> {
     let (mut file, mut policy, mut root) = (None, None, None);
     let mut areas: Areas = Vec::new();
     let mut it = args[1..].iter().map(|s| s.as_str());
-    let bad = || Error::Usage("usage: segl-test run <file> --policy <p> --root-key <k> [--area <name>=<folder>]...".into());
+    let bad = || {
+        Error::Usage(
+            "usage: segl-test run <file> --policy <p> --root-key <k> [--area <name>=<folder>]..."
+                .into(),
+        )
+    };
     while let Some(a) = it.next() {
         let slot = match a {
             "--policy" => &mut policy,
@@ -140,10 +197,19 @@ pub fn command(args: &[String]) -> i32 {
         let (file, policy, root, areas) = parse(args).map_err(refused)?;
         let container = read_file(Path::new(file)).map_err(refused)?;
         let p = read_limited(Path::new(policy), crate::MAX_POLICY).map_err(refused)?;
-        let sig = read_limited(Path::new(&format!("{policy}.sig")), MAX_ENTRY).map_err(|_| refused(Error::Policy))?;
+        let sig = read_limited(Path::new(&format!("{policy}.sig")), MAX_ENTRY)
+            .map_err(|_| refused(Error::Policy))?;
         let k = read_limited(Path::new(root), PAIR_FILE).map_err(refused)?;
         let registry = Registry::embedded().map_err(refused)?;
-        let input = VerifyInput { container: &container, policy: &p, policy_sig: &sig, root_key: &k, target: None, kind: BuildKind::Test, registry: &registry };
+        let input = VerifyInput {
+            container: &container,
+            policy: &p,
+            policy_sig: &sig,
+            root_key: &k,
+            target: None,
+            kind: BuildKind::Test,
+            registry: &registry,
+        };
         let deps = std::cell::RefCell::new(String::new());
         let r = segl_loader::load_crypto(
             &container,
@@ -163,7 +229,10 @@ pub fn command(args: &[String]) -> i32 {
                     "L-POLICY" => crate::openpgp::explain(&Error::Policy, &container, &sig),
                     _ => None,
                 };
-                Refusal::Verify { text: why.map_or(text.clone(), |w| format!("{text}\n{w}")), exit }
+                Refusal::Verify {
+                    text: why.map_or(text.clone(), |w| format!("{text}\n{w}")),
+                    exit,
+                }
             }
             e => e,
         })

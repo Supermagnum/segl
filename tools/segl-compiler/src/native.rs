@@ -142,17 +142,30 @@ impl Linker {
         let paths = std::env::var_os("PATH").unwrap_or_default();
         let found = std::env::split_paths(&paths)
             .map(|d| d.join("ld"))
-            .find(|f| fs::metadata(f).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+            .find(|f| {
+                fs::metadata(f).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            })
             .ok_or("cannot start the linker ld: not found")?;
         let path = std::path::absolute(&found).map_err(|e| e.to_string())?;
-        let hash = build_record::sha3_512(&fs::read(&path).map_err(|e| format!("cannot read the linker ld: {e}"))?);
-        let o = Command::new(&path).arg("--version").env_clear().env("PATH", &paths).output().map_err(|e| format!("cannot start the linker ld: {e}"))?;
+        let hash = build_record::sha3_512(
+            &fs::read(&path).map_err(|e| format!("cannot read the linker ld: {e}"))?,
+        );
+        let o = Command::new(&path)
+            .arg("--version")
+            .env_clear()
+            .env("PATH", &paths)
+            .output()
+            .map_err(|e| format!("cannot start the linker ld: {e}"))?;
         let text = String::from_utf8_lossy(&o.stdout);
         let version = text.lines().next().unwrap_or("").trim().to_string();
         if !o.status.success() || !build_record::ld_ok(&version) {
             return Err("ld --version gave no usable version".into());
         }
-        Ok(Linker { path, version, hash })
+        Ok(Linker {
+            path,
+            version,
+            hash,
+        })
     }
     fn unchanged(&self) -> bool {
         fs::read(&self.path).is_ok_and(|b| build_record::sha3_512(&b) == self.hash)
@@ -228,7 +241,13 @@ pub fn link_tests(prog: &Program, entries: &[Entry], out: &Path) -> Result<(), V
 
 /// Like `link_tests`, and writes the name of each dropped variable to standard error.
 pub fn link_traced(prog: &Program, entries: &[Entry], out: &Path) -> Result<(), Vec<Error>> {
-    let bytes = link_with(&crate::codegen::Traced, prog, entries, COUNTING, Path::new("ld"))?;
+    let bytes = link_with(
+        &crate::codegen::Traced,
+        prog,
+        entries,
+        COUNTING,
+        Path::new("ld"),
+    )?;
     write_test(prog, &bytes, out)
 }
 
@@ -293,7 +312,10 @@ fn entry(c: &Checked) -> Result<usize, Vec<Error>> {
 }
 
 /// Builds in memory. Only the linker uses a private temporary folder.
-pub(crate) fn build_from(c: &Checked, tree: &build_record::Tree) -> Result<(Vec<u8>, build_record::Record), Vec<Error>> {
+pub(crate) fn build_from(
+    c: &Checked,
+    tree: &build_record::Tree,
+) -> Result<(Vec<u8>, build_record::Record), Vec<Error>> {
     let prog = &c.program;
     let main = entry(c)?;
     let b = backend("linux-x86_64").ok_or_else(|| one(prog, INTERNAL, "no backend"))?;

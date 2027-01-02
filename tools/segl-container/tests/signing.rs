@@ -1,5 +1,5 @@
 use segl_container::cbor::{encode_text, Decoder};
-use segl_container::container::{parse_header};
+use segl_container::container::parse_header;
 use segl_container::keys::parse_test_keys;
 use segl_container::pack::pack_project;
 use segl_container::policy_encode::encode_policy;
@@ -40,7 +40,11 @@ fn public_raw(b: &[u8]) -> Pair {
 fn listed() -> segl_container::keys::TestKey {
     ensure_keys();
     let text = fs::read_to_string(keys_dir().join("test-keys.toml")).unwrap();
-    parse_test_keys(&text).unwrap().into_iter().find(|k| k.id == "test-a").unwrap()
+    parse_test_keys(&text)
+        .unwrap()
+        .into_iter()
+        .find(|k| k.id == "test-a")
+        .unwrap()
 }
 
 fn copy_example(dst: &Path) {
@@ -69,7 +73,12 @@ fn make_fixture(name: &str, purpose: &str, kind: BuildKind) -> Fixture {
     make_fixture_with_policy(name, purpose, purpose, kind)
 }
 
-fn make_fixture_with_policy(name: &str, container_purpose: &str, policy_purpose: &str, kind: BuildKind) -> Fixture {
+fn make_fixture_with_policy(
+    name: &str,
+    container_purpose: &str,
+    policy_purpose: &str,
+    kind: BuildKind,
+) -> Fixture {
     ensure_keys();
     let dir = temp_dir(name);
     copy_example(&dir);
@@ -78,9 +87,16 @@ fn make_fixture_with_policy(name: &str, container_purpose: &str, policy_purpose:
     let secret = load_secret_key(key.id.as_bytes());
     let header = parse_header(&fs::read(&packed).unwrap()).unwrap();
     let data = fs::read(&packed).unwrap();
-    let manifest = &data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize];
+    let manifest =
+        &data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize];
     let mut manifest = manifest.to_vec();
-    if container_purpose != if kind == BuildKind::Test { "test" } else { "release" } {
+    if container_purpose
+        != if kind == BuildKind::Test {
+            "test"
+        } else {
+            "release"
+        }
+    {
         manifest = replace_purpose(&manifest, container_purpose);
     }
     let sig = sign_c(&secret, &data, &manifest);
@@ -107,7 +123,6 @@ fn make_fixture_with_policy(name: &str, container_purpose: &str, policy_purpose:
     }
 }
 
-
 fn replace_purpose(manifest: &[u8], purpose: &str) -> Vec<u8> {
     let old = b"test";
     let new = purpose.as_bytes();
@@ -130,7 +145,10 @@ fn replace_purpose(manifest: &[u8], purpose: &str) -> Vec<u8> {
         encode_text(&mut v, purpose);
         v
     };
-    let pos = manifest.windows(needle.len()).position(|w| w == needle).expect("purpose");
+    let pos = manifest
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .expect("purpose");
     let mut out = Vec::new();
     out.extend_from_slice(&manifest[..pos]);
     out.extend_from_slice(&repl);
@@ -155,13 +173,26 @@ fn run_verify(kind: BuildKind, fx: &Fixture, registry: &Registry) -> Result<Stri
         target: None,
         kind,
         registry,
-    })
-;
+    });
     // RUN-4: the loader refuses the same containers with the same code.
     if let (BuildKind::Test, Err(e)) = (kind, &r) {
-        let input = VerifyInput { container: &container, policy: &policy, policy_sig: &sig, root_key: &root, target: None, kind, registry };
+        let input = VerifyInput {
+            container: &container,
+            policy: &policy,
+            policy_sig: &sig,
+            root_key: &root,
+            target: None,
+            kind,
+            registry,
+        };
         let got = segl_container::load::load_bytes(input, &|| panic!("started"));
-        assert_eq!(got, Err(segl_loader::Refusal::Verify { text: e.to_string(), exit: e.exit_code() }));
+        assert_eq!(
+            got,
+            Err(segl_loader::Refusal::Verify {
+                text: e.to_string(),
+                exit: e.exit_code()
+            })
+        );
     }
     r
 }
@@ -182,7 +213,10 @@ fn b2_wrong_magic() {
     let mut data = fs::read(&fx.container).unwrap();
     data[0] ^= 1;
     fs::write(&fx.container, data).unwrap();
-    assert_eq!(run_verify(BuildKind::Test, &fx, &embedded()).unwrap_err(), Error::Header);
+    assert_eq!(
+        run_verify(BuildKind::Test, &fx, &embedded()).unwrap_err(),
+        Error::Header
+    );
 }
 
 #[test]
@@ -191,7 +225,10 @@ fn s1_manifest_bit() {
     let mut data = fs::read(&fx.container).unwrap();
     data[64] ^= 1;
     fs::write(&fx.container, data).unwrap();
-    assert_eq!(run_verify(BuildKind::Test, &fx, &embedded()).unwrap_err(), Error::Sig);
+    assert_eq!(
+        run_verify(BuildKind::Test, &fx, &embedded()).unwrap_err(),
+        Error::Sig
+    );
 }
 
 #[test]
@@ -203,13 +240,19 @@ fn t1_test_container_accepted() {
 #[test]
 fn t2_release_mark_in_test_build() {
     let fx = make_fixture_with_policy("t2", "release", "test", BuildKind::Test);
-    assert_eq!(run_verify(BuildKind::Test, &fx, &embedded()).unwrap_err(), Error::Purpose);
+    assert_eq!(
+        run_verify(BuildKind::Test, &fx, &embedded()).unwrap_err(),
+        Error::Purpose
+    );
 }
 
 #[test]
 fn t3_test_container_in_release() {
     let fx = make_fixture_with_policy("t3", "test", "release", BuildKind::Test);
-    assert_eq!(run_verify(BuildKind::Release, &fx, &embedded()).unwrap_err(), Error::Sig);
+    assert_eq!(
+        run_verify(BuildKind::Release, &fx, &embedded()).unwrap_err(),
+        Error::Sig
+    );
 }
 
 #[test]
@@ -222,14 +265,20 @@ fn t7_purpose_changed_after_signing() {
     let changed = replace_purpose(&data[start..end], "xxxx");
     data.splice(start..end, changed);
     fs::write(&fx.container, &data).unwrap();
-    assert_eq!(run_verify(BuildKind::Test, &fx, &embedded()).unwrap_err(), Error::Sig);
+    assert_eq!(
+        run_verify(BuildKind::Test, &fx, &embedded()).unwrap_err(),
+        Error::Sig
+    );
 }
 
 #[test]
 fn k1_suspended_algorithm() {
     let fx = make_fixture("k1", "test", BuildKind::Test);
     let registry = registry("ECDSA-BrainpoolP512r1", "suspended");
-    assert_eq!(run_verify(BuildKind::Test, &fx, &registry).unwrap_err(), Error::Sig);
+    assert_eq!(
+        run_verify(BuildKind::Test, &fx, &registry).unwrap_err(),
+        Error::Sig
+    );
 }
 
 #[test]

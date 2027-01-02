@@ -44,9 +44,9 @@ impl Registry {
                 continue;
             }
             if let Some(rest) = line.strip_prefix("cipher_set = ") {
-                let id = current_id.clone().ok_or_else(|| {
-                    Error::Internal("registry cipher_set without id".to_string())
-                })?;
+                let id = current_id
+                    .clone()
+                    .ok_or_else(|| Error::Internal("registry cipher_set without id".to_string()))?;
                 sets.push((id.clone(), unquote(rest)?));
                 match unquote(rest)?.as_str() {
                     "member" | "openpgp-only" | "outside" => {}
@@ -58,9 +58,9 @@ impl Registry {
                 continue;
             }
             if let Some(rest) = line.strip_prefix("status = ") {
-                let id = current_id.clone().ok_or_else(|| {
-                    Error::Internal("registry status without id".to_string())
-                })?;
+                let id = current_id
+                    .clone()
+                    .ok_or_else(|| Error::Internal("registry status without id".to_string()))?;
                 let status = match unquote(rest)?.as_str() {
                     "proposed" => AlgStatus::Proposed,
                     "active" => AlgStatus::Active,
@@ -89,11 +89,17 @@ impl Registry {
     }
 
     pub fn cipher_set(&self, id: &str) -> Option<&str> {
-        self.sets.iter().find(|(name, _)| name == id).map(|(_, s)| s.as_str())
+        self.sets
+            .iter()
+            .find(|(name, _)| name == id)
+            .map(|(_, s)| s.as_str())
     }
 
     pub fn status(&self, id: &str) -> Option<&AlgStatus> {
-        self.entries.iter().find(|(name, _)| name == id).map(|(_, s)| s)
+        self.entries
+            .iter()
+            .find(|(name, _)| name == id)
+            .map(|(_, s)| s)
     }
 }
 

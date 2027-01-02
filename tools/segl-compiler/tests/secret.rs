@@ -54,13 +54,21 @@ impl Tmp {
         ));
         let d = top.join("vault");
         fs::create_dir_all(&d).unwrap();
-        fs::write(d.join("segl.toml"), "kind = \"program\"\ntargets = [\"linux-x86_64\"]\n").unwrap();
+        fs::write(
+            d.join("segl.toml"),
+            "kind = \"program\"\ntargets = [\"linux-x86_64\"]\n",
+        )
+        .unwrap();
         fs::write(
             d.join("vault.spec.segl"),
             format!("container Vault version 1.0.0\nprofile server\n{req}\nend\n"),
         )
         .unwrap();
-        fs::write(d.join("vault.segl"), format!("container body Vault\n{body}\nend\n")).unwrap();
+        fs::write(
+            d.join("vault.segl"),
+            format!("container body Vault\n{body}\nend\n"),
+        )
+        .unwrap();
         Tmp(top)
     }
     fn main(body: &str) -> Tmp {
@@ -106,7 +114,11 @@ fn secrets_agree_in_the_interpreter_and_native_code() {
         link_tests(&p, &es, &exe).unwrap();
         for i in 0..es.len() {
             let o = common::start(Command::new(&exe).arg(i.to_string())).unwrap();
-            assert!(o.status.success(), "{f} {i}: {}", String::from_utf8_lossy(&o.stderr));
+            assert!(
+                o.status.success(),
+                "{f} {i}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            );
         }
     }
 }
@@ -125,8 +137,13 @@ fn m35_to_m39_misuse_is_refused() {
         ("[[u8; 2]; 2]", "E0201"),
         ("R", "E0201"),
     ] {
-        Tmp::new("", &format!("type R is record\nn: i32\nend\nfn f(s: Secret<{t}>) is\nend\nfn main() is\nend"))
-            .refused(code);
+        Tmp::new(
+            "",
+            &format!(
+                "type R is record\nn: i32\nend\nfn f(s: Secret<{t}>) is\nend\nfn main() is\nend"
+            ),
+        )
+        .refused(code);
     }
     for (body, code) in [
         ("fn g<T>(x: T) -> Secret<T> is\nreturn Secret.new(x)\nend", "E0201"),
@@ -173,12 +190,19 @@ fn m35_to_m39_misuse_is_refused() {
         Tmp::main(&format!("let s := Secret.new(1)\nlet _ := {call}")).refused("E0305");
     }
     Tmp::new("", "fn main() is\nlet _ := Console.read_secret(1, 1s)\nend").refused("E0601");
-    Tmp::new("", "fn main() is\nend\ntest \"t\" is\nlet _ := Console.test_input(Secret.new(1))\nend")
-        .refused("E0305");
+    Tmp::new(
+        "",
+        "fn main() is\nend\ntest \"t\" is\nlet _ := Console.test_input(Secret.new(1))\nend",
+    )
+    .refused("E0305");
 }
 
 fn insts(p: &mut Program) -> impl Iterator<Item = &mut InstKind> {
-    p.functions.iter_mut().flat_map(|f| &mut f.blocks).flat_map(|b| &mut b.insts).map(|i| &mut i.kind)
+    p.functions
+        .iter_mut()
+        .flat_map(|f| &mut f.blocks)
+        .flat_map(|b| &mut b.insts)
+        .map(|i| &mut i.kind)
 }
 
 #[test]
@@ -193,13 +217,23 @@ fn all_checks_guard_secrets() {
         assert!(recheck(p).is_err(), "recheck: {what}");
     };
     let m = good.main.unwrap();
-    let slot = |n: &str| good.functions[m].slots.iter().position(|s| s.name == n).unwrap();
+    let slot = |n: &str| {
+        good.functions[m]
+            .slots
+            .iter()
+            .position(|s| s.name == n)
+            .unwrap()
+    };
     let (s, t) = (Place::new(slot("s")), Place::new(slot("t")));
 
     // A copy.
     let mut p = good.clone();
     for i in insts(&mut p) {
-        if let InstKind::Assign { src: o @ Op::Move(_), .. } = i {
+        if let InstKind::Assign {
+            src: o @ Op::Move(_),
+            ..
+        } = i
+        {
             if o.place() == Some(&s) {
                 *o = Op::Load(s.clone());
             }
@@ -211,7 +245,12 @@ fn all_checks_guard_secrets() {
     // Reading the content.
     let mut p = good.clone();
     for i in insts(&mut p) {
-        if let InstKind::Call { callee: Callee::Builtin(Builtin::StrPushInt), args, .. } = i {
+        if let InstKind::Call {
+            callee: Callee::Builtin(Builtin::StrPushInt),
+            args,
+            ..
+        } = i
+        {
             args[1] = Op::Load(t.with(Proj::Field(0)));
         }
     }
@@ -221,7 +260,12 @@ fn all_checks_guard_secrets() {
     // Passing a secret to output.
     let mut p = good.clone();
     for i in insts(&mut p) {
-        if let InstKind::Call { callee: Callee::Sys(Sys::Io(IoOp::Write, _)), args, .. } = i {
+        if let InstKind::Call {
+            callee: Callee::Sys(Sys::Io(IoOp::Write, _)),
+            args,
+            ..
+        } = i
+        {
             args[0] = Op::Load(t.clone());
         }
     }
@@ -251,7 +295,11 @@ fn all_checks_guard_secrets() {
     // A secret line delivered as plain text.
     let mut p = good.clone();
     for i in insts(&mut p) {
-        if let InstKind::Call { callee: Callee::Sys(Sys::Io(op, _)), .. } = i {
+        if let InstKind::Call {
+            callee: Callee::Sys(Sys::Io(op, _)),
+            ..
+        } = i
+        {
             if *op == IoOp::ReadSecret {
                 *op = IoOp::ReadLine;
             }
@@ -263,7 +311,8 @@ fn all_checks_guard_secrets() {
     // A missing drop.
     let mut p = good.clone();
     for b in &mut p.functions[m].blocks {
-        b.insts.retain(|i| i.kind != InstKind::Drop { slot: t.slot });
+        b.insts
+            .retain(|i| i.kind != InstKind::Drop { slot: t.slot });
     }
     assert_ne!(p, good);
     assert!(recheck(&p).is_err());
@@ -306,7 +355,11 @@ fn m40_1_output_holds_no_secret() {
     clean(&o.stderr);
     clean(&o.stdout);
     clean(&fs::read(t.dir().join("vault.build")).unwrap());
-    let o = Command::new(env!("CARGO_BIN_EXE_seglc")).arg("test").arg(t.dir()).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_seglc"))
+        .arg("test")
+        .arg(t.dir())
+        .output()
+        .unwrap();
     assert!(!o.status.success());
     clean(&o.stderr);
     clean(&o.stdout);
@@ -341,10 +394,11 @@ impl Live {
     }
     fn from(exe: &std::path::Path) -> Live {
         let (ours, theirs) = UnixStream::pair().unwrap();
-        ours.set_read_timeout(Some(std::time::Duration::from_secs(20))).unwrap();
+        ours.set_read_timeout(Some(std::time::Duration::from_secs(20)))
+            .unwrap();
         let child = Command::new("bash")
             .args(["-c", "exec -a segl-broker \"$0\" 4<&0 0</dev/null"])
-            .arg(&exe)
+            .arg(exe)
             .stdin(Stdio::from(std::os::fd::OwnedFd::from(theirs)))
             .spawn()
             .unwrap();
@@ -378,7 +432,10 @@ impl Live {
         let pid = self.child.id();
         let mem = fs::File::open(format!("/proc/{pid}/mem")).unwrap();
         let mut n = 0;
-        for l in fs::read_to_string(format!("/proc/{pid}/maps")).unwrap().lines() {
+        for l in fs::read_to_string(format!("/proc/{pid}/maps"))
+            .unwrap()
+            .lines()
+        {
             let mut w = l.split(' ');
             let (a, b) = w.next().unwrap().split_once('-').unwrap();
             if !w.next().unwrap().starts_with("rw") {
@@ -565,8 +622,13 @@ end
 /// Only does something when `on_terminal` started it.
 #[test]
 fn terminal_child() {
-    let Some(top) = std::env::var_os("SEGL_TTY_CHILD").map(PathBuf::from) else { return };
-    let grant = |id: &str| segl_loader::Grant { id: id.into(), args: vec![] };
+    let Some(top) = std::env::var_os("SEGL_TTY_CHILD").map(PathBuf::from) else {
+        return;
+    };
+    let grant = |id: &str| segl_loader::Grant {
+        id: id.into(),
+        args: vec![],
+    };
     let a = segl_loader::Admitted {
         purpose: "test".into(),
         kind: "program".into(),
@@ -593,7 +655,11 @@ fn nap(ms: u64) {
 
 fn children(pid: u32) -> Vec<u32> {
     let mut v = vec![];
-    for t in fs::read_dir(format!("/proc/{pid}/task")).into_iter().flatten().flatten() {
+    for t in fs::read_dir(format!("/proc/{pid}/task"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let s = fs::read_to_string(t.path().join("children")).unwrap_or_default();
         v.extend(s.split_whitespace().map(|x| x.parse::<u32>().unwrap()));
     }
@@ -603,7 +669,10 @@ fn children(pid: u32) -> Vec<u32> {
 
 /// Runs the program behind the real broker on a pseudo terminal. `act` gets
 /// the terminal and the processes of broker and program once echo is off.
-fn on_terminal(t: &Tmp, act: &dyn Fn(&mut segl_loader::TestTerminal, &[u32])) -> Option<(String, String)> {
+fn on_terminal(
+    t: &Tmp,
+    act: &dyn Fn(&mut segl_loader::TestTerminal, &[u32]),
+) -> Option<(String, String)> {
     t.build();
     let mut tty = segl_loader::TestTerminal::new().unwrap();
     let before = tty.modes();
@@ -646,7 +715,10 @@ fn on_terminal(t: &Tmp, act: &dyn Fn(&mut segl_loader::TestTerminal, &[u32])) ->
         return None;
     }
     assert_eq!(tty.modes(), before, "the terminal was not restored");
-    assert!(!shown.contains("Wq3v") && !shown.contains("Hd9Lm2"), "the secret was shown");
+    assert!(
+        !shown.contains("Wq3v") && !shown.contains("Hd9Lm2"),
+        "the secret was shown"
+    );
     Some((code, shown))
 }
 
@@ -658,7 +730,11 @@ fn br20_read_secret_on_a_terminal() {
     };
     let signal = |s: &str, pid: u32| {
         assert!(pid > 1);
-        assert!(Command::new("kill").args([s, &pid.to_string()]).status().unwrap().success());
+        assert!(Command::new("kill")
+            .args([s, &pid.to_string()])
+            .status()
+            .unwrap()
+            .success());
     };
     let part = |tty: &mut segl_loader::TestTerminal| {
         tty.enter(&PATTERN[..12]);
@@ -670,18 +746,36 @@ fn br20_read_secret_on_a_terminal() {
             assert_eq!(shown.contains("| finished"), done, "{shown}");
         }
     };
-    ok(on_terminal(&prog("20s", "Failed"), &|tty, _| tty.enter(&[PATTERN, b"\n"].concat())), "0", true);
-    ok(on_terminal(&prog("2s", "Timeout"), &|tty, _| part(tty)), "0", true);
+    ok(
+        on_terminal(&prog("20s", "Failed"), &|tty, _| {
+            tty.enter(&[PATTERN, b"\n"].concat())
+        }),
+        "0",
+        true,
+    );
+    ok(
+        on_terminal(&prog("2s", "Timeout"), &|tty, _| part(tty)),
+        "0",
+        true,
+    );
     // The loader starts the broker first.
-    ok(on_terminal(&prog("20s", "Failed"), &|tty, k| {
-        part(tty);
-        // The kernel drops most signals sent to the first process of a namespace.
-        signal("-KILL", k[1]);
-    }), "5", false);
-    ok(on_terminal(&prog("20s", "Unavailable"), &|tty, k| {
-        part(tty);
-        signal("-KILL", k[0]);
-    }), "0", false);
+    ok(
+        on_terminal(&prog("20s", "Failed"), &|tty, k| {
+            part(tty);
+            // The kernel drops most signals sent to the first process of a namespace.
+            signal("-KILL", k[1]);
+        }),
+        "5",
+        false,
+    );
+    ok(
+        on_terminal(&prog("20s", "Unavailable"), &|tty, k| {
+            part(tty);
+            signal("-KILL", k[0]);
+        }),
+        "0",
+        false,
+    );
 }
 
 #[test]
@@ -694,13 +788,18 @@ fn f5_1_no_secret_left_after_a_fault() {
     let deep = "fn deep(n: i32) is\nlet s := many()\nif n > 0 then\ndeep(n - 1)\nend\nstop()\nassert(false)\nend\n";
     let plain = format!("{HELPERS}{NUMBER}{deep}fn main() is\nlet a := ask()\ndeep(0)\nend");
     let tasks = format!("{HELPERS}{NUMBER}{deep}channel C: Secret<String> capacity 2\nchannel W: i32 capacity 1\nchannel R: i32 capacity 1\nprotected P is\nk: Vec<Secret<String>> := Vec.new()\nfn put(&mut self, s: Secret<String>) is\nself.k.push(s)\nend\nend\ntask T is\nlet s := ask()\nlet _ := R.send(1, 60s)\nlet _ := W.receive(60s)\nend\nfn main() is\nlet _ := R.receive(60s)\nP.put(ask())\nassert(C.send(ask(), 60s).is_ok())\ndeep(0)\nend");
-    for (body, lines) in [(plain, vec![PATTERN]), (tasks, vec![PATTERN, &other[..], &third[..]])] {
+    for (body, lines) in [
+        (plain, vec![PATTERN]),
+        (tasks, vec![PATTERN, &other[..], &third[..]]),
+    ] {
         let t = Tmp::new(ALL, &body);
         let exe = t.build();
         let mut b = fs::read(&exe).unwrap();
         // The last call of the runtime, exit_group, becomes pause, so that
         // the memory can be searched after the overwriting.
-        let at: Vec<usize> = (0..b.len() - 5).filter(|&i| b[i..i + 5] == [0xb8, 231, 0, 0, 0]).collect();
+        let at: Vec<usize> = (0..b.len() - 5)
+            .filter(|&i| b[i..i + 5] == [0xb8, 231, 0, 0, 0])
+            .collect();
         assert_eq!(at.len(), 1);
         b[at[0] + 1] = 34;
         fs::write(&exe, b).unwrap();
@@ -716,7 +815,11 @@ fn f5_1_no_secret_left_after_a_fault() {
         assert!(l.scan(&num) >= 2);
         l.answer(b"");
         let pid = l.child.id();
-        let paused = || fs::read_to_string(format!("/proc/{pid}/syscall")).unwrap().starts_with("34 ");
+        let paused = || {
+            fs::read_to_string(format!("/proc/{pid}/syscall"))
+                .unwrap()
+                .starts_with("34 ")
+        };
         for _ in 0..2000 {
             if paused() {
                 break;

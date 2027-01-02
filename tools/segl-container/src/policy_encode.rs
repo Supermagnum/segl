@@ -11,7 +11,7 @@ pub fn encode_policy(
         text_pair("format", "segl-policy-2"),
         (text_key("keys"), {
             let mut sorted = keys.to_vec();
-            sorted.sort_by(|a, b| text_key(&a.0).cmp(&text_key(&b.0)));
+            sorted.sort_by_key(|a| text_key(&a.0));
             let mut v = Vec::new();
             encode_map_header(&mut v, sorted.len() as u64);
             for (id, raw) in sorted {

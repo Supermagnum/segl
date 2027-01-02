@@ -46,7 +46,10 @@ impl Cx {
         self.prog.defs.push(Def {
             name: "Crypto_Error".into(),
             kind: DefKind::Enum {
-                variants: CRYPTO_ERRORS.iter().map(|n| (n.to_string(), vec![])).collect(),
+                variants: CRYPTO_ERRORS
+                    .iter()
+                    .map(|n| (n.to_string(), vec![]))
+                    .collect(),
             },
             copy: true,
             pos,
@@ -67,12 +70,18 @@ impl Cx {
             Shape::SecretRef => r(self.secret_of(Ty::String, pos)?),
             Shape::KeyRef(k) => r(self.shape(Shape::Key(k), pos)?),
             Shape::Key(k) => {
-                if let Some(d) = (0..self.prog.defs.len()).map(Ty::Def).find(|d| self.prog.key(d) == Some(k)) {
+                if let Some(d) = (0..self.prog.defs.len())
+                    .map(Ty::Def)
+                    .find(|d| self.prog.key(d) == Some(k))
+                {
                     return Ok(d);
                 }
                 self.prog.defs.push(Def {
                     name: key_name(k).into(),
-                    kind: DefKind::Record { fields: vec![(SECRET.into(), Ty::String)], invariant: None },
+                    kind: DefKind::Record {
+                        fields: vec![(SECRET.into(), Ty::String)],
+                        invariant: None,
+                    },
                     copy: false,
                     pos,
                 });

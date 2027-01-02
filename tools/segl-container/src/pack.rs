@@ -9,10 +9,12 @@ use crate::manifest::{FileEntry, Manifest};
 use crate::registry::BuildKind;
 
 pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
-    let toml = fs::read_to_string(dir.join("segl.toml")).map_err(|_| Error::Usage("missing segl.toml".into()))?;
+    let toml = fs::read_to_string(dir.join("segl.toml"))
+        .map_err(|_| Error::Usage("missing segl.toml".into()))?;
     let container_kind = read_toml_string(&toml, "kind").unwrap_or_else(|| "library".to_string());
     let spec = find_spec(dir)?;
-    let spec_text = fs::read_to_string(&spec).map_err(|_| Error::Usage("missing specification".into()))?;
+    let spec_text =
+        fs::read_to_string(&spec).map_err(|_| Error::Usage("missing specification".into()))?;
     let (name, version, profile) = parse_spec_header(&spec_text)?;
     refuse_extra_segl(dir, &t17_stem(&name))?;
     let purpose = match kind {
@@ -23,14 +25,19 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
     if container_kind == "program" && kind == BuildKind::Test {
         return pack_program(dir, &t17_stem(&name));
     }
-    if kind == BuildKind::Test && (container_kind == "library" || read_toml_string(&toml, "kind").is_none()) {
+    if kind == BuildKind::Test
+        && (container_kind == "library" || read_toml_string(&toml, "kind").is_none())
+    {
         return pack_library(dir, &t17_stem(&name));
     }
     if container_kind == "service" {
         return Err(refusal("E1104", "packing a service is not supported yet"));
     }
     if container_kind == "library" && names_io_permission(&spec_text) {
-        return Err(refusal("E1104", "a library cannot use console or storage permissions"));
+        return Err(refusal(
+            "E1104",
+            "a library cannot use console or storage permissions",
+        ));
     }
     let mut files = collect_files(dir, &container_kind)?;
     files.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
@@ -53,9 +60,13 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
         source_hash,
     };
     if container_kind != "library" {
-        return Err(refusal("E1104", "this tool packs libraries only in the current draft"));
+        return Err(refusal(
+            "E1104",
+            "this tool packs libraries only in the current draft",
+        ));
     }
-    let manifest_bytes = crate::manifest::encode_manifest_for(&manifest, true, source_hash, crate::VERSION, "none");
+    let manifest_bytes =
+        crate::manifest::encode_manifest_for(&manifest, true, source_hash, crate::VERSION, "none");
     write_container(dir, &manifest_bytes, &payload)
 }
 
@@ -73,7 +84,7 @@ fn lay_out(files: &[(String, Vec<u8>)]) -> (Vec<u8>, Vec<FileEntry>) {
         });
         payload.extend_from_slice(data);
         let pad = (4096 - (payload.len() % 4096)) % 4096;
-        payload.extend(std::iter::repeat(0).take(pad));
+        payload.extend(std::iter::repeat_n(0, pad));
     }
     if let Some(last) = entries.last() {
         let end = last.offset + last.size;
@@ -115,13 +126,16 @@ fn collect_files(dir: &Path, kind: &str) -> Result<Vec<(String, Vec<u8>)>> {
         push_file(dir, "segl.lock", &mut files)?;
     }
     let spec = find_spec(dir)?;
-    let spec_text = fs::read_to_string(&spec).map_err(|_| Error::Usage("missing specification".into()))?;
+    let spec_text =
+        fs::read_to_string(&spec).map_err(|_| Error::Usage("missing specification".into()))?;
     let (name, _, _) = parse_spec_header(&spec_text)?;
     let stem = t17_stem(&name);
     let spec_name = format!("{stem}.spec.segl");
     let body = format!("{stem}.segl");
     if spec.file_name().and_then(|s| s.to_str()) != Some(spec_name.as_str()) {
-        return Err(Error::Usage("specification file name does not match N8".into()));
+        return Err(Error::Usage(
+            "specification file name does not match N8".into(),
+        ));
     }
     push_file(dir, &spec_name, &mut files)?;
     if dir.join(&body).is_file() {
@@ -144,7 +158,11 @@ fn collect_folder(dir: &Path, folder: &str, files: &mut Vec<(String, Vec<u8>)>) 
     collect_folder_inner(dir, &path, files)
 }
 
-fn collect_folder_inner(root: &Path, path: &Path, files: &mut Vec<(String, Vec<u8>)>) -> Result<()> {
+fn collect_folder_inner(
+    root: &Path,
+    path: &Path,
+    files: &mut Vec<(String, Vec<u8>)>,
+) -> Result<()> {
     let entries = fs::read_dir(path).map_err(|_| Error::Usage("cannot read folder".into()))?;
     for entry in entries {
         let entry = entry.map_err(|_| Error::Usage("cannot read folder".into()))?;
@@ -225,8 +243,13 @@ fn parse_spec_header(text: &str) -> Result<(String, [u64; 3], String)> {
             if parts.next() != Some("version") {
                 return Err(Error::Usage("bad specification header".into()));
             }
-            let ver = parts.next().ok_or_else(|| Error::Usage("missing version".into()))?;
-            let nums: Vec<u64> = ver.split('.').map(|p| p.parse().unwrap_or(u64::MAX)).collect();
+            let ver = parts
+                .next()
+                .ok_or_else(|| Error::Usage("missing version".into()))?;
+            let nums: Vec<u64> = ver
+                .split('.')
+                .map(|p| p.parse().unwrap_or(u64::MAX))
+                .collect();
             if nums.len() != 3 || nums.contains(&u64::MAX) {
                 return Err(Error::Usage("bad version".into()));
             }
@@ -307,7 +330,8 @@ fn program_targets(toml: &str, want: &str) -> Result<Vec<String>> {
         match (section.as_str(), k.trim()) {
             ("", "kind") if kind.is_none() => kind = Some(quoted(v)),
             ("", "targets") if targets.is_none() => {
-                let Some(inner) = v.trim().strip_prefix('[').and_then(|v| v.strip_suffix(']')) else {
+                let Some(inner) = v.trim().strip_prefix('[').and_then(|v| v.strip_suffix(']'))
+                else {
                     return refuse("bad targets in segl.toml");
                 };
                 let list: Option<Vec<String>> = inner.split(',').map(quoted).collect();
@@ -382,13 +406,16 @@ fn names_io_permission(spec: &str) -> bool {
         .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .filter(|w| !w.is_empty())
         .collect();
-    words.windows(2).any(|w| w[0] == "requires" && matches!(w[1], "console" | "storage" | "crypto"))
+    words
+        .windows(2)
+        .any(|w| w[0] == "requires" && matches!(w[1], "console" | "storage" | "crypto"))
 }
 
 fn area_ok(n: &str) -> bool {
     n.len() <= 64
         && n.starts_with(|c: char| c.is_ascii_lowercase())
-        && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        && n.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// The one form of a `requires` clause that `J19` accepts.
@@ -405,11 +432,19 @@ fn permission_line(line: &str) -> Option<crate::manifest::PermissionEntry> {
             (id, Some(area.to_string()))
         }
     };
-    Some(crate::manifest::PermissionEntry { id: id.into(), area })
+    Some(crate::manifest::PermissionEntry {
+        id: id.into(),
+        area,
+    })
 }
 
 fn permissions(spec: &str, mentioned: usize) -> Result<Vec<crate::manifest::PermissionEntry>> {
-    let no = || refusal("E1104", "this permission, or the form it is written in, is not supported");
+    let no = || {
+        refusal(
+            "E1104",
+            "this permission, or the form it is written in, is not supported",
+        )
+    };
     let mut out = Vec::new();
     for line in spec.lines().map(|l| without_comment(l).trim()) {
         if line.starts_with("requires") {
@@ -427,7 +462,11 @@ fn permissions(spec: &str, mentioned: usize) -> Result<Vec<crate::manifest::Perm
 }
 
 /// `segl.lock` checked against the `use` clauses (`J59`).
-fn locked(spec: &str, mentioned: usize, lock: Option<&Vec<u8>>) -> Result<Vec<crate::build_record::Dep>> {
+fn locked(
+    spec: &str,
+    mentioned: usize,
+    lock: Option<&Vec<u8>>,
+) -> Result<Vec<crate::build_record::Dep>> {
     use crate::build_record as br;
     let deps = match lock {
         None if mentioned == 0 => return Ok(Vec::new()),
@@ -444,8 +483,13 @@ fn locked(spec: &str, mentioned: usize, lock: Option<&Vec<u8>>) -> Result<Vec<cr
         let ["use", name, min, "signed_by", key] = p[..] else {
             return refuse("a use clause must stand alone on one line");
         };
-        let key = key.strip_prefix('"').and_then(|k| k.strip_suffix('"')).unwrap_or("");
-        let fits = deps.iter().any(|d| d.name == name && d.signer == key && br::fits(min, d.numbers()));
+        let key = key
+            .strip_prefix('"')
+            .and_then(|k| k.strip_suffix('"'))
+            .unwrap_or("");
+        let fits = deps
+            .iter()
+            .any(|d| d.name == name && d.signer == key && br::fits(min, d.numbers()));
         if !fits || seen.contains(&name) {
             return refuse(format!("the use clause for {name} does not fit segl.lock"));
         }
@@ -494,7 +538,11 @@ fn source(dir: &Path, stem: &str, kind: &str) -> Result<Source> {
 
 fn source_of(tree: crate::build_record::Tree, stem: &str, kind: &str) -> Result<Source> {
     let no = |m: String| refusal("E1105", m);
-    for n in ["segl.toml".to_string(), format!("{stem}.spec.segl"), format!("{stem}.segl")] {
+    for n in [
+        "segl.toml".to_string(),
+        format!("{stem}.spec.segl"),
+        format!("{stem}.segl"),
+    ] {
         if !tree.contains_key(&n) {
             return refuse(format!("missing {n}"));
         }
@@ -521,7 +569,15 @@ fn source_of(tree: crate::build_record::Tree, stem: &str, kind: &str) -> Result<
     // Each accepted `crypto.use` holds one `use` that is no clause.
     let uses = count("use").saturating_sub(granted.iter().filter(|g| g.id == "crypto.use").count());
     let deps = locked(spec, uses, tree.get("segl.lock"))?;
-    Ok(Source { tree, targets, name, version, profile, granted, deps })
+    Ok(Source {
+        tree,
+        targets,
+        name,
+        version,
+        profile,
+        granted,
+        deps,
+    })
 }
 
 fn finish(dir: &Path, bytes: &[u8], payload: &[u8]) -> Result<PathBuf> {
@@ -556,7 +612,14 @@ fn pack_library(dir: &Path, stem: &str) -> Result<PathBuf> {
         unsafe_bridges: Vec::new(),
         source_hash,
     };
-    let bytes = crate::manifest::encode_manifest_deps(&manifest, &s.granted, &dep_entries(&s.deps), source_hash, crate::VERSION, "none");
+    let bytes = crate::manifest::encode_manifest_deps(
+        &manifest,
+        &s.granted,
+        &dep_entries(&s.deps),
+        source_hash,
+        crate::VERSION,
+        "none",
+    );
     finish(dir, &bytes, &payload)
 }
 
@@ -574,18 +637,36 @@ fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
 }
 
 /// The manifest and payload that packing this program would give (`J65`).
-pub fn program_in_memory(tree: crate::build_record::Tree, name: &str, record: &[u8], program: Vec<u8>) -> Result<(Vec<u8>, Vec<u8>)> {
+pub fn program_in_memory(
+    tree: crate::build_record::Tree,
+    name: &str,
+    record: &[u8],
+    program: Vec<u8>,
+) -> Result<(Vec<u8>, Vec<u8>)> {
     let stem = t17_stem(name);
     let s = source_of(tree, &stem, "program")?;
     let rec = crate::build_record::Record::parse(record).map_err(|m| refusal("E1101", m))?;
     program_parts(s, &stem, rec, program)
 }
 
-fn program_parts(s: Source, stem: &str, rec: crate::build_record::Record, program: Vec<u8>) -> Result<(Vec<u8>, Vec<u8>)> {
+fn program_parts(
+    s: Source,
+    stem: &str,
+    rec: crate::build_record::Record,
+    program: Vec<u8>,
+) -> Result<(Vec<u8>, Vec<u8>)> {
     use crate::build_record as br;
     use crate::manifest::{Toolchain, Tools};
     let other = |m: &str| Err(refusal("E1102", m));
-    let Source { tree, targets, name, version, profile, granted, deps } = s;
+    let Source {
+        tree,
+        targets,
+        name,
+        version,
+        profile,
+        granted,
+        deps,
+    } = s;
     let source_hash = br::tree_hash(&tree);
     let want_version = format!("{}.{}.{}", version[0], version[1], version[2]);
     if rec.name != name {
@@ -607,12 +688,17 @@ fn program_parts(s: Source, stem: &str, rec: crate::build_record::Record, progra
         return other("program_sha3_512 in the build record does not match");
     }
     if !elf_matches(&program, &rec.target) {
-        return Err(refusal("E1103", "the program is not a static ELF file for this target"));
+        return Err(refusal(
+            "E1103",
+            "the program is not a static ELF file for this target",
+        ));
     }
 
     let path = format!("builds/{}/{stem}", rec.target);
-    let mut files: Vec<(String, Vec<u8>)> =
-        tree.into_iter().filter(|(k, _)| k.starts_with("assets/")).collect();
+    let mut files: Vec<(String, Vec<u8>)> = tree
+        .into_iter()
+        .filter(|(k, _)| k.starts_with("assets/"))
+        .collect();
     files.push((path.clone(), program));
     files.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     let (payload, entries) = lay_out(&files);
@@ -622,7 +708,10 @@ fn program_parts(s: Source, stem: &str, rec: crate::build_record::Record, progra
         version,
         kind: "program".into(),
         profile,
-        builds: vec![crate::manifest::BuildEntry { target: rec.target, path }],
+        builds: vec![crate::manifest::BuildEntry {
+            target: rec.target,
+            path,
+        }],
         files: entries,
         unsafe_bridges: Vec::new(),
         source_hash,
@@ -630,8 +719,18 @@ fn program_parts(s: Source, stem: &str, rec: crate::build_record::Record, progra
     let tc = Toolchain {
         segl: rec.seglc,
         backend: format!("cranelift {}", rec.cranelift),
-        tools: Some(Tools { runtime: br::unhex(&rec.runtime_sha3_512), ld: rec.ld, ld_hash: br::unhex(&rec.ld_sha3_512) }),
+        tools: Some(Tools {
+            runtime: br::unhex(&rec.runtime_sha3_512),
+            ld: rec.ld,
+            ld_hash: br::unhex(&rec.ld_sha3_512),
+        }),
     };
-    let bytes = crate::manifest::encode_manifest_tools(&manifest, &granted, &dep_entries(&deps), source_hash, &tc);
+    let bytes = crate::manifest::encode_manifest_tools(
+        &manifest,
+        &granted,
+        &dep_entries(&deps),
+        source_hash,
+        &tc,
+    );
     Ok((bytes, payload))
 }

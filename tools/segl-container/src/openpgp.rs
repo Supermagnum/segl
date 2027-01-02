@@ -60,7 +60,9 @@ pub const OTHER_FORM: &str = "the OpenPGP signature does not have the accepted f
 pub fn explain(e: &Error, container: &[u8], policy_sig: &[u8]) -> Option<&'static str> {
     use crate::container::{parse_header, read_entries};
     let odd = match e {
-        Error::Policy => crate::format::Entry::from_file(policy_sig).is_some_and(|e| parse(&e.pgp).is_err()),
+        Error::Policy => {
+            crate::format::Entry::from_file(policy_sig).is_some_and(|e| parse(&e.pgp).is_err())
+        }
         Error::Sig => parse_header(container)
             .and_then(|h| read_entries(container, &h))
             .is_ok_and(|v| v.iter().any(|e| parse(&e.pgp).is_err())),
@@ -101,7 +103,11 @@ pub fn parse(packet: &[u8]) -> Result<Signature<'_>> {
     if !b.is_empty() {
         return Err(Error::Sig);
     }
-    Ok(Signature { hashed, prefix: [p[0], p[1]], value })
+    Ok(Signature {
+        hashed,
+        prefix: [p[0], p[1]],
+        value,
+    })
 }
 
 impl Signature<'_> {

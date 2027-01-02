@@ -72,16 +72,23 @@ fn version_text(kind: BuildKind) -> String {
 }
 
 fn cmd_pack(kind: BuildKind, args: &[String]) -> Result<String> {
-    let dir = args.get(1).ok_or_else(|| Error::Usage("pack needs a folder".into()))?;
+    let dir = args
+        .get(1)
+        .ok_or_else(|| Error::Usage("pack needs a folder".into()))?;
     let path = pack_project(Path::new(dir), kind)?;
     Ok(format!("{}\n", path.display()))
 }
 
 fn cmd_manifest(args: &[String]) -> Result<String> {
-    let file = args.get(1).ok_or_else(|| Error::Usage("manifest needs a file".into()))?;
+    let file = args
+        .get(1)
+        .ok_or_else(|| Error::Usage("manifest needs a file".into()))?;
     let data = read_file(Path::new(file))?;
     let header = parse_header(&data)?;
-    let bytes = signed_bytes(CONTAINER_ECDSA, &signed_body(manifest_bytes(&data)?, header.payload_len)?);
+    let bytes = signed_bytes(
+        CONTAINER_ECDSA,
+        &signed_body(manifest_bytes(&data)?, header.payload_len)?,
+    );
     use std::io::Write;
     std::io::stdout().write_all(&bytes)?;
     Ok(String::new())
@@ -140,10 +147,15 @@ fn cmd_sign(args: &[String]) -> Result<String> {
         call.extend(["--state", s.as_str()]);
     }
     let body = signed_body(manifest, header.payload_len)?;
-    let (code, out, msg) = crate::helper::run_signer(&call, &body).map_err(|e| Error::Internal(format!("test signer: {e:?}")))?;
+    let (code, out, msg) = crate::helper::run_signer(&call, &body)
+        .map_err(|e| Error::Internal(format!("test signer: {e:?}")))?;
     if code != 0 {
         eprint!("{}", msg.replace("TEST BUILD - NOT FOR RELEASE\n", ""));
-        return Err(if code == 3 { Error::Sig } else { Error::Internal("test signer failed".into()) });
+        return Err(if code == 3 {
+            Error::Sig
+        } else {
+            Error::Internal("test signer failed".into())
+        });
     }
     let e = Entry::from_file(&out).ok_or(Error::Sig)?;
     crate::openpgp::parse(&e.pgp).inspect_err(|_| NOTE.set(Some(crate::openpgp::OTHER_FORM)))?;
@@ -155,8 +167,12 @@ fn cmd_sign(args: &[String]) -> Result<String> {
 }
 
 fn cmd_attach(kind: BuildKind, args: &[String]) -> Result<String> {
-    let file = args.get(1).ok_or_else(|| Error::Usage("attach needs a file".into()))?;
-    let sig_path = args.get(2).ok_or_else(|| Error::Usage("attach needs a signature".into()))?;
+    let file = args
+        .get(1)
+        .ok_or_else(|| Error::Usage("attach needs a file".into()))?;
+    let sig_path = args
+        .get(2)
+        .ok_or_else(|| Error::Usage("attach needs a signature".into()))?;
     let data = read_file(Path::new(file))?;
     let sig = read_limited(Path::new(sig_path), MAX_ENTRY)?;
     let header = parse_header(&data)?;
@@ -169,7 +185,8 @@ fn cmd_attach(kind: BuildKind, args: &[String]) -> Result<String> {
     }
     let mut sigs = read_entries(&data, &header)?;
     let entry = Entry::from_file(&sig).ok_or(Error::Sig)?;
-    crate::openpgp::parse(&entry.pgp).inspect_err(|_| NOTE.set(Some(crate::openpgp::OTHER_FORM)))?;
+    crate::openpgp::parse(&entry.pgp)
+        .inspect_err(|_| NOTE.set(Some(crate::openpgp::OTHER_FORM)))?;
     sigs.push(entry);
     let out = assemble(manifest, &sigs, &data[header.payload_off as usize..])?;
     std::fs::write(file, out)?;
@@ -252,7 +269,8 @@ fn cmd_verify_source(kind: BuildKind, args: &[String]) -> Result<String> {
         }
     }
     let folder = folder.ok_or_else(|| Error::Usage("verify-source needs a folder".into()))?;
-    let container = container.ok_or_else(|| Error::Usage("verify-source needs --container".into()))?;
+    let container =
+        container.ok_or_else(|| Error::Usage("verify-source needs --container".into()))?;
     let policy = policy.ok_or_else(|| Error::Usage("verify-source needs --policy".into()))?;
     let root = root.ok_or_else(|| Error::Usage("verify-source needs --root-key".into()))?;
     let container_bytes = read_file(Path::new(&container))?;

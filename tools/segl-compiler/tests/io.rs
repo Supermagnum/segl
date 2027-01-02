@@ -288,8 +288,11 @@ fn a12_permission_clauses() {
         "",
     )
     .prog();
-    Tmp::of("library", "requires console.write", "").lower().unwrap();
-    for (kind, body) in [("service", "fn main() is\nend")] {
+    Tmp::of("library", "requires console.write", "")
+        .lower()
+        .unwrap();
+    {
+        let (kind, body) = ("service", "fn main() is\nend");
         let e = Tmp::of(kind, "requires console.write", body)
             .lower()
             .unwrap_err();
@@ -475,7 +478,13 @@ fn j19_pack_writes_permissions() {
     assert!(tc.tools.is_some());
     let tc = segl_container::manifest::Toolchain {
         segl: segl_compiler::VERSION.into(),
-        backend: format!("cranelift {}", segl_compiler::native::backend("linux-x86_64").unwrap().name().trim_start_matches("cranelift ")),
+        backend: format!(
+            "cranelift {}",
+            segl_compiler::native::backend("linux-x86_64")
+                .unwrap()
+                .name()
+                .trim_start_matches("cranelift ")
+        ),
         tools: tc.tools,
     };
     let want = segl_container::manifest::encode_manifest_tools(
@@ -507,7 +516,9 @@ fn j19_pack_writes_permissions() {
     }
     let l = Tmp::of("library", "requires console.write", "");
     l.pack().unwrap();
-    let e = pack_project(&l.dir(), BuildKind::Release).unwrap_err().to_string();
+    let e = pack_project(&l.dir(), BuildKind::Release)
+        .unwrap_err()
+        .to_string();
     assert!(e.starts_with("E1104"), "{e}");
     let l = Tmp::of("library", "-- requires console.write", "");
     l.pack().unwrap();
@@ -670,7 +681,14 @@ assert(code(Storage.read(\"data\", \"a\", 5, 1s)) == Unavailable)",
 fn io_runtime_follows_the_unsafe_rule() {
     let dir = root().join("tools/segl-rt");
     let t = Tmp::main("", "");
-    for cfg in ["--cfg tasks --cfg io", "--cfg tasks --cfg io --cfg count", "--cfg io", "--cfg io --cfg count", "--cfg text", "--cfg tasks --cfg text"] {
+    for cfg in [
+        "--cfg tasks --cfg io",
+        "--cfg tasks --cfg io --cfg count",
+        "--cfg io",
+        "--cfg io --cfg count",
+        "--cfg text",
+        "--cfg tasks --cfg text",
+    ] {
         let o = Command::new("cargo")
             .env("CARGO_TARGET_DIR", t.0.join("clippy"))
             .env("RUSTFLAGS", cfg)
@@ -723,15 +741,44 @@ fn run16_basic_and_broker_runtimes_cannot_create_threads() {
     };
     fs::write(t.0.join("p.s"), ".intel_syntax noprefix\n.text\n.globl segl_start\nsegl_start:\nmov eax, 56\nmov edi, 0x50f00\nlea rsi, [rip+top]\nxor edx, edx\nxor r10d, r10d\nxor r8d, r8d\nsyscall\ntest rax, rax\njnz 1f\nmov eax, 60\nxor edi, edi\nsyscall\n1:\nxor eax, eax\nret\n.bss\n.balign 16\n.skip 4096\ntop:\n.skip 16\n.section .note.GNU-stack,\"\",@progbits\n").unwrap();
     run(Command::new("as").args(["p.s", "-o", "p.o"]));
-    for (cfg, grants) in [(&[][..], ""), (&["--cfg", "text"], ""), (&["--cfg", "io"], "console.write")] {
+    for (cfg, grants) in [
+        (&[][..], ""),
+        (&["--cfg", "text"], ""),
+        (&["--cfg", "io"], "console.write"),
+    ] {
         run(Command::new("rustc")
-            .args(["--crate-type", "lib", "--edition", "2021", "--emit", "obj", "-C", "panic=abort"])
-            .args(["-C", "opt-level=2", "-C", "relocation-model=pic", "-o", "rt.o"])
+            .args([
+                "--crate-type",
+                "lib",
+                "--edition",
+                "2021",
+                "--emit",
+                "obj",
+                "-C",
+                "panic=abort",
+            ])
+            .args([
+                "-C",
+                "opt-level=2",
+                "-C",
+                "relocation-model=pic",
+                "-o",
+                "rt.o",
+            ])
             .args(cfg)
             .arg(root().join("tools/segl-rt/src/lib.rs")));
         let exe = t.dir().join("first_program");
         run(Command::new("ld")
-            .args(["-pie", "--no-dynamic-linker", "-static", "-e", "_start", "rt.o", "p.o", "-o"])
+            .args([
+                "-pie",
+                "--no-dynamic-linker",
+                "-static",
+                "-e",
+                "_start",
+                "rt.o",
+                "p.o",
+                "-o",
+            ])
             .arg(&exe));
         let o = child(&t.0, grants, b"");
         let err = String::from_utf8_lossy(&o.stderr);
@@ -754,5 +801,8 @@ fn run17_fault_report_is_shown_without_permissions() {
         return;
     }
     assert_eq!(fs::read_to_string(t.0.join("code")).unwrap(), "1");
-    assert!(err.starts_with("| F-") && err.contains("First_Program"), "{err}");
+    assert!(
+        err.starts_with("| F-") && err.contains("First_Program"),
+        "{err}"
+    );
 }
