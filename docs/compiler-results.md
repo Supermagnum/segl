@@ -1,12 +1,12 @@
 # Compiler test results
 
-Results for `seglc` and specification 0.12.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
+Results for `seglc` and specification 0.13.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
 
 ## Versions
 
 | Part | Version |
 |---|---|
-| `seglc` | 0.12.0 |
+| `seglc` | 0.13.0 |
 | `rustc` and `cargo` | 1.101.0, pinned in `rust-toolchain.toml` |
 | Machine-code generator | Cranelift 0.139.1 |
 | Linker for Segl programs | GNU ld 2.42, found as `ld` in `PATH` |
@@ -74,7 +74,7 @@ No example needs an unsupported feature. `examples/first_program` and `examples/
 
 ## Programs in test containers
 
-`tools/segl-compiler/tests/pack.rs` covers section 16.8. It calls the container tool as a library. `PB-10` uses the release rules inside that library.
+`tools/segl-compiler/tests/pack.rs` covers section 16.8. It calls the container tool as a library. `PB-10` uses the release rules inside that library. These tests and `tests/loader.rs` use format 2 and reuse stored signatures from `tests/containers/`. Signing live through `segl-test sign` is tested in `tools/segl-container/tests/gpg.rs`.
 
 | ID | Case | Expected | Actual |
 |---|---|---|---|

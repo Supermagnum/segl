@@ -6,7 +6,7 @@ This report records the container tool tests after `verify-source` was added, an
 
 AI tools were used to write the tool, the tests and this report (`Z4`).
 
-The older file `docs/test-signing-results.md` was not changed.
+Update, 2 January 2027: this report describes the withdrawn format 1. `VS-1` to `VS-14` were run again with format 2. See `docs/test-signing-results.md`.
 
 ## Tool versions
 

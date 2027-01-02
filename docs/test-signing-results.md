@@ -1,105 +1,194 @@
 # Test signing results
 
-Date: 1 January 2027
+Date: 2 January 2027. Specification and tools 0.13.0 (draft).
 
-This report records one run of the container tool tests. It does not approve any algorithm. Every registry entry that the programs use is still `proposed` or `suspended`. No entry is `active`.
+This report records one run of the tests for container format 2. It does not approve any algorithm. Every algorithm used is still `proposed`. No entry is `active`. Format 2 signatures are built for test builds only (`K28`).
 
-AI tools were used to write the tool, the tests and this report (`Z4`).
-
-Update, 2 January 2027: the container format and signatures are unchanged. `cargo test --test release` passed 8 tests after the registry changes for `Q46` to `Q52`, including the new `k5_answers_of_0_13_are_in_the_registry`. The other container tests were not run again. The new signatures were not built, because official test vectors were missing. See `docs/proposals/cipher-migration.md`.
+AI tools were used to write the tools, the tests and this report (`Z4`).
 
 ## Tool versions
 
 | Tool | Version |
 |---|---|
-| `rustc` | 1.94.0 |
-| `cargo` | 1.94.0 |
+| `rustc` and `cargo` | 1.101.0 |
 | GnuPG | 2.4.4 |
-| `pgp` | 0.23.1, MIT OR Apache-2.0 |
-| `minicbor` | 2.3.1, BlueOak-1.0.0. The tool encodes CBOR itself and uses this crate only as a recorded dependency. |
-| `sha2` | 0.11.3, MIT OR Apache-2.0 |
-| `rand` | 0.10.5, MIT OR Apache-2.0 |
+| Botan | 3.14.1, through `botan` 0.14.1 and `botan-src` 0.31401.0 |
+| `sha3` | 0.12.0 |
+| `sha2` | 0.11.3 |
 
-The parsers in the tool check lengths before they read data. The tests below used those parsers. Fuzz tests were not run.
+`docs/proposals/cipher-migration.md` explains the choice of libraries and lists their audits and test vectors.
 
-## Commands
+## Commands and counts
 
-```text
-cd tools/segl-container
-cargo test --features test-signing --offline
-cargo test --offline
-```
+| Folder under `tools/` | Command | Passed |
+|---|---|---|
+| `segl-container` | `cargo test --offline --locked --features test-signing` | 95 |
+| `segl-container` | `cargo test --offline --locked` | 10 |
+| `segl-crypto-helper` | `cargo test --offline --locked --release` | 3 |
+| `segl-test-signer` | `cargo test --offline --locked --release` | 9 |
+| `segl-loader` | `cargo test --offline --locked` | 12 |
 
-The first command builds `segl-test`. The second builds `segl`.
+No test failed. The 95 tests are 7 unit tests, `container` 34, `format2` 17, `gpg` 2, `release` 10, `signing` 10 and `source` 15. The packing and `segl-test run` tests, including both examples, are in `docs/compiler-results.md`.
 
-GnuPG tests used a new temporary `GNUPGHOME`. They did not use the normal GnuPG folder. The temporary folder was deleted after the test.
+GnuPG always used a new temporary `GNUPGHOME`, which was deleted afterwards.
 
 ## Results
 
 | ID | Expected | Actual |
 |---|---|---|
-| B-1 | Accepted | Accepted |
-| B-2 | `L-HEADER` | `L-HEADER` |
-| B-3 | `L-HEADER` | `L-HEADER` |
-| B-4 | `L-HEADER` | `L-HEADER` |
-| B-5 | `L-HEADER` | `L-HEADER` |
-| S-1 | `L-SIG` | `L-SIG` |
-| S-2 | `L-SIG` | `L-SIG` |
-| S-3 | `L-SIG` | `L-SIG` |
-| N-1 | `L-MANIFEST` | `L-MANIFEST` |
-| N-2 | `L-MANIFEST` | `L-MANIFEST` |
-| N-3 | `L-MANIFEST` | `L-MANIFEST` |
-| N-4 | `L-MANIFEST` | `L-MANIFEST` |
-| H-1 | `L-HASH` | `L-HASH` |
-| H-2 | `L-HASH` | `L-HASH` |
-| P-1 | `L-POLICY` | `L-POLICY` |
-| P-2 | `L-POLICY` | `L-POLICY` |
-| P-3 | `L-POLICY` | `L-POLICY` |
-| K-1 | `L-SIG` | `L-SIG` |
-| K-2 | `L-SIG` | `L-SIG` |
-| T-1 | Accepted | Accepted |
-| T-2 | `L-PURPOSE` | `L-PURPOSE` |
-| T-3 | `L-SIG` | `L-SIG` |
-| T-4 | `L-PURPOSE` | `L-PURPOSE` |
-| T-5 | `L-MANIFEST` | `L-MANIFEST` |
-| T-6 | `L-MANIFEST` | `L-MANIFEST` |
-| T-7 | `L-SIG` | `L-SIG` |
-| T-8 | `L-SIG` | `L-SIG` |
-| T-9 | `L-POLICY` | `L-POLICY` |
-| T-10 | `L-POLICY` | `L-POLICY` |
-| T-11 | Unknown command, exit code 2 | Exit code 2 |
-| Byte flip outside the signature section | Every changed file refused | Every changed file refused |
-| Pack twice | Identical files | Identical files |
-| Release build refuses a signed test container | `L-SIG` | `L-SIG` |
-| Release build refuses a `proposed` algorithm | `L-SIG` | `L-SIG` |
-| Test build refuses a container that is not marked test | `L-PURPOSE` | `L-PURPOSE` |
-| `sign` refuses a key that is not listed | Refused | Exit code 3 |
-| GnuPG signs the `segl manifest` output | Accepted, then `L-SIG` after one byte change | Accepted, then `L-SIG` |
-| Release `pack` writes purpose `release` | Purpose `release` | Purpose `release` |
+| B-1 | Accepted | As expected |
+| B-2 | `L-HEADER` | As expected |
+| B-3 | `L-HEADER` | As expected |
+| B-4 | `L-HEADER` | As expected |
+| B-5 | `L-HEADER` | As expected |
+| S-1 | `L-SIG` | As expected |
+| S-2 | `L-SIG` | As expected |
+| S-3 | `L-SIG` | As expected |
+| N-1 | `L-MANIFEST` | As expected |
+| N-2 | `L-MANIFEST` | As expected |
+| N-3 | `L-MANIFEST` | As expected |
+| N-4 | `L-MANIFEST` | As expected |
+| H-1 | `L-HASH` | As expected |
+| H-2 | `L-HASH` | As expected |
+| P-1 | `L-POLICY` | As expected |
+| P-2 | `L-POLICY` | As expected |
+| P-3 | `L-POLICY` | As expected |
+| Q-1 | `L-POLICY` | As expected |
+| Q-2 | `L-SIG` | As expected |
+| Q-3 | `L-SIG` | As expected |
+| K-1 | `L-SIG` | As expected |
+| K-2 | `L-SIG` | As expected |
+| L-2 | `L-POLICY` | As expected |
+| N-5 | `L-MANIFEST` | As expected |
+| S-4 | `L-SIG` | As expected |
+| S-5 | `L-SIG` | As expected |
+| T-1 | Accepted | As expected |
+| T-2 | `L-PURPOSE` | As expected |
+| T-3 | `L-SIG` | As expected |
+| T-4 | `L-PURPOSE` | As expected |
+| T-5 | `L-MANIFEST` | As expected |
+| T-6 | `L-MANIFEST` | As expected |
+| T-7 | `L-SIG` | As expected |
+| T-8 | `L-SIG` | As expected |
+| T-9 | `L-POLICY` | As expected |
+| T-10 | `L-POLICY` | As expected |
+| T-11 | Unknown command, exit code 2 | As expected |
+| VS-1 | Accepted | As expected |
+| VS-2 | `L-SOURCE`, and the file is named | As expected |
+| VS-3 | `L-SOURCE` | As expected |
+| VS-4 | `L-SOURCE`, and the file is named | As expected |
+| VS-5 | `L-SOURCE`, and the file is named | As expected |
+| VS-6 | `L-SOURCE` | As expected |
+| VS-7 | `L-SOURCE` | As expected |
+| VS-8 | `L-SOURCE` | As expected |
+| VS-9 | Accepted, and the file is listed as not checked | As expected |
+| VS-10 | The same code as `segl verify` | As expected |
+| VS-11 | `L-SIG` | As expected |
+| VS-12 | Identical | As expected |
+| VS-13 | Exit code 2 | As expected |
+| VS-14 | `L-SOURCE`, and the file is named | As expected |
+| SG-1 | `L-SIG` | As expected |
+| SG-2 | `L-SIG` | As expected |
+| SG-3 | `L-SIG`, or `L-POLICY` for a policy | As expected |
+| SG-4 | `L-SIG` | As expected |
+| SG-5 | Refused | As expected |
+| SG-6 | `L-HEADER` with a message | As expected |
+| SG-7 | `L-SIG` | As expected |
+| SG-8 | `L-SIG` | As expected |
+| SG-9 | `L-POLICY` | As expected |
+| SG-10 | `L-POLICY` | As expected |
+| CH-1 | Refused | As expected |
+| CH-2 | Refused | As expected |
+| CH-3 | Refused | As expected |
+| CH-4 | Refused | As expected |
+| CH-5 | Refused | As expected |
+| CH-6 | Refused | As expected |
+| XS-1 | Second refused | As expected |
+| XS-2 | Number not used again | As expected |
+| XS-3 | Refused | As expected |
+| XS-4 | Refused | As expected |
+| XS-5 | Refused | As expected |
+| Every byte outside the signature section changed, one at a time | Every changed file refused | As expected |
+| Pack twice | Identical files | As expected |
+| Stored base container | Matches a fresh pack | As expected |
+| `K-1` for each of the four algorithms | `L-SIG` | As expected |
+| OpenPGP parser with cut and altered packets | Refused | As expected |
+| GnuPG signs the `manifest` output | Accepted, then `L-SIG` after one changed byte | As expected |
+| GnuPG verifies a stored OpenPGP part | Accepted | As expected |
+| `segl-test sign` without state, then with state | Exit code 3, then accepted | As expected |
+| `sign` with an unlisted key | Refused | As expected |
+| Release program with format 2 and format 1 | Refused | As expected |
+| SHA3-512 known answer and deeply nested CBOR | Matched, refused | As expected |
+| XMSS and ECDSA vectors through the helper | As expected | As expected |
+| Malformed helper requests | No answer | As expected |
+| XMSS signature with another number than reserved | Not released | As expected |
 
-Passed: 39
-Failed: 0
-Not run: the items in the next section
+## How some tests were run
 
-T-4 used a made-up registry that exists only in unit-test code. `crypto/registry.toml` was not changed.
+- One XMSS signature takes about 6.5 seconds. Most tests therefore reuse signatures stored in `tests/containers/signatures/`. They use numbers below 4096. If an ordinary signature is missing, for example because another linker produced a different program, the test signs live and is slower.
+- `T-4` uses a made-up registry that exists only in unit-test code. It runs inside the test build, because the release program has no helper.
+- `S-3`, `S-4` and `S-5` change the hash byte of a valid signature. GnuPG does not make those signatures on this curve. The parser refuses them before any signature is checked.
+- `CH-1` to `CH-4` and `CH-6` use stand-in programs in place of the helper.
+- Most XMSS state tests use a stand-in signature. One test signs for real. `XS-2` simulates the stop with an error. No process was killed and no power was cut.
 
-## Not tested
+## Changed expectations
 
-| ID | Status |
+- `Q-1` now checks that a policy with the withdrawn `crypto` field is refused.
+- `Q-2` and `Q-3` now break the ECDSA part and the XMSS part.
+- `S-4` and `S-5` no longer depend on the registry status of the hash.
+- `D-1` names `manifest_sha3_512`.
+
+## The signature helper
+
+`segl-crypto-helper` verifies ECDSA and XMSS with Botan in a separate process (`J31` to `J34`). It has no code for private keys.
+
+- Before it reads a request, the helper gives up access to files, forbids new processes and limits its system calls. It can only read from its input and write to its output. It uses no namespaces, because it is dynamically linked.
+- Each process answers one request in a fixed format. A crash, a wrong or long answer, or no answer within 10 seconds refuses the signature.
+- The build of `segl-test` also builds the helper and stores its SHA3-512 digest inside `segl-test`. At run time `segl-test` reads the helper once, compares the digest and starts the same bytes from a sealed memory file. Replacing the file later has no effect. The signer is pinned in the same way.
+
+Limits: the pin trusts the build. It does not cover the shared system libraries that the helper loads before it confines itself. Whoever can replace `segl-test` can replace the pin. Nobody independent has reviewed the helper or its sandbox.
+
+## XMSS state and its limits
+
+An XMSS key must never sign two messages with the same number (`K20`). `segl-test-signer` keeps the next number in a file (`J35` to `J37`).
+
+- It holds an exclusive lock for the whole operation. A second signer is refused.
+- It writes the next number to a new file, flushes it, renames it, flushes the folder and reads it back before it makes the signature.
+- It refuses missing or damaged state, state lower than its second copy or than a number it can see in use, and a key with no numbers left.
+
+Software alone cannot detect these cases:
+
+- **A restored backup.** If the whole state folder is restored, both copies agree and numbers are used again. The same holds for a virtual machine snapshot, a file system snapshot or a copied disk image.
+- **A second folder.** `init` in another folder, or after deleting the folder, starts again at the first number.
+- **A second computer.** Every copy of the published test keys starts at the same number. The tests do this on purpose.
+- **A disk that lies.** A drive or file system that reports a flush before the data is stored can lose the new number in a power cut.
+- **Deliberate changes.** The check value finds damage. Anyone who can write the folder can compute a new one.
+- **Another program.** Whoever has the private key can sign with any number outside this tool.
+
+This is acceptable only for published test keys. Real keys need state that cannot be copied or rolled back, such as a hardware token or a monotonic counter (`K21`, `K22`).
+
+## Not run
+
+| ID | Reason |
 |---|---|
-| Q-1 | Not implemented |
-| Q-2 | Not implemented |
-| Q-3 | Not implemented |
-| R-1 | Not implemented |
-| S-4 | Not run |
-| S-5 | Not run |
-| L-1 to L-6 | Not run |
-| N-5, N-6 | Not run |
-| D-1, F-1 | Not run |
-| FZ-1 and other fuzz tests | Not run |
-| Sealed container tests | Not run |
-| Program and service packing | Not run. This draft packs libraries only. |
-| Rollback, dependencies, sandbox, sealing | Not implemented in this tool |
+| R-1 | No version counter is stored (`J24`) |
+| N-6 | `verify` does not recompute `source_hash`, and no rule in section 9 requires it (`Q63`) |
+| D-1 | `seglc` does not support dependencies |
+| L-3 | `verify` does not inspect the ELF file. `segl-test run` refuses such a file without `L-TARGET` (`J25`, `Q63`) |
+| L-4 | There is no release loader and no software test token |
+| L-6 | There is no Xous support |
+| FZ-1 and other fuzzing | No fuzzer was written or run |
+| Sealed container tests | Sealing is not built |
+| Official XMSS and OpenPGP vectors | None were available |
+
+Covered only indirectly:
+
+| ID | What ran |
+|---|---|
+| L-1 | `segl-test run` without `--policy` gives exit code 2. The release program has no `run` |
+| L-5 | `segl-test run` printed that rollback protection is unavailable when the guide was followed by hand |
+| L-8 | `VS-13` covers the same lookup for `verify-source` |
+| F-1 | The compiler tests refuse an unknown key in `segl.toml` through the library |
 
 `verify` reports that it did not check container rollback, policy rollback or dependencies.
 

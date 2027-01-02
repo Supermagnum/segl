@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the decisions used up to specification 0.12.0 and the questions that still wait for the owner.
+This file records the decisions used up to specification 0.13.0 and the questions that still wait for the owner.
 
 Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
@@ -143,7 +143,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B55 | The specification is 0.12.0 (draft). `seglc`, `segl-rt`, `segl-loader` and `segl-keyholder` use the same number. | 15.2 `Z6` | Used |
 | B56 | Tools are GPL-3.0-or-later. `tools/segl-rt` and `examples/` are Apache-2.0 WITH LLVM-exception. The specification and documentation are CC-BY-4.0. The OIN logo is excluded. Answers `Q24` in part. | 15.4 | Used |
 
-## Decisions applied after 0.12.0
+## Decisions applied in 0.13.0
 
 | ID | Decision | Sections | Status |
 |---|---|---|---|
@@ -159,6 +159,10 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B66 | Disk messages need the FrodoKEM layer before real use. Answers `Q53`. | `DK10`, `DK11` | Used |
 | B67 | Orderly shutdown, forced after 30 seconds. Answers `Q55`. | `DK15` | Used |
 | B68 | ECDSA's origin is listed in `K15`. | `K15` | Used |
+| B69 | Independent test vectors are accepted for test builds only. Answers `Q58`. | `K28` | Used in the draft |
+| B70 | The tools use Botan 3.14.1 with its current fixes. Answers `Q59`. | `J31`, 11.8 | Used |
+| B71 | Container format 2 with both signatures and SHA3-512, a separate confined helper, a separate test signer with stored XMSS state, and removal of format 1, Ed25519 and `crypto`. | 9, 10, 14.8, 16.4 | Used in the draft |
+| B72 | The specification and the tools are 0.13.0 (draft). | 15.2 `Z6` | Used |
 
 ## Open questions
 
@@ -176,15 +180,17 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q27 | Argon2id parameters for the software test token | Memory, time and parallelism values | Choose values before the test token is built | 12.5 `U13` | Waiting for the owner |
 | Q28 | Supervisor binary name and `reboot` behaviour | Name the binary and the reboot action | Name them before step 2 | 6.3, 8.5 | Waiting for the owner |
 | Q29 | How a process finds a running service | Socket path or Xous name | Define one lookup rule per target | 7, 8.2 | Waiting for the owner |
-| Q30 | Base container file for section 16.4 | Publish one signed test container | `Q1` is decided. Wait for the new signatures (`Q58`, `Q59`) | 16.4 | Waiting for the owner |
+| Q30 | Base container file for section 16.4 | `tests/containers/base.sbx` is stored (`V199`) | Confirm that file | 16.4 | Waiting for the owner |
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
 | Q34 | Own linker or included linker | Use a linker already on the computer, ship a linker, or let `seglc` write the program itself | Keep `ld` from `PATH` for now. The goal is that `seglc` later writes the finished program itself (`B21`) | 14.1 | Waiting for the owner |
 | Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
-| Q58 | May the new signatures be built for tests without official test vectors for XMSS-SHAKE256_16_256 and OpenPGP with brainpoolP512r1? | Accept the independent vectors for test builds, buy and read ISO/IEC 14888-4 Annex C first, or wait | Read Annex C. Accept independent vectors for test builds only | `K4`, 11.8 | Waiting for the owner |
-| Q59 | Which Botan version should the tools use? | 3.14.1 with current fixes, or the audited 3.11.0. Sequoia needs a system Botan or a patched crate for either | Decide before the signatures are built | `K4` | Waiting for the owner |
+| Q60 | How should a release loader read OpenPGP? | Have the small parser reviewed and fuzzed, wait for Sequoia with a current Botan, or choose another library | Independent review before any release use | `S6`, `K28` | Waiting for the owner |
+| Q61 | What must exist before release builds get a signature helper? | Official vectors, an audit of the Botan version in use, XMSS storage that can't be rolled back, a token | Require all four | `K4`, `K20`, `K28` | Waiting for the owner |
+| Q62 | Should the registry entries marked `only for existing tests` be removed now? | Remove them, or keep them while the simulator and section 12 remain | Keep them until section 12 has moved | `K24` | Waiting for the owner |
+| Q63 | Which rule requires `N-6`, and should `J25` give `L-TARGET` for `L-3`? | Add a rule for `N-6` and align `J25` with `L-3`, or change the tests | Decide both | `N6`, `J25`, 16.4 | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -194,7 +200,7 @@ Questions answered in 0.11.0: Q40 to Q42 (`B40` to `B42`) and Q9 in part (`B45`)
 
 Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`) and Q24 in part (`B56`).
 
-Questions answered after 0.12.0: Q31 and Q45 to Q53, Q55 (`B58` to `B67`).
+Questions answered in 0.13.0: Q31 and Q45 to Q53, Q55, Q58 and Q59 (`B58` to `B70`).
 
 ## Conflicts and notes
 
@@ -225,7 +231,9 @@ Questions answered after 0.12.0: Q31 and Q45 to Q53, Q55 (`B58` to `B67`).
 - `P14` also encodes `str` and slices, which `P34` does not list.
 - The simulated key holder uses algorithms outside the fixed set (`V169`, `V170`). It is test-only.
 - `tools/segl-keyholder` depends directly on `pgp` 0.23.1, `rand` 0.10.5, `snow` 0.10.3 and `zeroize` 1.9, all MIT or Apache-2.0.
-- Dependency licences were checked from `cargo metadata`. `minicbor` in `tools/segl-container` uses BlueOak-1.0.0, which the FSF licence list does not mention.
+- Dependency licences were checked from `cargo metadata`. `tools/segl-container` no longer uses `minicbor`, `pgp` or `rand`.
+- The published test keys are copied by design, so `K21` and `K22` cannot hold for them. Each test process starts its own XMSS state and reuses numbers.
+- The release program has no helper, so `T-4` runs inside the test build.
 
 ## Owner's answers on test signing
 
@@ -252,7 +260,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V1 | `--root-key` is a path to a public-key file. | Provisional |
 | V2 | A policy key id is any text. Tests use `k1`. | Provisional |
 | V3 | `sign` writes `<file>.sig`. | Provisional |
-| V4 | `keys create` is a helper that exists only in the test build. It does not overwrite existing key files. | Provisional |
+| V4 | `keys create` is a helper that exists only in the test build. It does not overwrite existing key files. | Withdrawn in 0.13.0 |
 | V5 | An unsigned packed container has signature count 0. Verify refuses it with `L-SIG`. | Provisional |
 | V6 | This draft packs libraries only. | Replaced by `B33` for test programs |
 | V7 | The default target is `linux-x86_64`, `linux-arm64` or `linux-rv64` from the host architecture. On any other host, `--target` is required. A missing required `--target` is exit code 2. | Provisional. Replaces the old unknown-host guess. |
@@ -425,33 +433,54 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V176 | The copyright notice names "The Segl contributors". Licences are listed in section 15.4. | Accepted |
 | V177 | `P34` covers parameters and results and allows `()` as a result. `seglc` does not enforce it yet. | Provisional |
 | V178 | XMSS-SHAKE256_16_256 has its own row in `K15`, because NIST defined that set. | Provisional |
-| V179 | Byte layout and text form of the key identifier in `K26`. `D5`, `N11`, `L7` and `L12` keep the old form for existing test tools. | Provisional |
+| V179 | Byte layout and text form of the key identifier in `K26`. Since 0.13.0 `D5`, `N11`, `L7` and `L12` use it. | Provisional |
 | V180 | Registry entries `CatKDF-HKDF-SHA3-512`, `AES-OpenPGP` and `XTS-AES`. | Provisional |
 | V181 | A group of only FIDO2 slots is also refused (`E13`). | Provisional |
 | V182 | `U9` to `U12` and their tests are withdrawn. `presence` replaces `presence_key` and `key_id` replaces `fpr`. | Provisional |
 | V183 | CatKDF takes the ECDH secret first. The encoding of its inputs stays open. | Provisional |
-| V184 | A missing official test vector counts as a failed library check. | Provisional |
+| V184 | A missing official test vector counts as a failed library check. | Replaced for test builds by `B69` |
 | V185 | The trial uses two test programs with Botan 3.7.1 and 3.14.1, and keeps its vectors in `tools/segl-crypto-trial/tests/vectors/` under their own licences. | Provisional |
-| V186 | The version stays 0.12.0 until the new signatures are built. | Provisional |
+| V186 | The version stays 0.12.0 until the new signatures are built. | Replaced by `B72` |
+| V187 | A small strict OpenPGP parser (`S6`) with `sha2` 0.11.3. ECDSA is verified in the Botan helper and GnuPG signs. This avoids a fork of Sequoia. | Provisional |
+| V188 | `sigs_len` is fixed at 32,768. At most 8 entries, each with an OpenPGP part of at most 512 bytes (`B5`, `S7`). | Provisional |
+| V189 | Names `segl-manifest-2`, `segl-policy-2`, `segl-build-2`, `sha3_512`, `manifest_sha3_512` and `program_sha3_512`. | Provisional |
+| V190 | Policy entries hold raw key bytes. The root key file is `SEGLKEY2` and both keys. A shared half is refused (`L13`). | Provisional |
+| V191 | The policy signature is one entry in the layout of section 9.2 (`L10`). | Provisional |
+| V192 | `L15` also checks `SHA3-512` and `SHA-512` and their `cipher_set` marks. | Provisional |
+| V193 | The release program has no helper and refuses every signature (`K28`). | Provisional |
+| V194 | Helper messages, one request per process, a 10-second limit and remembered accepted inputs (`J32`). | Provisional |
+| V195 | The helper confines itself without namespaces, because it is dynamically linked. The caller checks the filter (`J33`). | Provisional |
+| V196 | The build pins the SHA3-512 of the helper and the signer. They run from a sealed `memfd` (`J34`). | Provisional |
+| V197 | Commands and default state folder of `segl-test-signer`. `sign` takes `--state` and `manifest` writes the bytes for the OpenPGP part. | Provisional |
+| V198 | A second state file, the witness, and the lower limits in `J37`. `first_number` is 4096. | Provisional |
+| V199 | `tests/containers/` holds the base container and stored signatures. A missing ordinary signature is made live. | Provisional |
+| V200 | CBOR nesting is limited to 32 levels. | Provisional |
+| V201 | `Q-1` to `Q-3` are rewritten for format 2. `S-3` to `S-5` change the hash byte, because GnuPG does not make those signatures. | Provisional |
+| V202 | `seglc build` may replace a build record of the first format. | Provisional |
+| V203 | `K4` facts are comments in the registry. The old entries stay (`K24`). | Provisional |
+| V204 | `docs/releasing.md` compares SHA3-512 hashes. | Provisional |
 
 ## Crates used by the compiler
 
-`tools/segl-compiler/Cargo.lock` locks every version. `tools/segl-rt` uses no crates. The list includes crates that only the compiler tests use through `tools/segl-container`.
+`tools/segl-compiler/Cargo.lock` locks every version. `tools/segl-rt` uses no crates. The list includes crates that only the compiler tests use through `tools/segl-container`. Those tests also build the helper and the signer listed in the next section.
 
 | Crate | Version | Licence |
 |---|---|---|
 | `allocator-api2` | 0.2.22 | MIT OR Apache-2.0 |
 | `anyhow` | 1.0.106 | MIT OR Apache-2.0 |
 | `arbitrary` | 1.5.0 | MIT OR Apache-2.0 |
+| `block-buffer` | 0.12.3 | MIT OR Apache-2.0 |
 | `bumpalo` | 3.20.4 | MIT OR Apache-2.0 |
 | `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |
-| `cranelift-assembler-x64` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `const-oid` | 0.10.3 | Apache-2.0 OR MIT |
+| `cpufeatures` | 0.3.2 | MIT OR Apache-2.0 |
 | `cranelift-assembler-x64-meta` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-assembler-x64` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `cranelift-bforest` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `cranelift-bitset` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
-| `cranelift-codegen` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `cranelift-codegen-meta` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `cranelift-codegen-shared` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
+| `cranelift-codegen` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `cranelift-control` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `cranelift-entity` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `cranelift-frontend` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
@@ -460,6 +489,8 @@ These choices were easy to change later and did not weaken a security rule. Each
 | `cranelift-object` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `cranelift-srcgen` | 0.139.1 | Apache-2.0 WITH LLVM-exception |
 | `crc32fast` | 1.5.6 | MIT OR Apache-2.0 |
+| `crypto-common` | 0.2.2 | MIT OR Apache-2.0 |
+| `digest` | 0.11.3 | MIT OR Apache-2.0 |
 | `equivalent` | 1.0.3 | Apache-2.0 OR MIT |
 | `fnv` | 1.0.7 | Apache-2.0 / MIT |
 | `foldhash` | 0.2.0 | Zlib |
@@ -467,7 +498,9 @@ These choices were easy to change later and did not weaken a security rule. Each
 | `hashbrown` | 0.16.1 | MIT OR Apache-2.0 |
 | `hashbrown` | 0.17.2 | MIT OR Apache-2.0 |
 | `heck` | 0.5.0 | MIT OR Apache-2.0 |
+| `hybrid-array` | 0.4.16 | MIT OR Apache-2.0 |
 | `indexmap` | 2.15.0 | Apache-2.0 OR MIT |
+| `keccak` | 0.2.4 | Apache-2.0 OR MIT |
 | `libm` | 0.2.16 | MIT |
 | `log` | 0.4.35 | MIT OR Apache-2.0 |
 | `memchr` | 2.8.4 | Unlicense OR MIT |
@@ -476,15 +509,59 @@ These choices were easy to change later and did not weaken a security rule. Each
 | `quote` | 1.0.47 | MIT OR Apache-2.0 |
 | `regalloc2` | 0.15.4 | Apache-2.0 WITH LLVM-exception |
 | `rustc-hash` | 2.1.5 | Apache-2.0 OR MIT |
-| `serde` | 1.0.230 | MIT OR Apache-2.0 |
 | `serde_core` | 1.0.230 | MIT OR Apache-2.0 |
 | `serde_derive` | 1.0.230 | MIT OR Apache-2.0 |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 |
+| `sha3` | 0.12.0 | MIT OR Apache-2.0 |
 | `smallvec` | 1.16.8 | MIT OR Apache-2.0 |
+| `sponge-cursor` | 0.1.0 | MIT OR Apache-2.0 |
 | `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 |
 | `syn` | 3.0.15 | MIT OR Apache-2.0 |
 | `target-lexicon` | 0.13.6 | Apache-2.0 WITH LLVM-exception |
+| `typenum` | 1.20.1 | MIT OR Apache-2.0 |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | `wasmtime-internal-core` | 52.0.1 | Apache-2.0 WITH LLVM-exception |
+
+## Crates used by the container tool, helper and signer
+
+The `Cargo.lock` files of `tools/segl-container`, `tools/segl-crypto-helper` and `tools/segl-test-signer` lock every version. The list covers `linux-x86_64` with `test-signing`. The Botan source inside `botan-src` is BSD-2-Clause. The signer also starts GnuPG, which is a separate program on the computer.
+
+| Crate | Version | Licence |
+|---|---|---|
+| `block-buffer` | 0.10.4 | MIT OR Apache-2.0 |
+| `block-buffer` | 0.12.3 | MIT OR Apache-2.0 |
+| `botan` | 0.14.1 | MIT |
+| `botan-src` | 0.31401.0 | MIT |
+| `botan-sys` | 1.20261104.0 | MIT |
+| `byteorder` | 1.5.1 | Unlicense OR MIT |
+| `cc` | 1.17.0 | MIT OR Apache-2.0 |
+| `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |
+| `const-oid` | 0.10.3 | Apache-2.0 OR MIT |
+| `cpufeatures` | 0.2.17 | MIT OR Apache-2.0 |
+| `cpufeatures` | 0.3.2 | MIT OR Apache-2.0 |
+| `crc` | 3.4.0 | MIT OR Apache-2.0 |
+| `crc-catalog` | 2.5.0 | MIT OR Apache-2.0 |
+| `crypto-common` | 0.1.7 | MIT OR Apache-2.0 |
+| `crypto-common` | 0.2.2 | MIT OR Apache-2.0 |
+| `digest` | 0.10.7 | MIT OR Apache-2.0 |
+| `digest` | 0.11.3 | MIT OR Apache-2.0 |
+| `filetime` | 0.2.30 | MIT/Apache-2.0 |
+| `find-msvc-tools` | 0.1.19 | MIT OR Apache-2.0 |
+| `generic-array` | 0.14.7 | MIT |
+| `hybrid-array` | 0.4.16 | MIT OR Apache-2.0 |
+| `keccak` | 0.2.4 | Apache-2.0 OR MIT |
+| `libc` | 0.2.192 | MIT OR Apache-2.0 |
+| `lzma-rs` | 0.3.0 | MIT |
+| `rand_core` | 0.10.1 | MIT OR Apache-2.0 |
+| `sha2` | 0.10.9 | MIT OR Apache-2.0 |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 |
+| `sha3` | 0.12.0 | MIT OR Apache-2.0 |
+| `shlex` | 2.0.1 | MIT OR Apache-2.0 |
+| `sponge-cursor` | 0.1.0 | MIT OR Apache-2.0 |
+| `tar` | 0.4.47 | MIT OR Apache-2.0 |
+| `typenum` | 1.20.1 | MIT OR Apache-2.0 |
+| `version_check` | 0.9.5 | MIT/Apache-2.0 |
 
 ## Crates used by the library trial
 

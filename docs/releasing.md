@@ -9,11 +9,22 @@ This document describes how a release of `seglc` would be built and signed. No r
 1. The maintainer signs a Git tag for the source (`Z2`), for example with `git tag -s`.
 2. Two builds are made from that tag with the same Rust version, pinned in `rust-toolchain.toml`. One build runs on the maintainer's computer. The other runs in a clean virtual machine. Both use `cargo build --release --locked` in `tools/segl-compiler`.
 3. The virtual machine has only the public key. It uses that key to check the tag with `git verify-tag` before it builds. It never gets a private key, and the hardware token is never connected to it.
-4. The SHA-256 hashes of both builds are compared. If they differ, nothing is signed until the reason is known.
+4. The SHA3-512 hashes of both builds are compared. If they differ, nothing is signed until the reason is known.
 5. The maintainer signs the list of hashes on their own computer with a hardware token.
-6. Users check the list with GnuPG, for example `gpg --verify SHA256SUMS.asc SHA256SUMS` and then `sha256sum -c SHA256SUMS`. They compare the full fingerprint of the key with the fingerprint published in several places.
+6. Users check the list with GnuPG, for example `gpg --verify SHA3-512SUMS.asc SHA3-512SUMS` and then `openssl dgst -sha3-512` on each file. They compare the full fingerprint of the key with the fingerprint published in several places.
 
 The file names in step 6 are examples. The release layout is not decided.
+
+`Z2` still asks only for an OpenPGP signature. Section 11.9 lists it among the places that have not moved to the fixed cipher set, so these steps have no XMSS part yet. The older trials below used SHA-256.
+
+## The container tool
+
+In 0.13.0 the release program `segl` cannot sign, has no signature helper and refuses every signature (`K28`). `segl-test`, `segl-crypto-helper` and `segl-test-signer` are for tests only and must not be shipped as a release. A release that checks format 2 signatures needs:
+
+- algorithms set to `active` by two maintainers (`K1` to `K3`),
+- official test vectors, or another decision on `K4`,
+- a reviewed way to read OpenPGP (`Q60`),
+- XMSS state storage and a token that meet `K20` to `K22` (`Q61`).
 
 ## Licences
 
@@ -28,7 +39,7 @@ The file names in step 6 are examples. The release layout is not decided.
 
 Do this before step 1.
 
-1. List every dependency and its version from `tools/segl-compiler/Cargo.lock` and `tools/segl-container/Cargo.lock`.
+1. List every dependency and its version from `tools/segl-compiler/Cargo.lock` and `tools/segl-container/Cargo.lock`. For test builds, also read those of `tools/segl-crypto-helper` and `tools/segl-test-signer`, and the [Botan security page](https://botan.randombit.net/security.html).
 2. Look up each crate in the [RustSec advisory database](https://rustsec.org/advisories/). `cargo audit` can do this for a whole lock file.
 3. Read the [Wasmtime security advisories](https://github.com/bytecodealliance/wasmtime/security/advisories). They often name only `wasmtime`, although the fault is in Cranelift. Cranelift `0.N` belongs to Wasmtime `N - 87`, so Cranelift 0.139 belongs to Wasmtime 52.
 4. If an advisory affects a version in use, upgrade to a fixed version, or record why the fault cannot be reached. Then run all tests again.

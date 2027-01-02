@@ -12,7 +12,7 @@ Segl is a draft programming language for programs that must keep working when in
 
 New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
 
-Status: the specification is a draft, version 0.12.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft, version 0.13.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
@@ -104,7 +104,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 | Source check of an unpacked folder with test keys | Tested with test keys | [docs/source-check-results.md](docs/source-check-results.md) |
 | Release signing | Specified | Section 11. Waiting for a second maintainer |
 | Sealed containers | Specified | Section 12 |
-| Fixed cipher set with hybrid signatures and key agreement | Draft | Sections 11.6 to 11.9. Not built. Algorithms stay `proposed`, and existing tests still use Ed25519. A library trial passed, but official test vectors were missing. See [docs/proposals/cipher-migration.md](docs/proposals/cipher-migration.md) |
+| Fixed cipher set with hybrid signatures and key agreement | Draft, partly built | Sections 11.6 to 11.9. The container signatures and SHA3-512 work in test builds only (`K28`). Key agreement and sealing are not built. Algorithms stay `proposed`, and no official test vectors were run for the signatures. See [docs/proposals/cipher-migration.md](docs/proposals/cipher-migration.md) |
 | Encrypted disks with a key holder | Draft | Section 12.7. Only a test simulation exists. See [docs/manual/encrypted-disks.md](docs/manual/encrypted-disks.md) |
 | Linux sandbox | Partly built | `segl-test run` starts test programs without permissions in a sandbox (section 14.7). Programs with permissions wait. See [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
 | Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
@@ -137,7 +137,7 @@ A signature shows who signed and that nothing changed afterwards. It does not sh
 
 Today only test keys work. Release signing waits for a second maintainer. No algorithm is `active`. `verify-source` also works only with test keys today.
 
-The draft cipher set asks for two signatures on every container: an OpenPGP signature on brainpoolP512r1 and a post-quantum XMSS signature. Both must be valid. The tools do not do this yet.
+Each signature in container format 2 has two parts: an OpenPGP signature on brainpoolP512r1 and a post-quantum XMSS signature. Both must be valid for the same key pair. Files are hashed with SHA3-512. This is a draft for test builds. A separate, confined helper program checks the signatures with Botan 3.14.1. The release program `segl` has no helper and refuses every signature.
 
 ## How this differs from Rust
 
