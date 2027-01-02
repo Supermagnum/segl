@@ -65,7 +65,7 @@ Every refusal uses the same status and carries no detail. An unknown command, a 
 - The recovery slot holds a different, long random passphrase kept offline.
 - The encrypted message can live next to the disk or in a LUKS2 token. The place is not fixed.
 
-GnuPG 2.4.4 encrypts to its own keys with an OCB packet (tag 20) by default and may compress. A key holder that wants to accept ordinary GnuPG output must read that form, or the user must create the key without OCB.
+GnuPG 2.4.4 encrypts to its own keys with an OCB packet (tag 20) by default and may compress. A key holder that wants to accept ordinary GnuPG output must read that form.
 
 ## A second layer with FrodoKEM
 
@@ -107,6 +107,19 @@ For a system disk, the watcher runs from the running system and powers off when 
 ## Language support
 
 See `DK17` to `DK20`. The service maps names to devices, so a program never passes a device path.
+
+## Simulator
+
+`tools/segl-keyholder` is a test-only simulation. Build and run it with `cargo run --features simulated`, and test it with `cargo test --features simulated`. A release build refuses the `simulated` feature.
+
+- OpenPGP: rPGP 0.23.1, which has [published security assessments](https://github.com/rpgp/rpgp/blob/main/docs/SECURITY_STATUS.md). It lacks brainpoolP512r1, so the fixed test key uses brainpoolP384r1 as a stand-in. The simulator accepts no other key.
+- It reads GnuPG's OCB packet (tag 20) through rPGP's `enable_gnupg_aead` option. Messages it makes use Camellia-256 inside OpenPGP.
+- Connection: `Noise_XX_25519_ChaChaPoly_BLAKE2b` from `snow` 0.10.3 (Apache-2.0 OR MIT). The project reports [one audit by Trail of Bits in 2024](https://github.com/trailofbits/publications/blob/bf5f47b1b4a53560e36b81655142329751230883/reviews/2024-03-agilebits-snow-securityreview.pdf). Noise authenticates both sides with stored public keys and needs no certificates or clock.
+- **This connection is test-only.** Only ChaCha20-Poly1305 is in the cipher set. X25519 left the set, BLAKE2b is not in it, and there is no post-quantum part, so it does not meet `DK4` or `K13`. No existing protocol library with brainpoolP512r1 and FrodoKEM was found.
+- A Unix socket pair stands in for the cable. Pairing is a function call, and connection identities are made anew at each start.
+- The key holder sends one confirmation after the handshake. Reply status 0 means success and 1 means refusal. Frames are at most 16 KiB. `lock` is refused unless a key is loaded.
+- Wiping relies on rPGP and `zeroize`. Copies inside libraries, the operating system or swap are not controlled.
+- The loss reaction only reports an action. It never runs `cryptsetup`.
 
 ## Open points
 

@@ -391,6 +391,9 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V166 | After an alarm no key is accepted until reset. Pairings survive power loss. | Provisional |
 | V167 | The host checks every second and counts two missed checks as loss. The default for a system disk is `shutdown`. | Provisional |
 | V168 | Names `disk.control`, `Encrypted_Disk`, `Disk_State` and `Disk_Error`. The disk name is required. | Provisional |
+| V169 | The simulator uses brainpoolP384r1 as a test-only stand-in and accepts GnuPG OCB packets. | Provisional |
+| V170 | The simulator connection is test-only Noise with X25519, ChaCha20-Poly1305 and BLAKE2b. | Provisional |
+| V171 | Simulator protocol details: status bytes 0 and 1, 16 KiB frames, `lock` only when loaded. | Provisional |
 
 ## Crates used by the compiler
 
