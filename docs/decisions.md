@@ -8,7 +8,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
 | Question | Answer | Status |
 |---|---|---|
-| Ban AES, SHA-2, SHA-3 and ML-KEM as CESS does | NO | Not applied. No ban report was written. |
+| Ban AES, SHA-2, SHA-3 and ML-KEM as CESS does | NO | Not applied. No ban report was written. Partly replaced by `B53`. |
 | Test-signing proposal | ACCEPTED for test builds | Recorded below. Sections 9 to 12 stay drafts. |
 | Linux sandbox | ACCEPTED, for test builds and programs without permissions only | `B45` |
 | Licences | WAITING. Recommended: CC0-1.0 for text, GPL-3.0 for code | Question stays open. No licence file was added. |
@@ -135,6 +135,8 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B49 | `V129` to `V155` are accepted. Answers `Q43`. `Q9` and `Q34` are unchanged. | `docs/decisions.md` | Used |
 | B50 | Version 1 has no channels between containers. Containers communicate only through service calls. `P17`, its tests, `P18-1` to `P18-3` and three `Channel_Error` variants are withdrawn. Answers `Q44`. | 5.5, `P17`, `P18`, `P33`, 16.3 | Used |
 | B51 | The stored test policy also allows `Two_Tasks`. | `RUN-14` | Used |
+| B52 | XMSS is the post-quantum signature. | 11.6, 11.7 | Used |
+| B53 | The fixed cipher set is accepted as a draft. | 11.6 to 11.9 | Used |
 
 ## Open questions
 
@@ -146,7 +148,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q21 | Default trust-policy path | Require `--policy`, or a system path | Keep `--policy` required | 10.4, 14.5 | Waiting for the owner |
 | Q22 | Bridge interfaces | See `docs/proposals/bridges.md` | Accept USB and token interfaces after review | 13.1, 17 | Waiting for the owner |
 | Q23 | GPU threshold and suitable GPU | Byte count and device list | Leave until step 11 | 14.4 | Waiting for the owner |
-| Q24 | X25519, Xous tokens, post-quantum tokens, OpenPGP library, Codeberg AI rule, licences, final name | See specification section 18 | Keep the recommendations. Licences stay waiting | 18 | Waiting for the owner |
+| Q24 | Xous tokens, post-quantum tokens, OpenPGP library, Codeberg AI rule, licences, final name | See specification section 18 | Keep the recommendations. Licences stay waiting | 18 | Waiting for the owner |
 | Q25 | Xous build file format | A cited Xous image form | Leave open until a cited source settles it | 10.4, 13.2 | Waiting for the owner |
 | Q26 | Xous version-counter storage | On-chip counters | Leave open | 10.2, 10.4 | Waiting for the owner |
 | Q27 | Argon2id parameters for the software test token | Memory, time and parallelism values | Choose values before the test token is built | 12.5 `U13` | Waiting for the owner |
@@ -158,6 +160,13 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
 | Q34 | Own linker or included linker | Use a linker already on the computer, ship a linker, or let `seglc` write the program itself | Keep `ld` from `PATH` for now. The goal is that `seglc` later writes the finished program itself (`B21`) | 14.1 | Waiting for the owner |
 | Q45 | Which types may a service call carry now that `P17` is withdrawn? | A new rule with the old list of `P17`, or another list | A new rule with the old list | 7 | Waiting for the owner |
+| Q46 | Keep XMSS-SHAKE_16_512 without two qualifying reviews? | Keep it, or use XMSS-SHAKE256_16_256 from SP 800-208 as a new exception | Decide before XMSS code is written | 11.7 | Waiting for the owner |
+| Q47 | Keep Camellia-256-XTS without a review of the combination? | Keep it, look for more reviews, or choose another disk cipher | Ask a cryptographer before release use | 11.6, 11.8 | Waiting for the owner |
+| Q48 | Allow AES inside OpenPGP encryption? | Add an exception, or drop OpenPGP encryption | Add a narrow exception for OpenPGP ECDH key wrap and data | 11.6 `K15` | Waiting for the owner |
+| Q49 | May SHA-1 fingerprints be used in `D1` and `L12`? | Widen `K15`, or name keys by a SHA3-512 identifier | Widen `K15` to identifiers defined by OpenPGP | 8.2, 10.4 | Waiting for the owner |
+| Q50 | What happens to FIDO2, TPM, TLS and the LUKS2 SHA-256 checksum? | Exceptions for outside platforms, or drop them | A narrow exception for platforms Segl does not control | 10, 12.2, 13.1 | Waiting for the owner |
+| Q51 | How is presence checked without using up XMSS signatures? | A MAC with a key from the hybrid agreement, or a classical-only exception | A MAC with a key derived at unlock | 12.5 | Waiting for the owner |
+| Q52 | Which combiner and which library? | CatKDF or another published combiner. Botan or several Rust crates | Evaluate CatKDF and Botan | 11.6 `K19` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -188,6 +197,8 @@ Questions answered after 0.11.0: Q43 and Q44 (`B49`, `B50`).
 - `T26-2` was stored with a `new i64` type, which `T5` refuses anyway. It now uses a range type whose base is `i64`. The expected result is unchanged.
 - `C6`, `Y1-1`, `M30` and `STR-1` were gaps or conflicts in the specification. `B22` to `B25` close them.
 - `segl new` moved to `seglc new` (`B43`).
+- The fixed cipher set (`B53`) partly replaces the earlier NO to the CESS ban. Conflicts are listed in `docs/proposals/cipher-migration.md`.
+- The withdrawn `Q1` is the specification rule. Question `Q1` in this file is a different item and stays.
 
 ## Owner's answers on test signing
 
@@ -365,6 +376,13 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V154 | In `select`, `receive()` takes no arguments, the pattern binds `T`, and the first ready `when` wins (`P31`). | Accepted |
 | V155 | `Channel_Error` is `Copy`. A user variant of the same name is allowed and wins when no type is expected (`P32`). | Accepted |
 | V156 | `P17` and `P17-2` are withdrawn whole, although `P17-2` named a service function. `P13` to `P15` stay for service calls. A withdrawn variant is an unknown name (`E0101`). | Provisional |
+| V157 | The formats in sections 9, 10 and 12 stay as they are during the transition. `Q2`, `Q3` and `Q5` are withdrawn with `Q1`. | Provisional |
+| V158 | XMSS-SHAKE_16_512 is chosen for its strength and 65,536 signatures. | Provisional |
+| V159 | Signed bytes are purpose text, a zero byte, header and manifest. The policy is signed the same way, and one policy entry binds a key pair. | Provisional |
+| V160 | The OpenPGP signature uses SHA-512. FrodoKEM uses the standard variant. HMAC-SHA3-512 is added for the header MAC. | Provisional |
+| V161 | Registry fields `cipher_set` and `opened`. SHA-384 and SHA-512 are `openpgp-only`. Other old entries are `outside`. | Provisional |
+| V162 | A second root pair on a separate device replaces a lost root XMSS key. | Provisional |
+| V163 | The combiner is left open. | Provisional |
 
 ## Crates used by the compiler
 

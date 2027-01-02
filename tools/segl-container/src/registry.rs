@@ -27,6 +27,7 @@ impl Registry {
     pub fn parse(text: &str) -> Result<Self> {
         let mut entries = Vec::new();
         let mut current_id: Option<String> = None;
+        let mut test_only: Vec<String> = Vec::new();
         for raw in text.lines() {
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -38,6 +39,19 @@ impl Registry {
             }
             if let Some(rest) = line.strip_prefix("id = ") {
                 current_id = Some(unquote(rest)?);
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("cipher_set = ") {
+                let id = current_id.clone().ok_or_else(|| {
+                    Error::Internal("registry cipher_set without id".to_string())
+                })?;
+                match unquote(rest)?.as_str() {
+                    "member" | "openpgp-only" | "outside" => {}
+                    "only for existing tests" => test_only.push(id),
+                    _ => {
+                        return Err(Error::Internal("unknown registry cipher_set".to_string()));
+                    }
+                }
                 continue;
             }
             if let Some(rest) = line.strip_prefix("status = ") {
@@ -58,6 +72,15 @@ impl Registry {
         }
         if entries.is_empty() {
             return Err(Error::Internal("empty registry".to_string()));
+        }
+        // K24: an entry kept only for existing tests can never become active.
+        if entries
+            .iter()
+            .any(|(id, status)| *status == AlgStatus::Active && test_only.contains(id))
+        {
+            return Err(Error::Internal(
+                "registry entry only for existing tests cannot be active".to_string(),
+            ));
         }
         Ok(Self { entries })
     }

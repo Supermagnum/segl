@@ -67,3 +67,61 @@ fn run10_release_has_no_run() {
     assert_eq!(output.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown command"));
 }
+
+const REGISTRY: &str = include_str!("../../../crypto/registry.toml");
+
+fn registry_entry(id: &str) -> &'static str {
+    let key = format!("id = \"{id}\"\n");
+    REGISTRY
+        .split("[[algorithm]]")
+        .find(|entry| entry.contains(&key))
+        .unwrap_or_else(|| panic!("{id} is missing from the registry"))
+}
+
+#[test]
+fn k3_cipher_set_is_proposed_and_reviews_are_not_opened() {
+    use segl_container::registry::{AlgStatus, Registry};
+    let registry = Registry::embedded().unwrap();
+    for id in [
+        "BrainpoolP512r1",
+        "ECDSA-BrainpoolP512r1",
+        "FrodoKEM-1344-SHAKE",
+        "XMSS-SHAKE_16_512",
+        "ChaCha20-Poly1305",
+        "SHA3-512",
+        "SHAKE128",
+        "SHAKE256",
+        "HMAC-SHA3-512",
+        "HKDF-SHA3-512",
+        "Argon2id",
+        "Camellia-256",
+        "Camellia-256-XTS",
+    ] {
+        assert_eq!(registry.status(id), Some(&AlgStatus::Proposed), "{id}");
+        let entry = registry_entry(id);
+        assert!(entry.contains("cipher_set = \"member\""), "{id}");
+        assert_eq!(
+            entry.matches("[[algorithm.review]]").count(),
+            entry.matches("opened = false").count(),
+            "{id}"
+        );
+    }
+}
+
+#[test]
+fn k4_old_algorithms_are_only_for_existing_tests() {
+    use segl_container::registry::{AlgStatus, Registry};
+    let registry = Registry::embedded().unwrap();
+    for id in ["Ed25519", "X25519", "ML-KEM-768", "ML-DSA-65", "AES-256-GCM", "SHA-256"] {
+        assert_eq!(registry.status(id), Some(&AlgStatus::Proposed), "{id}");
+        assert!(registry_entry(id).contains("cipher_set = \"only for existing tests\""), "{id}");
+    }
+    let mark = "cipher_set = \"only for existing tests\"\n";
+    for text in [
+        format!("[[algorithm]]\nid = \"Ed25519\"\nstatus = \"active\"\n{mark}"),
+        format!("[[algorithm]]\nid = \"Ed25519\"\n{mark}status = \"active\"\n"),
+        "[[algorithm]]\nid = \"Ed25519\"\nstatus = \"proposed\"\ncipher_set = \"other\"\n".to_string(),
+    ] {
+        assert!(Registry::parse(&text).is_err(), "{text}");
+    }
+}

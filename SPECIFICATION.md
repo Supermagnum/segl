@@ -780,6 +780,8 @@ signer = "00112233445566778899AABBCCDDEEFF00112233"
 
 File extension: `.sbx`. All integers are little-endian.
 
+> **Transition:** the fixed cipher set in sections 11.6 to 11.9 is a draft (`Z3`). Until the migration in `docs/proposals/cipher-migration.md` is done, the formats in sections 9, 10 and 12 describe what the existing test tools read and write. Section 11.9 lists what must change.
+
 ### 9.1 Header (64 bytes)
 
 | Offset | Size | Field | Value |
@@ -867,6 +869,8 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 
 ## 10. Loading and trust
 
+> **Transition:** the fixed cipher set in sections 11.6 to 11.9 is a draft (`Z3`). Until the migration in `docs/proposals/cipher-migration.md` is done, the formats in sections 9, 10 and 12 describe what the existing test tools read and write. Section 11.9 lists what must change.
+
 ### 10.1 Chain of trust
 
 | Stage | Checks | Signature type |
@@ -886,7 +890,7 @@ policy = {
   "format":  "segl-policy-1",
   "purpose": "release" / "test",
   "version": uint,
-  "crypto":  "classical" / "hybrid",
+  "crypto":  "classical" / "hybrid",  ; withdrawn by K13. Read only by existing test tools
   "keys":    { * keyid => bstr },     ; OpenPGP public keys
   "rules":   [* rule],
   "revoked": [* bstr]                 ; fingerprints
@@ -949,6 +953,8 @@ The loader does these in order, and any failure stops the load with the code sho
 
 ## 11. Cryptography and post-quantum support
 
+Changes to this section are drafts until two maintainers approve them (`Z3`).
+
 ### 11.1 Review rule
 
 - **K1.** An algorithm MUST have a published review by **at least two independent organizations** before Segl may use it.
@@ -966,38 +972,36 @@ The registry is the file `crypto/registry.toml` in the specification repository.
 
 ```toml
 [[algorithm]]
-id = "ML-KEM-768"
-use = "key-encapsulation"
+id = "SHA3-512"
+use = "hash"
 status = "proposed"          # proposed, active, suspended or removed
 quantum_resistant = true
-
-[[algorithm.review]]
-organization = "NIST"
-document = "FIPS 203"
-url = "https://csrc.nist.gov/pubs/fips/203/final"
-covers_parameter_set = true
+cipher_set = "member"        # member, openpgp-only, only for existing tests, outside
 
 [[algorithm.review]]
 organization = "BSI"
 document = "TR-02102-1, version 2026-01"
 url = "https://www.bsi.bund.de/"
-covers_parameter_set = true
+covers_parameter_set = false
+opened = false               # true only after a maintainer has opened the document
 ```
 
 An entry becomes `active` when two maintainers have opened both documents and confirmed K1 to K3. A release program refuses to use any algorithm that isn't `active`.
+
+`cipher_set` says where an entry belongs. `member` is part of the fixed set (`K16`). `openpgp-only` is allowed only inside OpenPGP data (`K15`). `only for existing tests` follows `K24`. `outside` is not used. A reader refuses an unknown value, and an entry marked `only for existing tests` whose status is `active`.
 
 The project has one maintainer. No algorithm can become `active`, and no release container can be signed, until a second maintainer exists.
 
 - **K6.** Test support is the Cargo feature `test-signing`. It is off by default. No command option, setting or environment variable can enable it in a program that is already built.
 - **K7.** The release program is `segl`. The test program is `segl-test`. Only `segl-test` has `sign`.
 - **K8.** In a test build, a `proposed` algorithm is allowed only for a signature made by a listed test key. Any other signature is `L-SIG`. A `suspended`, `removed` or unlisted algorithm is always refused.
-- **K9.** Ed25519 signatures use OpenPGP algorithm 27. Algorithm 22 is accepted only for a version 4 key on the Ed25519 curve.
+- **K9.** Only for existing tests (`K24`). Ed25519 signatures use OpenPGP algorithm 27. Algorithm 22 is accepted only for a version 4 key on the Ed25519 curve.
 - **K10.** The test-key list is `tests/keys/test-keys.toml`. It is built into the test program at compile time. A later change to the file does not change a built program. A release program contains no test keys.
 - **K11.** `crypto/registry.toml` is built into both programs at compile time. A made-up registry that marks algorithms `active` MAY exist only in unit-test code.
 
 ### 11.3 Starting set
 
-All entries start as `proposed`. The reviews below are candidates that maintainers still have to confirm.
+This was the starting set before the fixed cipher set (`K16`). Of these entries only ChaCha20-Poly1305 and SHA3-512 are members. All entries start as `proposed`. The reviews below are candidates that maintainers still have to confirm.
 
 | Algorithm | Use | Quantum-resistant | Candidate reviews |
 |---|---|---|---|
@@ -1012,9 +1016,7 @@ All entries start as `proposed`. The reviews below are candidates that maintaine
 | HMAC-SHA-256 | Authentication | Yes | NIST FIPS 198-1, CRYPTREC |
 | HKDF-SHA-256 | Key derivation | Yes | IETF RFC 5869, NIST SP 800-56C |
 
-X25519 has the weakest case under K2, because the NIST document covers the curve rather than the X25519 function. It needs a decision before it can become `active` (section 18).
-
-BSI's guideline doesn't recommend the 128-bit SLH-DSA sets. `SLH-DSA-SHAKE-128s` and `128f` therefore don't meet K1 through the reviews listed here.
+X25519 has left the set (`K24`).
 
 SHA-384, SHA3-256 and SHA3-512 are named in `S2`. Each has its own registry entry. They start as `proposed` and cannot be used until they are `active`.
 
@@ -1024,11 +1026,11 @@ The entries below are candidates. They are not approvals. Review claims from CES
 
 | Algorithm | Use | Candidate reviews and notes | Segl format |
 |---|---|---|---|
-| Camellia-256 | Block cipher | CRYPTREC list; NESSIE selection, 2003. Key size must be checked | Not used by any format |
-| BrainpoolP384r1 | Key agreement | BSI TR-02102-1; NIST SP 800-186, which allows it only for interoperability. Check whether BSI helped to design it (`K2`) | Not used by any format |
-| BrainpoolP512r1 | Key agreement | Same notes as BrainpoolP384r1 | Not used by any format |
-| Argon2id | Password hashing | IRTF CFRG RFC 9106, written partly by its designers; BSI TR-02102-1 | Software test token only, not a container format |
-| FrodoKEM-1344 | Key encapsulation, hybrid only | BSI TR-02102-1; ISO/IEC 18033-2:2006/Amd 2:2026 | Not used by any format |
+| Camellia-256 | Block cipher | CRYPTREC list; NESSIE selection, 2003. Key size must be checked | Disk encryption (`K16`) |
+| BrainpoolP384r1 | Key agreement | BSI TR-02102-1; NIST SP 800-186, which allows it only for interoperability. BSI took part in the design, so its review does not count (`K2`, section 11.8) | Not used by any format |
+| BrainpoolP512r1 | Key agreement | Same notes as BrainpoolP384r1 | Key agreement (`K16`) |
+| Argon2id | Password hashing | IRTF CFRG RFC 9106, written partly by its designers; BSI TR-02102-1 | Passwords (`K16`) |
+| FrodoKEM-1344 | Key encapsulation, hybrid only | BSI TR-02102-1; ISO/IEC 18033-2:2006/Amd 2:2026 | Replaced by `FrodoKEM-1344-SHAKE` |
 | Serpent-256 | Block cipher | NIST report on the development of AES, 2000. BSI no longer recommends it, so `K1` is not met | Not used by any format |
 | Twofish-256 | Block cipher | Same notes as Serpent-256 | Not used by any format |
 | BLAKE3 | Hash | No qualifying review found, so `K1` is not met | Not used by any format |
@@ -1037,31 +1039,19 @@ The entries below are candidates. They are not approvals. Review claims from CES
 
 A review of a block cipher does not cover a combination such as Camellia-256-CTR with Poly1305. Each combination needs its own entry and reviews before a file format may use it.
 
-CESS has no post-quantum signature, so ML-DSA and SLH-DSA stay.
+The post-quantum signature is now XMSS (`K16`). ML-DSA is kept only for existing tests, and SLH-DSA is outside the set.
 
 ### 11.4 Post-quantum modes
 
-Post-quantum OpenPGP is defined in [RFC 9980](https://www.rfc-editor.org/rfc/rfc9980.pdf) (June 2026).
+There is no choice of mode any more. `K13` replaces the modes and the RFC 9980 table of earlier drafts.
 
-| Purpose | RFC 9980 algorithm | ID | Segl status |
-|---|---|---|---|
-| Signature | ML-DSA-65+Ed25519 | 30 | Required for `hybrid` |
-| Signature | ML-DSA-87+Ed448 | 31 | Optional |
-| Signature | SLH-DSA-SHAKE-256s | 34 | Optional, suited to long-lived root keys |
-| Encryption | ML-KEM-768+X25519 | 35 | Required for `hybrid` |
-| Encryption | ML-KEM-1024+X448 | 36 | Optional |
-
-- **Q1.** With `"crypto": "classical"`, Ed25519 signatures are accepted, and so are all hybrid ones.
-- **Q2.** With `"crypto": "hybrid"`, every counted signature MUST use a quantum-resistant algorithm from the table.
-- **Q3.** ML-DSA and ML-KEM are used only together with their classical partner. An attacker then has to break both.
-- **Q4.** Both parts of a composite signature MUST verify.
-- **Q5.** RFC 9980 requires version 6 keys and signatures for ML-DSA and SLH-DSA.
-- **Q6.** Every algorithm in a composite MUST be `active` in the registry.
-- **Q7.** The mode comes only from the signed trust policy. A container can't ask for a weaker mode.
-
-**Tool support:** choose signing software that implements RFC 9980. GnuPG has followed its own format for newer keys, so check that a given version produces RFC 9980 signatures before using it in `hybrid` mode. Classical Ed25519 signing works with ordinary GnuPG. Check hardware tokens in the same way.
-
-**Size:** an ML-DSA-65 signature is 3,309 bytes and its public key 1,952 bytes, compared with 64 and 32 bytes for Ed25519. Loaders on small devices need buffers for this.
+- **Q1.** Withdrawn. Not reused.
+- **Q2.** Withdrawn. Not reused.
+- **Q3.** Withdrawn. Not reused.
+- **Q4.** Both parts of a combined signature MUST verify (`K13`).
+- **Q5.** Withdrawn. Not reused.
+- **Q6.** Every algorithm in a combination MUST be `active` in the registry.
+- **Q7.** The algorithms come only from the specification version (`K12`). A container can't ask for others.
 
 ### 11.5 Adding an algorithm
 
@@ -1069,11 +1059,140 @@ Post-quantum OpenPGP is defined in [RFC 9980](https://www.rfc-editor.org/rfc/rfc
 2. Two maintainers confirm K1 to K3.
 3. Add official test vectors to `tests/crypto/`.
 4. Record the implementation review (K4).
-5. Set the entry to `active` in a new minor version of the specification.
+5. Set the entry to `active` in a new minor version of the specification. Adding it to the fixed set also needs a change to `K16`.
+
+### 11.6 Fixed cipher set (draft)
+
+This is a draft (`Z3`). No tool implements it yet.
+
+- **K12.** Each version of this specification has one fixed set of algorithms. A container, a policy, a program or a command option can't choose other algorithms. "Fixed" does not mean secret. Every algorithm, parameter set and format is public.
+- **K13.** Every key agreement and every container signature combines one classical and one post-quantum algorithm. Both MUST succeed. There is no classical-only mode. `"crypto": "classical"` and `Q1` are withdrawn. A failure of either part refuses the whole operation. FrodoKEM answers a changed ciphertext with an unrelated secret, so the check that uses the combined key MUST fail in that case.
+- **K14.** Algorithms designed by NSA or NIST, and algorithms defined only by a NIST standard, are not used. The only exceptions are in `K15`. This is a choice of origin. It is not a claim that any algorithm has a known backdoor.
+- **K15.** Exceptions to `K14`:
+
+| Exception | Where | Reason |
+|---|---|---|
+| SHA3-512, SHAKE128, SHAKE256 | Everywhere the set names them | Keccak was designed by cryptographers outside NIST and NSA. NIST selected it in 2012 and standardised SHA-3 and SHAKE. FrodoKEM and XMSS need SHAKE, or an alternative with more NSA or NIST influence (AES or SHA-2) |
+| SHA-2 and SHA-1 | Only inside OpenPGP data | GnuPG's format needs them. A version 4 fingerprint is SHA-1, and GnuPG 2.4 offers no SHA-3. Nothing else in Segl may depend on them |
+| XTS mode | Disk encryption | It is the mode Linux disk encryption supports. IEEE specified it in 1619-2007, and NIST approved it later in SP 800-38E |
+
+Because of these exceptions, the set is not completely free of NIST and NSA influence. ECDSA is also derived from DSA, which was designed at NSA. Section 11.9 lists further conflicts.
+
+- **K16.** The set for this version:
+
+| Purpose | Algorithm |
+|---|---|
+| Key agreement | ECDH on brainpoolP512r1 together with FrodoKEM-1344-SHAKE, the standard variant of ISO/IEC 18033-2:2006/Amd 2:2026 |
+| Container signature | An OpenPGP signature with ECDSA on brainpoolP512r1, and a separate XMSS-SHAKE_16_512 signature |
+| Data encryption | ChaCha20-Poly1305 |
+| Hash | SHA3-512 |
+| Key derivation | HKDF with HMAC-SHA3-512 |
+| Message authentication | HMAC-SHA3-512 |
+| Passwords | Argon2id |
+| Disk encryption | Camellia-256 in XTS mode, done by Linux |
+
+- **K17.** Both container signatures cover the same header and manifest bytes. Each has its own slot and its own purpose text. The signed bytes are the purpose text, one zero byte, the 64 header bytes and the manifest. The purpose texts are `segl-container-2 ecdsa` and `segl-container-2 xmss`. The trust policy is signed in the same way with `segl-policy-2 ecdsa` and `segl-policy-2 xmss`. One entry in the policy binds one OpenPGP key to one XMSS key, and `threshold` counts such pairs.
+- **K18.** The OpenPGP signature uses SHA-512. RFC 9580 requires a hash of at least 512 bits for this curve, and GnuPG 2.4 offers only SHA-512 of that size. GnuPG 2.4.4 made such a signature in a trial on 2 January 2027.
+- **K19.** The two secrets of a key agreement are combined with a published combiner that uses HKDF-SHA3-512 and binds both public keys and both ciphertexts. The combiner is not chosen yet. CatKDF from ETSI TS 103 744 is a candidate.
+
+### 11.7 XMSS state (draft)
+
+The parameter set is `XMSS-SHAKE_16_512` from RFC 8391, identifier `0x0000000B`. It uses SHAKE256 with 64-byte values and a tree height of 16. One key can make **65,536 signatures**.
+
+- The `_256` sets of RFC 8391 use SHAKE128. [Erratum 6024](https://errata.rfc-editor.org/eid6024/) corrects their strength to 128 bits classical and 86 bits post-quantum. The `_512` sets give 256 and 170 bits.
+- Height 10 gives 1,024 signatures, which a project that signs every build can use up. Height 20 gives 1,048,576, but key generation costs about 16 times as much as height 16. 65,536 is about 18 signatures a day for ten years.
+- A signature is 9,476 bytes and a public key 132 bytes with its 4-byte identifier.
+
+NIST SP 800-208 does not approve any SHAKE set from RFC 8391, and BSI and ECCG recommend only the SP 800-208 sets. Fewer than two qualifying reviews were found for this set.
+
+- **K20.** A signature number MUST never be used twice. The signer MUST store the next number durably, and check that it was stored, before the signature leaves the signer. Only one signing operation per key runs at a time. When all numbers are used, the key is retired.
+- **K21.** An XMSS signing key MUST NOT be copied, backed up, or used in a virtual machine with snapshots. If the state is lost, damaged or uncertain, the key is retired.
+- **K22.** Each signing device has its own XMSS key, made on that device.
+- **K23.** Replacing a lost or retired key:
+  1. Make a new key on a signing device.
+  2. The device owner publishes a policy with a higher `version` (`L3`) that adds the new pair and puts the old one in `revoked`.
+  3. Containers that must still load are signed again with the new key.
+
+  For the root key, a second root pair on a separate device SHOULD be enrolled when the device is set up. If one is lost, the other signs the next policy. If every root pair is lost, a new root MUST be installed by hand on each device. A signature from the classical key alone never replaces an XMSS key.
+
+### 11.8 Registry, migration and advice on curves (draft)
+
+- **K24.** Ed25519, X25519, ML-KEM, ML-DSA, AES and SHA-256 leave the set. Their registry entries stay `proposed` and are marked `only for existing tests` until the replacement works. Release programs MUST NOT accept them. Only the transition in existing test tools may use them.
+- **K25.** Every review in the registry is marked `opened = false` until a maintainer has opened it.
+
+| Algorithm | Candidate reviews | Note |
+|---|---|---|
+| brainpoolP512r1 (ECDH and ECDSA) | NIST SP 800-186; ECCG Agreed Cryptographic Mechanisms 2.0; ANSSI-PA-120 (ECDH in IPsec) | BSI does not count, see below. NIST allows the curve only for interoperability |
+| FrodoKEM-1344-SHAKE | BSI TR-02102-1; ISO/IEC 18033-2:2006/Amd 2:2026; ECCG 2.0; ANSSI 2023 | BSI cites the 2021 specification |
+| XMSS-SHAKE_16_512 | RFC 8391; ANSSI 2023 | Fewer than two qualifying reviews |
+| ChaCha20-Poly1305 | RFC 8439; CRYPTREC | Not in BSI TR-02102-1 or ECCG 2.0 |
+| SHA3-512 | NIST FIPS 202; BSI TR-02102-1; CRYPTREC | |
+| SHAKE128, SHAKE256 | NIST FIPS 202; CRYPTREC | Check `K2` for NIST |
+| HMAC-SHA3-512 | BSI TR-02102-1; CRYPTREC; ECCG 2.0 | BSI advises cutting an HMAC tag to at most half its length |
+| HKDF-SHA3-512 | BSI TR-02102-1; ECCG 2.0 | Both recommend HKDF in general |
+| Argon2id | BSI TR-02102-1; ACN 2026; RFC 9106; ANSSI R29 | Parameters are not fixed |
+| Camellia-256 | CRYPTREC; NESSIE 2003 | |
+| Camellia-256-XTS | None | Fewer than two qualifying reviews. Known XTS reviews cover AES |
+
+**BSI and Brainpool.** RFC 5639 was written by Manfred Lochter of BSI and Johannes Merkle of secunet. [Lochter's biography](https://icmconference.org/speaker/manfred-lochter/) says he was responsible for generating and standardising the curves. BSI therefore took part in the design, and its review does not count under `K2`. ECCG includes BSI and ANSSI, so maintainers must also check `K3`.
+
+**Advice on curves, December 2026.** Three authorities advised against elliptic curves under 384 bits, citing new cryptanalytic research. BSI says the published work is not validated and poses no acute threat:
+
+- [BSI, 18 December 2026](https://www.bsi.bund.de/DE/Service-Navi/Presse/Alle-Meldungen-News/Meldungen/2026/KI-Modelle_Kryptografie_261215.html): where a quick move to post-quantum cryptography is not possible, replace 256-bit curves soon with curves of at least 384 bits. BSI also says that 384-bit curves could fall below its target if the results hold.
+- [ANSSI, 18 December 2026](https://cyber.gouv.fr/enjeux-technologiques/cryptographie-post-quantique/), "Avis de l'ANSSI sur les courbes elliptiques et la transition post-quantique": curves of at least 384 bits as a transitional step. This summary comes from reports about the notice. The notice itself was not read.
+- [NIST, 30 December 2026](https://www.nist.gov/news-events/news/2026/12/accelerating-cryptographic-algorithm-transition-timelines): curves under 384 bits are deprecated now and disallowed after 31 December 2027. Larger curves are deprecated after 31 December 2028.
+
+All three put the move to post-quantum cryptography first. A [joint US statement](https://www.nist.gov/news-events/news/2026/12/usg-follow-joint-statement-post-quantum-cryptography) of the same day names prime-field curves other than P-384 and P-521 for faster migration. Read literally, that includes brainpoolP512r1.
+
+### 11.9 What must change for the fixed set (draft)
+
+| Size | Bytes |
+|---|---|
+| FrodoKEM-1344 public key | 21,520 |
+| FrodoKEM-1344 ciphertext | 21,696 |
+| FrodoKEM-1344 private key | 43,088 |
+| FrodoKEM-1344 shared secret | 32 |
+| brainpoolP512r1 public point, uncompressed | 129 |
+| XMSS-SHAKE_16_512 public key | 132 |
+| XMSS-SHAKE_16_512 signature | 9,476 |
+| SHA3-512 digest | 64 |
+
+| Place | Needed change |
+|---|---|
+| 9.1 header | New `major`. `sigs_len` and `payload_off` depend on the signatures, so they can't be signed as they are. Fix their values or leave them out. Eight XMSS signatures need 75,808 bytes and fit in 262,144 |
+| 9.2, `S1` | Two slots per pair. Sign purpose text, header and manifest |
+| `S2` | Only SHA-512 |
+| `S3`, `S5` | Name the fixed set. The token must support brainpoolP512r1 and XMSS |
+| 9.3 manifest | New `format`. `digest` grows to 64 bytes. Rename `sha256` and `manifest_sha256`. `signer` must name the pair. The 262,144-byte limit holds fewer files |
+| `N6`, `N11`, `N14` | SHA3-512, and the identifier of a pair |
+| 10.1 | Replace Ed25519. Platform schemes are outside Segl's control |
+| 10.2 policy | Remove `crypto`. New `format`. Store key pairs. Two root signatures |
+| `L2`, `L3`, `L7` | Count, revoke and log pairs |
+| 10.3 step 3 | Verify both signatures over the new signed bytes |
+| `L10`, `L11`, `L20`, `L21`, `L24` | Second signature file and second root key |
+| `L12`, `L13`, `L14` | Identifier and encoding of an XMSS key. Check both signatures |
+| `L15` | Also refuse entries that are not members |
+| `L4`, `L17` | TPM 2.0 algorithms are chosen by the TPM |
+| `K8`, `K9`, `K10` | Test keys for both algorithms. Remove `K9` after migration |
+| 12.1, 12.2 | `openpgp` slots need a FrodoKEM part and a place for its key. `fido2` uses P-256, SHA-256 and AES. `chip` depends on the chip |
+| 12.3 | New `version`. Remove `aead` 2. `slots_len` of 65,536 holds at most three FrodoKEM ciphertexts. `mac` and the `data` offset change if the MAC grows to 64 bytes |
+| 12.4 | HKDF-SHA3-512, HMAC-SHA3-512 and the combiner of `K19` |
+| `E9`, `E10`, `E11` | Add the FrodoKEM ciphertext. OpenPGP ECDH wraps with AES-256 and SHA-512. GnuPG 2.4 writes an OCB packet by default |
+| `U6` | SHA3-512 checksum |
+| `U9`, `U10`, `U12` | A presence signature every second would use up an XMSS key in under a day |
+| `U13` | Fix Argon2id parameters |
+| Outside 9 to 12 | `D1`, `D2`, `D5`, 13.1 network and token bridges, 14.4, `segl manifest`, `segl attach`, `J16`, `J18`, `Z2` |
+| Tests 16.4 | `B-1` to `B-5`, `S-1` to `S-5`, `H-1`, `P-1` to `P-3`, `Q-1` to `Q-3`, `K-1`, `K-2`, `T-1` to `T-10`, `D-1`, `N-6`, `VS-1` to `VS-14`, the byte-change test and fuzzing of the XMSS parser |
+| Tests 16.5 | `E-1` to `E-15`, `U-3`, `U-4`, `U-10` to `U-14`, `U-18`, `U-20` |
+| Tests 16.8, 16.9 | `PB-1` to `PB-10` and the `RUN` tests need newly signed containers |
+
+Open conflicts: AES inside OpenPGP ECDH, fingerprints (SHA-1) used in `D1` and `L12`, SHA-256 in the LUKS2 header checksum, FIDO2, TPM, TLS in the network bridge, and presence signatures. `docs/proposals/cipher-migration.md` describes them.
 
 ---
 
 ## 12. Sealed containers
+
+> **Transition:** the fixed cipher set in sections 11.6 to 11.9 is a draft (`Z3`). Until the migration in `docs/proposals/cipher-migration.md` is done, the formats in sections 9, 10 and 12 describe what the existing test tools read and write. Section 11.9 lists what must change.
 
 Sealing is optional. A sealed container is encrypted on disk and can't be read or started until an enrolled key unlocks it. This replaces code obfuscation, because obfuscated code can still be copied and analysed.
 
@@ -2156,10 +2275,11 @@ Further questions from the 0.4.0 draft are in `docs/decisions.md`. Changes to se
 
 | Question | Recommendation |
 |---|---|
-| Does X25519 meet the two-organization rule? | Find a second review of the X25519 function itself, or let maintainers decide whether the review of the curve is enough. RFC 9980's main encryption algorithm depends on it |
+| XMSS-SHAKE_16_512 and Camellia-256-XTS have fewer than two qualifying reviews | Find more reviews, or choose another set |
+| Which combiner joins ECDH and FrodoKEM? | Evaluate CatKDF from ETSI TS 103 744 |
 | How does a Xous device talk to a token? | Confirm USB host support first. Many microcontrollers can only act as a USB device. The alternatives are a smartcard interface or a token chip on the board |
-| Which tokens support post-quantum keys? | Check before choosing `hybrid`. Use `fido2` slots for sealing until then |
-| Which OpenPGP library should the loader use? | Compare rPGP and Sequoia for size, memory use and RFC 9980 support |
+| Which tokens support brainpoolP512r1 and XMSS? | Check before choosing hardware |
+| Which OpenPGP library should the loader use? | rPGP 0.23.1 does not support brainpoolP512r1. See `docs/proposals/cipher-migration.md` |
 | Will the project meet Codeberg's rule on AI-generated code? | Decide how the code will be written before choosing the host |
 | Which licences? | Recommended, not chosen: CC0-1.0 for text, GPL-3.0 for code |
 | Final name? | Search for existing projects and trademarks before choosing |
@@ -2182,3 +2302,7 @@ Further questions from the 0.4.0 draft are in `docs/decisions.md`. Changes to se
 - Nitrokey 3: [Features](https://docs.nitrokey.com/nitrokey3/features)
 - Base32: [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648)
 - Argon2: [RFC 9106](https://www.rfc-editor.org/rfc/rfc9106)
+- XMSS: [RFC 8391](https://www.rfc-editor.org/rfc/rfc8391)
+- Brainpool curves: [RFC 5639](https://www.rfc-editor.org/rfc/rfc5639)
+- FrodoKEM: [frodokem.org](https://frodokem.org/)
+- XTS: [NIST SP 800-38E](https://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38e.pdf)

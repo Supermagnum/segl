@@ -6,11 +6,17 @@
 # covers_parameter_set is false unless the specification clearly says the parameter set is covered.
 # A maintainer must check every review document before any status change.
 
+# cipher_set (specification section 11.2): "member", "openpgp-only",
+# "only for existing tests" or "outside".
+# opened = false means that no maintainer has opened the review document.
+# An AI tool looked up the sources for the entries added in 0.12.0. That is not a maintainer check.
+
 [[algorithm]]
 id = "Ed25519"
 use = "signature"
 status = "proposed"
 quantum_resistant = false
+cipher_set = "only for existing tests"
 
 [[algorithm.review]]
 organization = "NIST"
@@ -18,6 +24,7 @@ document = "FIPS 186-5"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers Ed25519.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "CRYPTREC"
@@ -25,12 +32,14 @@ document = "EdDSA"
 # URL is not given for this review in the specification.
 # A maintainer must check whether this review covers Ed25519.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "X25519"
 use = "key-agreement"
 status = "proposed"
 quantum_resistant = false
+cipher_set = "only for existing tests"
 
 [[algorithm.review]]
 organization = "IRTF CFRG"
@@ -38,6 +47,7 @@ document = "RFC 7748"
 url = "https://www.rfc-editor.org/rfc/rfc7748"
 # A maintainer must check whether this review covers the X25519 function.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "NIST"
@@ -45,12 +55,14 @@ document = "SP 800-186 (the curve only)"
 # URL is not given in the specification.
 # The specification says this document covers the curve, not the X25519 function.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "ML-DSA-65"
 use = "signature"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "only for existing tests"
 
 [[algorithm.review]]
 organization = "NIST"
@@ -58,6 +70,7 @@ document = "FIPS 204"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers ML-DSA-65.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "BSI"
@@ -65,12 +78,14 @@ document = "TR-02102-1, version 2026-01"
 url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
 # A maintainer must check whether this review covers ML-DSA-65.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "SLH-DSA-SHAKE-256s"
 use = "signature"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "outside"
 
 [[algorithm.review]]
 organization = "NIST"
@@ -78,6 +93,7 @@ document = "FIPS 205"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers SLH-DSA-SHAKE-256s.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "BSI"
@@ -85,12 +101,14 @@ document = "TR-02102-1, version 2026-01"
 url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
 # A maintainer must check whether this review covers SLH-DSA-SHAKE-256s.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "ML-KEM-768"
 use = "key-encapsulation"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "only for existing tests"
 
 [[algorithm.review]]
 organization = "NIST"
@@ -99,6 +117,7 @@ url = "https://csrc.nist.gov/pubs/fips/203/final"
 # The section 11.2 example sets this to true. That example is a format sample, not a confirmation.
 # A maintainer must check whether this review covers ML-KEM-768.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "BSI"
@@ -106,6 +125,7 @@ document = "TR-02102-1, version 2026-01"
 url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
 # A maintainer must check whether this review covers ML-KEM-768.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "CRYPTREC"
@@ -113,12 +133,14 @@ document = "Ciphers List"
 url = "https://www.cryptrec.go.jp/en/method.html"
 # A maintainer must check whether this review covers ML-KEM-768.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "AES-256-GCM"
 use = "encryption"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "only for existing tests"
 
 [[algorithm.review]]
 organization = "NIST"
@@ -126,6 +148,7 @@ document = "SP 800-38D"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers AES-256-GCM.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "CRYPTREC"
@@ -133,12 +156,14 @@ document = "Ciphers List"
 url = "https://www.cryptrec.go.jp/en/method.html"
 # A maintainer must check whether this review covers AES-256-GCM.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "ChaCha20-Poly1305"
 use = "encryption"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "member"
 
 [[algorithm.review]]
 organization = "IRTF CFRG"
@@ -146,6 +171,7 @@ document = "RFC 8439"
 url = "https://www.rfc-editor.org/rfc/rfc8439"
 # A maintainer must check whether this review covers ChaCha20-Poly1305.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "CRYPTREC"
@@ -153,12 +179,14 @@ document = "Ciphers List"
 url = "https://www.cryptrec.go.jp/en/method.html"
 # A maintainer must check whether this review covers ChaCha20-Poly1305.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "SHA-256"
 use = "hash"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "only for existing tests"
 
 [[algorithm.review]]
 organization = "NIST"
@@ -166,6 +194,7 @@ document = "FIPS 180-4"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers SHA-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "CRYPTREC"
@@ -173,12 +202,15 @@ document = "Ciphers List"
 url = "https://www.cryptrec.go.jp/en/method.html"
 # A maintainer must check whether this review covers SHA-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "SHA-512"
 use = "hash"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "openpgp-only"
+# Used inside OpenPGP signatures on brainpoolP512r1 (K15).
 
 [[algorithm.review]]
 organization = "NIST"
@@ -186,6 +218,7 @@ document = "FIPS 180-4"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers SHA-512.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "CRYPTREC"
@@ -193,12 +226,14 @@ document = "Ciphers List"
 url = "https://www.cryptrec.go.jp/en/method.html"
 # A maintainer must check whether this review covers SHA-512.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "HMAC-SHA-256"
 use = "authentication"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "outside"
 
 [[algorithm.review]]
 organization = "NIST"
@@ -206,6 +241,7 @@ document = "FIPS 198-1"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers HMAC-SHA-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "CRYPTREC"
@@ -213,12 +249,14 @@ document = "Ciphers List"
 url = "https://www.cryptrec.go.jp/en/method.html"
 # A maintainer must check whether this review covers HMAC-SHA-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "HKDF-SHA-256"
 use = "key-derivation"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "outside"
 
 [[algorithm.review]]
 organization = "IETF"
@@ -226,6 +264,7 @@ document = "RFC 5869"
 url = "https://www.rfc-editor.org/rfc/rfc5869"
 # A maintainer must check whether this review covers HKDF-SHA-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "NIST"
@@ -233,6 +272,7 @@ document = "SP 800-56C"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers HKDF-SHA-256.
 covers_parameter_set = false
+opened = false
 
 # Decision 13: hashes named in S2 that were missing from the starting set.
 # They stay proposed and cannot be used until they are active.
@@ -242,6 +282,8 @@ id = "SHA-384"
 use = "hash"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "openpgp-only"
+# Allowed only inside OpenPGP data (K15).
 
 [[algorithm.review]]
 organization = "NIST"
@@ -249,12 +291,14 @@ document = "FIPS 180-4"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers SHA-384.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "SHA3-256"
 use = "hash"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "outside"
 
 [[algorithm.review]]
 organization = "NIST"
@@ -262,12 +306,14 @@ document = "FIPS 202"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers SHA3-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "SHA3-512"
 use = "hash"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "member"
 
 [[algorithm.review]]
 organization = "NIST"
@@ -275,6 +321,23 @@ document = "FIPS 202"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers SHA3-512.
 covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "BSI"
+document = "TR-02102-1, version 2026-01"
+url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
+# Table 4.1 lists SHA3-512. A maintainer must check it.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "CRYPTREC"
+document = "Ciphers List"
+url = "https://www.cryptrec.go.jp/en/method.html"
+# A maintainer must check it.
+covers_parameter_set = false
+opened = false
 
 # Candidate entries from the CESS list. Review claims from CESS were not copied.
 # A maintainer must check every document. None of these is active.
@@ -284,7 +347,8 @@ id = "Camellia-256"
 use = "block-cipher"
 status = "proposed"
 quantum_resistant = true
-# Not used by any Segl format. A review of the block cipher does not cover a combination such as Camellia-256-CTR with Poly1305.
+cipher_set = "member"
+# Used only inside Camellia-256-XTS.
 
 [[algorithm.review]]
 organization = "CRYPTREC"
@@ -292,6 +356,7 @@ document = "Ciphers List"
 url = "https://www.cryptrec.go.jp/en/method.html"
 # A maintainer must check the key size and whether this review covers Camellia-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "NESSIE"
@@ -299,20 +364,23 @@ document = "NESSIE selection, 2003"
 # URL is not given in the specification.
 # A maintainer must check the key size and whether this review covers Camellia-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "BrainpoolP384r1"
 use = "key-agreement"
 status = "proposed"
 quantum_resistant = false
+cipher_set = "outside"
 # Not used by any Segl format.
 
 [[algorithm.review]]
 organization = "BSI"
 document = "TR-02102-1, version 2026-01"
 url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
-# A maintainer must check whether BSI helped to design this curve (K2).
+# BSI took part in designing the Brainpool curves. This review does not count (K2).
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "NIST"
@@ -320,20 +388,23 @@ document = "SP 800-186"
 # URL is not given in the specification.
 # The work request says this document allows the curve only for interoperability.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "BrainpoolP512r1"
 use = "key-agreement"
 status = "proposed"
 quantum_resistant = false
-# Not used by any Segl format.
+cipher_set = "member"
+# Classical half of the key agreement (K16).
 
 [[algorithm.review]]
 organization = "BSI"
 document = "TR-02102-1, version 2026-01"
 url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
-# A maintainer must check whether BSI helped to design this curve (K2).
+# BSI took part in designing the Brainpool curves. This review does not count (K2).
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "NIST"
@@ -341,13 +412,31 @@ document = "SP 800-186"
 # URL is not given in the specification.
 # The work request says this document allows the curve only for interoperability.
 covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ECCG"
+document = "Agreed Cryptographic Mechanisms, version 2.0"
+url = "https://certification.enisa.europa.eu/document/download/a845662b-aee0-484e-9191-890c4cfa7aaa_en?filename=ECCG+Agreed+Cryptographic+Mechanisms+version+2.pdf"
+# ECCG includes BSI and ANSSI. A maintainer must check independence (K3).
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ANSSI"
+document = "ANSSI-PA-120, guide for IPsec with post-quantum cryptography"
+url = "https://messervices.cyber.gouv.fr/documents-guides/IPsec_PQC_DR.pdf"
+# Optional mechanism for IPsec only. Written before the December 2026 advice.
+covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "Argon2id"
 use = "password-hashing"
 status = "proposed"
 quantum_resistant = true
-# Could be used by the software test token in section 12. It is not a container format identifier.
+cipher_set = "member"
+# Password hashing (K16). Parameters are not fixed.
 
 [[algorithm.review]]
 organization = "IRTF CFRG"
@@ -355,6 +444,7 @@ document = "RFC 9106"
 # URL is not given in the specification.
 # The work request says RFC 9106 was written partly by the designers. A maintainer must check K2.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "BSI"
@@ -362,13 +452,31 @@ document = "TR-02102-1, version 2026-01"
 url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
 # A maintainer must check whether this review covers Argon2id.
 covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ACN (Italy)"
+document = "Linee guida funzioni crittografiche: Conservazione delle Password, May 2026"
+url = "https://www.acn.gov.it/portale/documents/d/guest/acn_lineeguida_password"
+# Segl has not fixed Argon2id parameters yet.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ANSSI"
+document = "Recommandations relatives a l'authentification multifacteur et aux mots de passe, R29"
+url = "https://messervices.cyber.gouv.fr/documents-guides/anssi-guide-authentification_multifacteur_et_mots_de_passe.pdf"
+# Names Argon2, not Argon2id.
+covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "FrodoKEM-1344"
 use = "key-encapsulation"
 status = "proposed"
 quantum_resistant = true
-# Hybrid only. Not used by any Segl format.
+cipher_set = "outside"
+# Replaced by FrodoKEM-1344-SHAKE, which names the variant.
 
 [[algorithm.review]]
 organization = "BSI"
@@ -376,6 +484,7 @@ document = "TR-02102-1, version 2026-01"
 url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
 # A maintainer must check whether this review covers FrodoKEM-1344.
 covers_parameter_set = false
+opened = false
 
 [[algorithm.review]]
 organization = "ISO/IEC"
@@ -383,12 +492,14 @@ document = "18033-2:2006/Amd 2:2026"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers FrodoKEM-1344.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "Serpent-256"
 use = "block-cipher"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "outside"
 # Not used by any Segl format. The work request says BSI no longer recommends it, so K1 is not met.
 
 [[algorithm.review]]
@@ -397,12 +508,14 @@ document = "Report on the development of AES, 2000"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers Serpent-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "Twofish-256"
 use = "block-cipher"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "outside"
 # Not used by any Segl format. The work request says BSI no longer recommends it, so K1 is not met.
 
 [[algorithm.review]]
@@ -411,12 +524,14 @@ document = "Report on the development of AES, 2000"
 # URL is not given in the specification.
 # A maintainer must check whether this review covers Twofish-256.
 covers_parameter_set = false
+opened = false
 
 [[algorithm]]
 id = "BLAKE3"
 use = "hash"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "outside"
 # Not used by any Segl format. The work request says no qualifying review was found, so K1 is not met.
 
 [[algorithm]]
@@ -424,6 +539,7 @@ id = "HKDF-BLAKE3"
 use = "key-derivation"
 status = "proposed"
 quantum_resistant = true
+cipher_set = "outside"
 # Not used by any Segl format. The work request says no qualifying review was found, so K1 is not met.
 
 [[algorithm]]
@@ -431,6 +547,7 @@ id = "Classic-McEliece-6688128"
 use = "key-encapsulation"
 status = "suspended"
 quantum_resistant = true
+cipher_set = "outside"
 # Not used by any Segl format. The work request says BSI advised against new use on 1 October 2026 (K5).
 
 [[algorithm.review]]
@@ -439,4 +556,213 @@ document = "advice against new use, 1 October 2026"
 # URL is not given in the specification.
 # This note is a suspension reason, not a confirmation that a review was opened.
 covers_parameter_set = false
+opened = false
 
+
+[[algorithm]]
+id = "ECDSA-BrainpoolP512r1"
+use = "signature"
+status = "proposed"
+quantum_resistant = false
+cipher_set = "member"
+# Classical half of the container signature (K16).
+
+[[algorithm.review]]
+organization = "BSI"
+document = "TR-02102-1, version 2026-01"
+url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
+# BSI took part in designing the Brainpool curves. This review does not count (K2).
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "NIST"
+document = "SP 800-186"
+url = "https://csrc.nist.gov/pubs/sp/800/186/final"
+# Appendix H.1 allows the curve for interoperability.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ECCG"
+document = "Agreed Cryptographic Mechanisms, version 2.0"
+url = "https://certification.enisa.europa.eu/document/download/a845662b-aee0-484e-9191-890c4cfa7aaa_en?filename=ECCG+Agreed+Cryptographic+Mechanisms+version+2.pdf"
+# ECCG includes BSI and ANSSI. A maintainer must check independence (K3).
+covers_parameter_set = false
+opened = false
+
+[[algorithm]]
+id = "FrodoKEM-1344-SHAKE"
+use = "key-encapsulation"
+status = "proposed"
+quantum_resistant = true
+cipher_set = "member"
+# Standard (salted) variant of ISO/IEC 18033-2:2006/Amd 2:2026. Hybrid only.
+
+[[algorithm.review]]
+organization = "BSI"
+document = "TR-02102-1, version 2026-01"
+url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
+# Names FrodoKEM-1344 and cites the 2021 specification.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ISO/IEC"
+document = "18033-2:2006/Amd 2:2026"
+url = "https://frodokem.org/"
+# The URL is the designers' page that names the standard. The standard itself was not read.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ECCG"
+document = "Agreed Cryptographic Mechanisms, version 2.0"
+url = "https://certification.enisa.europa.eu/document/download/a845662b-aee0-484e-9191-890c4cfa7aaa_en?filename=ECCG+Agreed+Cryptographic+Mechanisms+version+2.pdf"
+# ECCG includes BSI and ANSSI. A maintainer must check independence (K3).
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ANSSI"
+document = "Avis sur la migration vers la cryptographie post-quantique (suivi 2023)"
+url = "https://messervices.cyber.gouv.fr/documents-guides/Avis%20de%20l'ANSSI%20sur%20la%20migration%20vers%20la%20cryptographie.pdf"
+# Names no parameter set.
+covers_parameter_set = false
+opened = false
+
+[[algorithm]]
+id = "XMSS-SHAKE_16_512"
+use = "signature"
+status = "proposed"
+quantum_resistant = true
+cipher_set = "member"
+# Fewer than two qualifying reviews found. NIST SP 800-208 excludes this set, and BSI and ECCG follow SP 800-208.
+
+[[algorithm.review]]
+organization = "IRTF CFRG"
+document = "RFC 8391"
+url = "https://www.rfc-editor.org/rfc/rfc8391"
+# Written partly by the designers (K2). See erratum 6024.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ANSSI"
+document = "Avis sur la migration vers la cryptographie post-quantique (suivi 2023)"
+url = "https://messervices.cyber.gouv.fr/documents-guides/Avis%20de%20l'ANSSI%20sur%20la%20migration%20vers%20la%20cryptographie.pdf"
+# Cites RFC 8391 but names no parameter set.
+covers_parameter_set = false
+opened = false
+
+[[algorithm]]
+id = "SHAKE128"
+use = "extendable-output"
+status = "proposed"
+quantum_resistant = true
+cipher_set = "member"
+# Used only inside FrodoKEM and XMSS.
+
+[[algorithm.review]]
+organization = "NIST"
+document = "FIPS 202"
+url = "https://csrc.nist.gov/pubs/fips/202/final"
+# NIST defined SHAKE from Keccak. A maintainer must check K2.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "CRYPTREC"
+document = "Ciphers List"
+url = "https://www.cryptrec.go.jp/en/method.html"
+# A maintainer must check it.
+covers_parameter_set = false
+opened = false
+
+[[algorithm]]
+id = "SHAKE256"
+use = "extendable-output"
+status = "proposed"
+quantum_resistant = true
+cipher_set = "member"
+# Used only inside FrodoKEM and XMSS.
+
+[[algorithm.review]]
+organization = "NIST"
+document = "FIPS 202"
+url = "https://csrc.nist.gov/pubs/fips/202/final"
+# NIST defined SHAKE from Keccak. A maintainer must check K2.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "CRYPTREC"
+document = "Ciphers List"
+url = "https://www.cryptrec.go.jp/en/method.html"
+# A maintainer must check it.
+covers_parameter_set = false
+opened = false
+
+[[algorithm]]
+id = "HMAC-SHA3-512"
+use = "authentication"
+status = "proposed"
+quantum_resistant = true
+cipher_set = "member"
+# For the header MAC of sealed containers.
+
+[[algorithm.review]]
+organization = "BSI"
+document = "TR-02102-1, version 2026-01"
+url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
+# Section 5.2 recommends HMAC with a hash from table 4.1.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "CRYPTREC"
+document = "Ciphers List"
+url = "https://www.cryptrec.go.jp/en/method.html"
+# Lists HMAC and SHA3-512 separately.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ECCG"
+document = "Agreed Cryptographic Mechanisms, version 2.0"
+url = "https://certification.enisa.europa.eu/document/download/a845662b-aee0-484e-9191-890c4cfa7aaa_en?filename=ECCG+Agreed+Cryptographic+Mechanisms+version+2.pdf"
+# ECCG includes BSI and ANSSI. A maintainer must check independence (K3).
+covers_parameter_set = false
+opened = false
+
+[[algorithm]]
+id = "HKDF-SHA3-512"
+use = "key-derivation"
+status = "proposed"
+quantum_resistant = true
+cipher_set = "member"
+# HKDF with HMAC-SHA3-512.
+
+[[algorithm.review]]
+organization = "BSI"
+document = "TR-02102-1, version 2026-01"
+url = "https://www.bsi.bund.de/SharedDocs/Downloads/EN/BSI/Publications/TechGuidelines/TG02102/BSI-TR-02102-1.pdf"
+# Recommends HKDF in general.
+covers_parameter_set = false
+opened = false
+
+[[algorithm.review]]
+organization = "ECCG"
+document = "Agreed Cryptographic Mechanisms, version 2.0"
+url = "https://certification.enisa.europa.eu/document/download/a845662b-aee0-484e-9191-890c4cfa7aaa_en?filename=ECCG+Agreed+Cryptographic+Mechanisms+version+2.pdf"
+# ECCG includes BSI and ANSSI. A maintainer must check independence (K3).
+covers_parameter_set = false
+opened = false
+
+[[algorithm]]
+id = "Camellia-256-XTS"
+use = "disk-encryption"
+status = "proposed"
+quantum_resistant = true
+cipher_set = "member"
+# Fewer than two qualifying reviews found. No review of this combination was found. Known XTS reviews cover AES.
