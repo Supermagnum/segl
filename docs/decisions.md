@@ -202,6 +202,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B92 | Protected objects and traits do not cross between containers in this version. Answers `Q68`. | `D20` | Used in the draft |
 | B93 | `V229` to `V255` are accepted. | `docs/decisions.md` | Used |
 | B94 | `verify` says what it checked about dependencies, an unknown library signer gives a warning, and `seglc lock` shows new libraries. | `L23`, `L27`, `J57` | Used in the draft |
+| B95 | `seglc rebuild` builds a program again and compares it with a container. The build record and manifest hold the version and hash of `ld`. | `N18`, `J16`, `J19`, `J64` to `J73` | Used in the draft |
 
 ## Open questions
 
@@ -258,7 +259,7 @@ Questions answered in 0.16.0: Q67 and Q68 (`B91`, `B92`).
 - The Linux sandbox for permissions other than console and storage, the bridge proposal, Xous format and Xous storage stay open.
 - Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
 - Programs can be packed into test containers (`B33`). Services still wait (`B11`).
-- Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8`, `N15` and `N17` are in section 9 and `L23`, `L26` and `L27` are in section 10.
+- Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8`, `N15`, `N17` and `N18` are in section 9 and `L23`, `L26` and `L27` are in section 10.
 - The old design, which translated Segl to Rust and used `rustc` to produce native code, is replaced. The owner decided that Segl must have its own compiler. Rules `V1` to `V3` are withdrawn and must not be reused.
 - `T26-2` was stored with a `new i64` type, which `T5` refuses anyway. It now uses a range type whose base is `i64`. The expected result is unchanged.
 - `C6`, `Y1-1`, `M30` and `STR-1` were gaps or conflicts in the specification. `B22` to `B25` close them.
@@ -552,6 +553,14 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V255 | The stored test policy allows `test-b` to sign `Text_Tools`. `examples/notes/segl.lock` holds the hash of that library packed by the current tool, so it changes with the tool version. `tests/containers/base.sbx` was made again. | Accepted |
 | V256 | The warning for an unknown library signer also appears in `verify-source`. Only membership in the `keys` of the policy counts, and not whether a rule allows that key for the library (`L27`). | Provisional |
 | V257 | `seglc lock` prints new libraries after `wrote` on standard output. A library whose signer or version changed with an extra option is not shown again (`J57`). | Provisional |
+| V258 | The command is `seglc rebuild`. `different` is exit code 6 and `can't be compared` is 7, so that they stay apart from the older codes (`J64`, `J66`). | Provisional |
+| V259 | The build record is `segl-build-3`. Besides `ld` it holds the SHA3-512 of the runtime object, because the runtime has no version of its own (`J16`). | Provisional |
+| V260 | The three new `toolchain` keys are optional in the format and always written for a program. A manifest without them counts as built with unknown tools (`N18`). | Provisional |
+| V261 | The `ld` version is the first line of `ld --version`, limited to 200 printable ASCII characters (`N18`). | Provisional |
+| V262 | A differing `source_hash` is `different`, and the check goes on to name other parts. A verified library that does not fit `segl.lock` is `different` (`J68`). | Provisional |
+| V263 | Other tools excuse only a differing program or a failed build. Differences that do not depend on the tools stay `different` (`J69`). | Provisional |
+| V264 | A refused container and a source tree that changed during the check are `can't be compared` (`J70`). | Provisional |
+| V265 | The command prints the SHA3-512 of the program it built, so that two people can compare results (`J73`). | Provisional |
 
 ## Crates used by the compiler
 

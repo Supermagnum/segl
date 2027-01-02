@@ -14,6 +14,7 @@ fn usage(m: &str) -> ExitCode {
     eprintln!("       seglc check --previous <specification file> <folder or file>");
     if cfg!(feature = "test-signing") {
         eprintln!("       seglc check|emit-sir|test|build|lock <folder> --policy <p> --root-key <k> --library <file>...");
+        eprintln!("       seglc rebuild <folder> --container <file> --policy <p> --root-key <k> [--library <file>]...");
         eprintln!("       seglc lock also takes --allow-new-signer <name> and --allow-downgrade <name>");
     }
     ExitCode::from(2)
@@ -38,6 +39,11 @@ fn main() -> ExitCode {
         }
         eprintln!("{p}:1:1: not supported yet: {what}");
         return ExitCode::from(1);
+    }
+    if let [cmd, rest @ ..] = args.as_slice() {
+        if cmd == "rebuild" {
+            return rebuild(rest);
+        }
     }
     if let [cmd, path, rest @ ..] = args.as_slice() {
         let libs = rest.first().is_some_and(|o| matches!(o.as_str(), "--policy" | "--root-key" | "--library"));
@@ -74,6 +80,39 @@ fn main() -> ExitCode {
         Ok(c) => run(cmd, path, previous, c, &[]),
         Err(e) => print_errs(&e),
     }
+}
+
+#[cfg(not(feature = "test-signing"))]
+fn rebuild(_: &[String]) -> ExitCode {
+    eprintln!("not supported yet: rebuild needs a test build of seglc, because release signatures do not exist");
+    ExitCode::from(1)
+}
+
+#[cfg(feature = "test-signing")]
+fn rebuild(args: &[String]) -> ExitCode {
+    let [path, rest @ ..] = args else { return usage("expected a folder") };
+    let (mut file, mut policy, mut root) = (None, None, None);
+    let mut libs = Vec::new();
+    for pair in rest.chunks(2) {
+        let [o, v] = pair else { return usage("an option has no value") };
+        match o.as_str() {
+            "--container" if file.is_none() => file = Some(v),
+            "--policy" if policy.is_none() => policy = Some(v),
+            "--root-key" if root.is_none() => root = Some(v),
+            "--library" => libs.push(v.into()),
+            _ => return usage("unknown or repeated option"),
+        }
+    }
+    let (Some(file), Some(policy), Some(root)) = (file, policy, root) else {
+        return usage("--container, --policy and --root-key are required");
+    };
+    eprintln!("TEST BUILD - NOT FOR RELEASE");
+    let r = match segl_compiler::deps::Given::read(policy, root, libs) {
+        Ok(g) => segl_compiler::rebuild::rebuild(Path::new(path), Path::new(file), &g),
+        Err(e) => segl_compiler::rebuild::Report::cannot(&e[0].message),
+    };
+    print!("{}", r.text);
+    ExitCode::from(r.verdict.exit_code())
 }
 
 #[cfg(not(feature = "test-signing"))]

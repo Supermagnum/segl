@@ -1075,3 +1075,220 @@ fn lib20_lock_shows_new_libraries() {
     let again = lock();
     assert!(again.starts_with("wrote") && !again.contains("new library"), "{again}");
 }
+
+use segl_compiler::rebuild::{rebuild, rebuild_between, Verdict};
+
+const RB_BODY: &str = "fn main() is\nassert(Small.f() == 1)\nlet _ := Storage.create(\"data\", \"ran\", \"x\", 1s)\nend";
+
+fn rb_case() -> Case {
+    let l = small(1).sign("test-b");
+    let c = case(&format!("requires storage.write(area => \"data\")\n{}", uses("Small", "1.0", "test-b")), RB_BODY, &[&l]);
+    fs::create_dir(c.dir.join("assets")).unwrap();
+    fs::write(c.dir.join("assets/a.txt"), "asset\n").unwrap();
+    c
+}
+fn rb_pack(c: &Case) -> (Vec<u8>, Vec<u8>) {
+    segl_compiler::native::build(&c.ok()).unwrap();
+    fixtures::parts(&fs::read(pack_project(&c.dir, BuildKind::Test).unwrap()).unwrap())
+}
+fn rb_app() -> &'static (Vec<u8>, Vec<u8>) {
+    static A: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
+    A.get_or_init(|| {
+        let (m, p) = rb_pack(&rb_case());
+        (fixtures::signed("test-a", &m, &p), m)
+    })
+}
+/// The same container with another manifest or payload.
+fn rb_other(change: &dyn Fn(&mut Manifest, &mut Vec<PermissionEntry>, &mut Toolchain, &mut Vec<u8>)) -> Vec<u8> {
+    let (app, m) = rb_app();
+    let (_, mut pay) = fixtures::parts(app);
+    let mut man = parse_manifest(m, BuildKind::Test).unwrap();
+    let mut perms = permissions(m).unwrap();
+    let mut tc = toolchain(m).unwrap();
+    change(&mut man, &mut perms, &mut tc, &mut pay);
+    for f in &mut man.files {
+        f.sha3_512 = segl_container::sha3_512(&pay[f.offset as usize..(f.offset + f.size) as usize]);
+    }
+    let mb = encode_manifest_tools(&man, &perms, &dependencies(m).unwrap(), man.source_hash, &tc);
+    fixtures::signed("test-a", &mb, &pay)
+}
+fn rb_run(c: &Case, app: &[u8]) -> (Verdict, String) {
+    let f = c.t.file("checked.sbx", app);
+    let r = rebuild(&c.dir, &f, &given(&c.libs));
+    (r.verdict, r.text)
+}
+fn rb_cli(c: &Case, app: &[u8]) -> Command {
+    let f = c.t.file("checked.sbx", app);
+    let p = c.t.file("p.cbor", &good().0);
+    c.t.file("p.cbor.sig", &good().1);
+    let k = c.t.file("k.pair", &fixtures::key_file("test-a.pair"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_seglc"));
+    cmd.arg("rebuild").arg(&c.dir).arg("--container").arg(f).arg("--policy").arg(p).arg("--root-key").arg(k).arg("--library").arg(&c.libs[0]);
+    cmd
+}
+fn expect(r: (Verdict, String), v: Verdict, parts: &[&str]) {
+    assert_eq!(r.0, v, "{}", r.1);
+    let first = match v {
+        Verdict::Identical => "identical",
+        Verdict::Different => "different",
+        Verdict::CannotCompare => "can't be compared",
+    };
+    assert_eq!(r.1.lines().next(), Some(first), "{}", r.1);
+    for p in parts {
+        assert!(r.1.contains(p), "{p}: {}", r.1);
+    }
+}
+fn flip(man: &mut Manifest, _: &mut Vec<PermissionEntry>, _: &mut Toolchain, pay: &mut Vec<u8>) {
+    let f = man.files.iter().find(|f| f.path.starts_with("builds/")).unwrap();
+    pay[(f.offset + f.size - 1) as usize] ^= 1;
+}
+
+#[test]
+fn rb1_identical() {
+    let c = rb_case();
+    let (app, m) = rb_app();
+    let tc = toolchain(m).unwrap();
+    let tools = tc.tools.unwrap();
+    assert!(!tools.ld.is_empty() && tools.ld_hash != [0; 64] && tools.runtime != [0; 64]);
+    let o = rb_cli(&c, app).output().unwrap();
+    let out = String::from_utf8(o.stdout).unwrap();
+    assert_eq!(o.status.code(), Some(0), "{out}{}", String::from_utf8_lossy(&o.stderr));
+    assert!(out.starts_with("identical\n") && out.contains("program sha3_512: "), "{out}");
+    // Nothing was written or started in the folder.
+    assert_eq!(fs::read_dir(&c.dir).unwrap().count(), 5);
+    let o = Command::new(env!("CARGO_BIN_EXE_seglc")).arg("rebuild").arg(&c.dir).output().unwrap();
+    assert_eq!(o.status.code(), Some(2));
+}
+
+#[test]
+fn rb2_to_rb5_differences() {
+    let app = &rb_app().0;
+    let c = rb_case();
+    let f = c.dir.join("app.segl");
+    let src = fs::read_to_string(&f).unwrap();
+    fs::write(&f, src.replace("\"x\"", "\"y\"")).unwrap();
+    let o = rb_cli(&c, app).output().unwrap();
+    assert_eq!(o.status.code(), Some(6));
+    expect(rb_run(&c, app), Verdict::Different, &["differs: source", "differs: program"]);
+    fs::write(&f, src.replace("assert", "assest")).unwrap();
+    expect(rb_run(&c, app), Verdict::Different, &["differs: source"]);
+    fs::write(&f, &src).unwrap();
+
+    fs::write(c.dir.join("assets/a.txt"), "other\n").unwrap();
+    let r = rb_run(&c, app);
+    assert!(!r.1.contains("differs: program"), "{}", r.1);
+    expect(r, Verdict::Different, &["differs: asset assets/a.txt"]);
+    fs::write(c.dir.join("assets/a.txt"), "asset\n").unwrap();
+
+    let other = small(2).sign("test-b");
+    fs::write(&c.libs[0], &other.bytes).unwrap();
+    expect(rb_run(&c, app), Verdict::Different, &["differs: library Small"]);
+    c.set_lock(&lock_text(&[other.dep.clone()]));
+    expect(rb_run(&c, app), Verdict::Different, &["differs: library Small", "differs: program"]);
+
+    let c = rb_case();
+    let r = rb_run(&c, &rb_other(&flip));
+    assert!(!r.1.contains("differs: source"), "{}", r.1);
+    expect(r, Verdict::Different, &["differs: program"]);
+}
+
+#[test]
+fn rb6_rb7_other_tools() {
+    let c = rb_case();
+    expect(rb_run(&c, &rb_other(&|_, _, t, _| t.segl = "0.0.1".into())), Verdict::Identical, &["seglc"]);
+    let app = rb_other(&|m, p, t, b| {
+        t.segl = "0.0.1".into();
+        flip(m, p, t, b);
+    });
+    expect(rb_run(&c, &app), Verdict::CannotCompare, &["seglc"]);
+    let o = rb_cli(&c, &app).output().unwrap();
+    assert_eq!(o.status.code(), Some(7));
+    let app = rb_other(&|m, p, t, b| {
+        t.tools.as_mut().unwrap().ld_hash = [7; 64];
+        flip(m, p, t, b);
+    });
+    expect(rb_run(&c, &app), Verdict::CannotCompare, &["ld"]);
+    expect(rb_run(&c, &rb_other(&|m, p, t, b| {
+        t.tools = None;
+        flip(m, p, t, b);
+    })), Verdict::CannotCompare, &["not recorded"]);
+
+    // Another linker on this computer.
+    let real = std::env::split_paths(&std::env::var_os("PATH").unwrap()).map(|p| p.join("ld")).find(|p| p.is_file()).unwrap();
+    let bin = c.t.0.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let ld = |more: &str| {
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(bin.join("ld"), format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo other ld 9; exit 0; }}\nexec {} \"$@\" {more}\n", real.display())).unwrap();
+        fs::set_permissions(bin.join("ld"), fs::Permissions::from_mode(0o755)).unwrap();
+        let o = rb_cli(&c, &rb_app().0).env("PATH", &bin).output().unwrap();
+        (o.status.code().unwrap(), String::from_utf8(o.stdout).unwrap())
+    };
+    let (code, out) = ld("");
+    assert!(code == 0 && out.contains("other ld 9"), "{out}");
+    let (code, out) = ld("--build-id=sha1");
+    assert!(code == 7 && out.contains("other ld 9"), "{out}");
+}
+
+#[test]
+fn rb8_changed_during_the_build() {
+    let c = rb_case();
+    let f = c.t.file("checked.sbx", &rb_app().0);
+    let r = rebuild_between(&c.dir, &f, &given(&c.libs), &|| fs::write(c.dir.join("assets/a.txt"), "late\n").unwrap());
+    expect((r.verdict, r.text), Verdict::CannotCompare, &["changed during"]);
+}
+
+#[test]
+fn rb9_independent_of_surroundings() {
+    let mut seen = vec![];
+    for (n, user, lang, tz, date) in [("one", "alice", "C", "UTC0", "2001-01-01"), ("second/deeper", "bob", "tr_TR.UTF-8", "JST-9", "2031-06-07")] {
+        let mut c = rb_case();
+        let top = c.t.0.join(n);
+        fs::create_dir_all(&top).unwrap();
+        let dir = top.join("app");
+        fs::rename(&c.dir, &dir).unwrap();
+        c.dir = dir;
+        for e in ["app.segl", "app.spec.segl", "segl.toml", "segl.lock", "assets/a.txt"] {
+            assert!(Command::new("touch").args(["-d", date]).arg(c.dir.join(e)).status().unwrap().success());
+        }
+        let tmp = top.join("tmp");
+        fs::create_dir(&tmp).unwrap();
+        let set = |cmd: &mut Command| {
+            cmd.env_clear().env("PATH", std::env::var_os("PATH").unwrap()).env("USER", user).env("LOGNAME", user).env("HOME", &top)
+                .env("LANG", lang).env("LC_ALL", lang).env("TZ", tz).env("TMPDIR", &tmp).env("SOURCE_DATE_EPOCH", "12345").env("GNUTARGET", "x").current_dir(&top);
+            let o = cmd.output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+            o.stdout
+        };
+        let result = set(&mut rb_cli(&c, &rb_app().0));
+        let mut b = Command::new(env!("CARGO_BIN_EXE_seglc"));
+        b.arg("build").arg(&c.dir).arg("--policy").arg(c.t.0.join("p.cbor")).arg("--root-key").arg(c.t.0.join("k.pair")).arg("--library").arg(&c.libs[0]);
+        set(&mut b);
+        assert_eq!(fs::read_dir(&tmp).unwrap().count(), 0);
+        seen.push((fs::read(c.dir.join("app")).unwrap(), fs::read(c.dir.join("app.build")).unwrap(), result));
+    }
+    assert!(seen[0] == seen[1]);
+}
+
+#[test]
+fn rb10_rb11_manifest_and_refusal() {
+    let c = rb_case();
+    let app = rb_other(&|_, p, _, _| p.insert(0, PermissionEntry { id: "console.read".into(), area: None }));
+    expect(rb_run(&c, &app), Verdict::Different, &["differs: permissions"]);
+    let mut bad = rb_app().0.clone();
+    let n = bad.len() - 1;
+    bad[n] ^= 1;
+    expect(rb_run(&c, &bad), Verdict::CannotCompare, &["L-HASH"]);
+    expect(rb_run(&c, &fs::read(&c.libs[0]).unwrap()), Verdict::CannotCompare, &[]);
+
+    let (_, m) = rb_app();
+    let i = m.windows(3).position(|w| w == b"bld").unwrap();
+    let mut odd = m.clone();
+    odd[i + 2] = b'x';
+    assert_eq!(parse_manifest(&odd, BuildKind::Test).unwrap_err(), segl_container::Error::Manifest);
+    let l = small(1).sign("test-b");
+    let (lm, _) = fixtures::parts(&l.bytes);
+    let man = parse_manifest(&lm, BuildKind::Test).unwrap();
+    let with = encode_manifest_tools(&man, &[], &[], man.source_hash, &toolchain(m).unwrap());
+    assert_eq!(parse_manifest(&with, BuildKind::Test).unwrap_err(), segl_container::Error::Manifest);
+}

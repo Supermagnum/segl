@@ -7,7 +7,7 @@ use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-pub const FORMAT: &str = "segl-build-2";
+pub const FORMAT: &str = "segl-build-3";
 pub const MAX_RECORD: u64 = 16384;
 const MAX_PLAIN: usize = 4096;
 /// `D13` and `N17`.
@@ -15,7 +15,7 @@ const MAX_PLAIN: usize = 4096;
 pub const MAX_DEPS: usize = 16;
 #[allow(dead_code)]
 pub const MAX_LOCK: u64 = 16384;
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 11] = [
     "format",
     "name",
     "version",
@@ -24,6 +24,9 @@ const KEYS: [&str; 8] = [
     "program_sha3_512",
     "seglc",
     "cranelift",
+    "runtime_sha3_512",
+    "ld",
+    "ld_sha3_512",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +38,9 @@ pub struct Record {
     pub program_sha3_512: String,
     pub seglc: String,
     pub cranelift: String,
+    pub runtime_sha3_512: String,
+    pub ld: String,
+    pub ld_sha3_512: String,
     pub deps: Vec<Dep>,
 }
 
@@ -59,12 +65,17 @@ pub fn semver(v: &str) -> bool {
         })
 }
 
+/// `N18`.
+pub fn ld_ok(v: &str) -> bool {
+    (1..=200).contains(&v.len()) && v.bytes().all(|b| (0x20..0x7f).contains(&b) && b != b'"' && b != b'\\')
+}
+
 fn digest(v: &str) -> bool {
     v.len() == 128 && v.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 impl Record {
-    fn values(&self) -> [&str; 8] {
+    fn values(&self) -> [&str; 11] {
         [
             FORMAT,
             &self.name,
@@ -74,6 +85,9 @@ impl Record {
             &self.program_sha3_512,
             &self.seglc,
             &self.cranelift,
+            &self.runtime_sha3_512,
+            &self.ld,
+            &self.ld_sha3_512,
         ]
     }
 
@@ -96,6 +110,9 @@ impl Record {
             digest(&self.program_sha3_512),
             semver(&self.seglc),
             semver(&self.cranelift),
+            digest(&self.runtime_sha3_512),
+            ld_ok(&self.ld),
+            digest(&self.ld_sha3_512),
         ];
         match ok.iter().position(|x| !x) {
             Some(i) => Err(format!("build record has a bad {}", KEYS[i])),
@@ -163,6 +180,9 @@ impl Record {
             program_sha3_512: v[5].clone(),
             seglc: v[6].clone(),
             cranelift: v[7].clone(),
+            runtime_sha3_512: v[8].clone(),
+            ld: v[9].clone(),
+            ld_sha3_512: v[10].clone(),
             deps,
         };
         r.check()?;

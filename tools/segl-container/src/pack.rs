@@ -489,6 +489,16 @@ fn dep_entries(deps: &[crate::build_record::Dep]) -> Vec<crate::manifest::DepEnt
 fn source(dir: &Path, stem: &str, kind: &str) -> Result<Source> {
     let no = |m: String| refusal("E1105", m);
     let tree = crate::build_record::tree(dir, stem).map_err(no)?;
+    source_of(tree, stem, kind)
+}
+
+fn source_of(tree: crate::build_record::Tree, stem: &str, kind: &str) -> Result<Source> {
+    let no = |m: String| refusal("E1105", m);
+    for n in ["segl.toml".to_string(), format!("{stem}.spec.segl"), format!("{stem}.segl")] {
+        if !tree.contains_key(&n) {
+            return refuse(format!("missing {n}"));
+        }
+    }
     let text = |n: &str| -> Result<&str> {
         std::str::from_utf8(&tree[n]).map_err(|_| no(format!("{n} is not UTF-8")))
     };
@@ -552,13 +562,28 @@ fn pack_library(dir: &Path, stem: &str) -> Result<PathBuf> {
 fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
     use crate::build_record as br;
     let bad = |m: String| refusal("E1101", m);
-    let other = |m: &str| Err(refusal("E1102", m));
-    let Source { tree, targets, name, version, profile, granted, deps } = source(dir, stem, "program")?;
-
+    let s = source(dir, stem, "program")?;
     let rec_bytes = br::read_plain(&dir.join(format!("{stem}.build")), br::MAX_RECORD)
         .map_err(|m| bad(format!("cannot read the build record: {m}")))?;
     let rec = br::Record::parse(&rec_bytes).map_err(bad)?;
     let program = br::read_plain(&dir.join(stem), crate::MAX_CONTAINER).map_err(bad)?;
+    let (bytes, payload) = program_parts(s, stem, rec, program)?;
+    finish(dir, &bytes, &payload)
+}
+
+/// The manifest and payload that packing this program would give (`J65`).
+pub fn program_in_memory(tree: crate::build_record::Tree, name: &str, record: &[u8], program: Vec<u8>) -> Result<(Vec<u8>, Vec<u8>)> {
+    let stem = t17_stem(name);
+    let s = source_of(tree, &stem, "program")?;
+    let rec = crate::build_record::Record::parse(record).map_err(|m| refusal("E1101", m))?;
+    program_parts(s, &stem, rec, program)
+}
+
+fn program_parts(s: Source, stem: &str, rec: crate::build_record::Record, program: Vec<u8>) -> Result<(Vec<u8>, Vec<u8>)> {
+    use crate::build_record as br;
+    use crate::manifest::{Toolchain, Tools};
+    let other = |m: &str| Err(refusal("E1102", m));
+    let Source { tree, targets, name, version, profile, granted, deps } = s;
     let source_hash = br::tree_hash(&tree);
     let want_version = format!("{}.{}.{}", version[0], version[1], version[2]);
     if rec.name != name {
@@ -600,13 +625,11 @@ fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
         unsafe_bridges: Vec::new(),
         source_hash,
     };
-    let bytes = crate::manifest::encode_manifest_deps(
-        &manifest,
-        &granted,
-        &dep_entries(&deps),
-        source_hash,
-        &rec.seglc,
-        &format!("cranelift {}", rec.cranelift),
-    );
-    finish(dir, &bytes, &payload)
+    let tc = Toolchain {
+        segl: rec.seglc,
+        backend: format!("cranelift {}", rec.cranelift),
+        tools: Some(Tools { runtime: br::unhex(&rec.runtime_sha3_512), ld: rec.ld, ld_hash: br::unhex(&rec.ld_sha3_512) }),
+    };
+    let bytes = crate::manifest::encode_manifest_tools(&manifest, &granted, &dep_entries(&deps), source_hash, &tc);
+    Ok((bytes, payload))
 }

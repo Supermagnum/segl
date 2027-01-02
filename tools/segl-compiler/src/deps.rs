@@ -60,7 +60,7 @@ impl Given {
     }
 }
 
-fn dep(d: &DepEntry) -> Dep {
+pub(crate) fn dep(d: &DepEntry) -> Dep {
     Dep { name: d.name.clone(), version: br::version_text(d.version), hash: br::hex(&d.hash), signer: upper(&d.signer) }
 }
 
@@ -226,7 +226,7 @@ fn cycle(libs: &BTreeMap<String, Lib>, n: &str, stack: &mut Vec<String>, done: &
     Ok(())
 }
 
-fn differ(a: &Dep, b: &Dep) -> String {
+pub(crate) fn differ(a: &Dep, b: &Dep) -> String {
     if a.version != b.version {
         format!("{} has version {} and not {}", a.name, a.version, b.version)
     } else if a.signer != b.signer {
@@ -306,6 +306,12 @@ fn read_lock(dir: &Path) -> R<Option<(Vec<u8>, Vec<Dep>)>> {
 
 /// Verifies every library and puts them in order.
 fn resolve(src: &Source, g: &Given, during: Option<&dyn Fn()>, between: &dyn Fn()) -> R<Graph> {
+    let bytes = read_all(src, g, during)?;
+    between();
+    resolve_bytes(src, g, &bytes)
+}
+
+fn read_all(src: &Source, g: &Given, during: Option<&dyn Fn()>) -> R<Vec<Vec<u8>>> {
     let uses = clauses(src)?;
     let here = src.spec_path.as_str();
     if uses.is_empty() {
@@ -322,10 +328,15 @@ fn resolve(src: &Source, g: &Given, during: Option<&dyn Fn()>, between: &dyn Fn(
     for f in &g.libraries {
         bytes.push(read_file_during(f, during).or_else(|e| no(format!("cannot read the library: {e}"), &f.display().to_string()))?);
     }
-    between();
+    Ok(bytes)
+}
+
+fn resolve_bytes(src: &Source, g: &Given, bytes: &[Vec<u8>]) -> R<Graph> {
+    let uses = clauses(src)?;
+    let here = src.spec_path.as_str();
     let reg = Registry::embedded().or_else(|e| no(e.to_string(), here))?;
     let mut libs = BTreeMap::new();
-    for (f, b) in g.libraries.iter().zip(&bytes) {
+    for (f, b) in g.libraries.iter().zip(bytes) {
         let (n, l) = open(f, b, g, &reg)?;
         if libs.contains_key(&n) {
             return no(format!("two files were given for library {n}"), &f.display().to_string());
@@ -387,10 +398,16 @@ pub fn compile_during(path: &Path, g: &Given, during: &dyn Fn()) -> R<Checked> {
 }
 
 fn compile_hooked(path: &Path, g: &Given, during: Option<&dyn Fn()>, between: &dyn Fn()) -> R<Checked> {
-    let mut src = load(path)?;
+    let src = load(path)?;
     let graph = resolve(&src, g, during, between)?;
     let file = src.dir.join("segl.lock").display().to_string();
-    let Some((bytes, locked)) = read_lock(&src.dir)? else {
+    let lock = read_lock(&src.dir)?;
+    locked_build(src, graph, lock, &file)
+}
+
+fn locked_build(mut src: Source, graph: Graph, lock: Option<(Vec<u8>, Vec<Dep>)>, file: &str) -> R<Checked> {
+    let file = file.to_string();
+    let Some((bytes, locked)) = lock else {
         return no("segl.lock is missing; run seglc lock", &file);
     };
     let found = sorted(&graph);
@@ -448,4 +465,53 @@ pub fn lock_showing(path: &Path, g: &Given, allow: &Relock) -> R<(PathBuf, Strin
     build(src, graph)?;
     crate::native::put(&dir, &out, text.as_bytes(), 0o644)?;
     Ok((out, shown))
+}
+
+/// Why a source tree in memory gave no program.
+pub(crate) enum Stop {
+    /// Verified libraries that do not fit (`J68`).
+    Libraries(Vec<String>),
+    Other(Vec<Error>),
+}
+impl From<Vec<Error>> for Stop {
+    fn from(e: Vec<Error>) -> Stop {
+        Stop::Other(e)
+    }
+}
+
+/// Compiles a source tree held in memory (`J65`).
+pub(crate) fn compile_tree(tree: &br::Tree, stem: &str, g: &Given) -> Result<Checked, Stop> {
+    let src = from_tree(tree, stem, Path::new(""))?;
+    let uses = clauses(&src)?;
+    if uses.is_empty() && g.libraries.is_empty() {
+        let c = crate::on_big_stack(move || crate::check::check_source(src))?;
+        return Ok(crate::finish(c)?);
+    }
+    let bytes = read_all(&src, g, None)?;
+    let lock = match tree.get("segl.lock") {
+        Some(b) => Some((b.clone(), br::parse_lock(b).or_else(|e| no(e, "segl.lock"))?)),
+        None => None,
+    };
+    if let Some((_, locked)) = &lock {
+        let reg = Registry::embedded().or_else(|e| no(e.to_string(), stem))?;
+        let mut odd = Vec::new();
+        for (f, b) in g.libraries.iter().zip(&bytes) {
+            let (n, l) = open(f, b, g, &reg)?;
+            match locked.iter().find(|d| d.name == n) {
+                Some(d) => {
+                    let signer = if l.signers.contains(&d.signer) { d.signer.clone() } else { l.signers.first().cloned().unwrap_or_default() };
+                    let now = Dep { name: n.clone(), version: l.version, hash: l.hash, signer };
+                    if now != *d {
+                        odd.push(format!("library {n}: {}", differ(&now, d)));
+                    }
+                }
+                None => odd.push(format!("library {n}: not in segl.lock")),
+            }
+        }
+        if !odd.is_empty() {
+            return Err(Stop::Libraries(odd));
+        }
+    }
+    let graph = resolve_bytes(&src, g, &bytes)?;
+    Ok(locked_build(src, graph, lock, "segl.lock")?)
 }

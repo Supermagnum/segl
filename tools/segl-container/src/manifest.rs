@@ -59,6 +59,25 @@ pub struct DepEntry {
 }
 
 pub fn encode_manifest_deps(m: &Manifest, permissions: &[PermissionEntry], deps: &[DepEntry], hash: [u8; 64], segl: &str, backend: &str) -> Vec<u8> {
+    encode_manifest_tools(m, permissions, deps, hash, &Toolchain { segl: segl.into(), backend: backend.into(), tools: None })
+}
+
+/// `toolchain` of a manifest (`N15`, `N18`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Toolchain {
+    pub segl: String,
+    pub backend: String,
+    pub tools: Option<Tools>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Tools {
+    pub runtime: [u8; 64],
+    pub ld: String,
+    pub ld_hash: [u8; 64],
+}
+
+pub fn encode_manifest_tools(m: &Manifest, permissions: &[PermissionEntry], deps: &[DepEntry], hash: [u8; 64], tc: &Toolchain) -> Vec<u8> {
     let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     pairs.push(text_pair("format", "segl-manifest-2"));
     pairs.push(text_pair("purpose", &m.purpose));
@@ -188,9 +207,19 @@ pub fn encode_manifest_deps(m: &Manifest, permissions: &[PermissionEntry], deps:
     }));
     pairs.push((text_key("toolchain"), {
         let mut tp = vec![
-            text_pair("backend", backend),
-            text_pair("segl", segl),
+            text_pair("backend", &tc.backend),
+            text_pair("segl", &tc.segl),
         ];
+        if let Some(t) = &tc.tools {
+            let digest = |k: &str, d: &[u8; 64]| {
+                let mut v = Vec::new();
+                encode_bytes(&mut v, d);
+                (text_key(k), v)
+            };
+            tp.push(digest("runtime_sha3_512", &t.runtime));
+            tp.push(text_pair("ld", &t.ld));
+            tp.push(digest("ld_sha3_512", &t.ld_hash));
+        }
         tp.sort_by(|a, b| a.0.cmp(&b.0));
         let mut inner = Vec::new();
         encode_map_header(&mut inner, tp.len() as u64);
@@ -283,7 +312,9 @@ pub fn parse_manifest(bytes: &[u8], kind: BuildKind) -> Result<Manifest> {
     }
     let mut source_hash = [0u8; 64];
     source_hash.copy_from_slice(source_hash_bytes);
-    check_toolchain(bytes, &keys)?;
+    if check_toolchain(bytes, &keys)? && kind_name != "program" {
+        return Err(Error::Manifest);
+    }
 
     if kind_name == "library" && !builds.is_empty() {
         return Err(Error::Manifest);
@@ -424,13 +455,36 @@ fn read_text_array(bytes: &[u8], keys: &[(String, usize)], name: &str) -> Result
     Ok(out)
 }
 
-fn check_toolchain(bytes: &[u8], keys: &[(String, usize)]) -> Result<()> {
+fn toolchain_keys(bytes: &[u8], keys: &[(String, usize)]) -> Result<Vec<(String, usize)>> {
     let pos = map_get(keys, "toolchain").ok_or(Error::Manifest)?;
     let mut dec = Decoder::new(bytes);
     dec.seek(pos)?;
     let inner = dec.map_start()?;
-    require_keys(&inner, &["segl", "backend"], &[])?;
-    Ok(())
+    require_keys(&inner, &["segl", "backend"], &["runtime_sha3_512", "ld", "ld_sha3_512"])?;
+    Ok(inner)
+}
+
+/// Whether the keys of `N18` are present.
+fn check_toolchain(bytes: &[u8], keys: &[(String, usize)]) -> Result<bool> {
+    Ok(read_tools(bytes, &toolchain_keys(bytes, keys)?)?.is_some())
+}
+
+fn read_tools(bytes: &[u8], inner: &[(String, usize)]) -> Result<Option<Tools>> {
+    if inner.len() == 2 {
+        return Ok(None);
+    }
+    let digest = |k: &str| -> Result<[u8; 64]> { read_digest(bytes, inner, k)?.try_into().map_err(|_| Error::Manifest) };
+    let ld = read_text(bytes, inner, "ld")?;
+    if !crate::build_record::ld_ok(&ld) {
+        return Err(Error::Manifest);
+    }
+    Ok(Some(Tools { runtime: digest("runtime_sha3_512")?, ld, ld_hash: digest("ld_sha3_512")? }))
+}
+
+pub fn toolchain(bytes: &[u8]) -> Result<Toolchain> {
+    let keys = Decoder::new(bytes).map_start().map_err(|_| Error::Manifest)?;
+    let inner = toolchain_keys(bytes, &keys)?;
+    Ok(Toolchain { segl: read_text(bytes, &inner, "segl")?, backend: read_text(bytes, &inner, "backend")?, tools: read_tools(bytes, &inner)? })
 }
 
 fn read_text_at(bytes: &[u8], pos: usize) -> Result<String> {

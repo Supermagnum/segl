@@ -24,6 +24,8 @@ pub mod native;
 mod own;
 mod parse;
 mod project;
+#[cfg(feature = "test-signing")]
+pub mod rebuild;
 mod recheck;
 pub mod sir;
 mod sircheck;

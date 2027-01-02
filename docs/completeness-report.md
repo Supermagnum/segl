@@ -130,7 +130,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | minor | `M20`, `M37` | Without bridges a program can only compare a secret. | Owner decision. | closed | `B91` |
 | minor | `M8`, `M41` | The timing of secret comparison was measured only briefly, which proves nothing, and copies can remain in registers and spill slots. | Human review. | open | `docs/ownership-review.md` |
 | minor | `D20` | Protected objects and traits do not cross the border between containers. | Owner decision. | closed | `B92` |
-| minor | `J60`, `J62` | Only a repeated build shows that a program holds the listed libraries. No tool does it in one step. | A command for repeated builds. | open | `H7` |
+| minor | `J60`, `J62` | Only a repeated build shows that a program holds the listed libraries. No tool does it in one step. | A command for repeated builds. | closed | `B95` |
 
 ## Rules without a test
 
@@ -144,6 +144,7 @@ Section 16.3 tests that are not stored:
 - `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
 - `P13-1`, `P14-1`, `P15-1`, `P34-2`: need services.
 - `A4-1`, `D4-1`, `D-1`, `LIB-1` to `LIB-16`, `LIB-18` to `LIB-21`: kept inside `tools/segl-compiler/tests/libraries.rs`. `LIB-17` is in `tests/suite.rs`.
+- `RB-1` to `RB-11`: kept inside `tools/segl-compiler/tests/libraries.rs`.
 - `A2-1`, `A3-1`: need other permissions or bridges.
 
 ## Owner decisions

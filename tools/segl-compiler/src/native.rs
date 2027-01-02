@@ -117,7 +117,37 @@ impl Drop for Scratch {
 
 fn link(prog: &Program, entries: &[Entry], runtime: &[u8]) -> Result<Vec<u8>, Vec<Error>> {
     let b = backend("linux-x86_64").ok_or_else(|| one(prog, INTERNAL, "no backend"))?;
-    link_with(&*b, prog, entries, runtime)
+    link_with(&*b, prog, entries, runtime, Path::new("ld"))
+}
+
+/// The linker found through `PATH` (`J16`).
+pub(crate) struct Linker {
+    path: PathBuf,
+    pub version: String,
+    pub hash: [u8; 64],
+}
+
+impl Linker {
+    pub fn find() -> Result<Linker, String> {
+        use std::os::unix::fs::PermissionsExt;
+        let paths = std::env::var_os("PATH").unwrap_or_default();
+        let found = std::env::split_paths(&paths)
+            .map(|d| d.join("ld"))
+            .find(|f| fs::metadata(f).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0))
+            .ok_or("cannot start the linker ld: not found")?;
+        let path = std::path::absolute(&found).map_err(|e| e.to_string())?;
+        let hash = build_record::sha3_512(&fs::read(&path).map_err(|e| format!("cannot read the linker ld: {e}"))?);
+        let o = Command::new(&path).arg("--version").env_clear().env("PATH", &paths).output().map_err(|e| format!("cannot start the linker ld: {e}"))?;
+        let text = String::from_utf8_lossy(&o.stdout);
+        let version = text.lines().next().unwrap_or("").trim().to_string();
+        if !o.status.success() || !build_record::ld_ok(&version) {
+            return Err("ld --version gave no usable version".into());
+        }
+        Ok(Linker { path, version, hash })
+    }
+    fn unchanged(&self) -> bool {
+        fs::read(&self.path).is_ok_and(|b| build_record::sha3_512(&b) == self.hash)
+    }
 }
 
 fn link_with(
@@ -125,6 +155,7 @@ fn link_with(
     prog: &Program,
     entries: &[Entry],
     runtime: &[u8],
+    ld: &Path,
 ) -> Result<Vec<u8>, Vec<Error>> {
     crate::check_sir(prog)?;
     let internal = |m: String| one(prog, INTERNAL, m);
@@ -144,7 +175,7 @@ fn link_with(
     fs::write(s.0.join("prog.o"), obj).map_err(io)?;
     let runtime = runtime_for(prog, std::ptr::eq(runtime, COUNTING));
     fs::write(s.0.join("rt.o"), runtime).map_err(io)?;
-    let o = Command::new("ld")
+    let o = Command::new(ld)
         .current_dir(&s.0)
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
@@ -188,7 +219,7 @@ pub fn link_tests(prog: &Program, entries: &[Entry], out: &Path) -> Result<(), V
 
 /// Like `link_tests`, and writes the name of each dropped variable to standard error.
 pub fn link_traced(prog: &Program, entries: &[Entry], out: &Path) -> Result<(), Vec<Error>> {
-    let bytes = link_with(&crate::codegen::Traced, prog, entries, COUNTING)?;
+    let bytes = link_with(&crate::codegen::Traced, prog, entries, COUNTING, Path::new("ld"))?;
     write_test(prog, &bytes, out)
 }
 
@@ -206,24 +237,7 @@ fn write_test(prog: &Program, bytes: &[u8], out: &Path) -> Result<(), Vec<Error>
 /// Builds the program of a checked folder and returns the path of the result.
 pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
     let prog = &c.program;
-    if c.targets.is_empty() {
-        return Err(one(prog, "", "build needs a folder with segl.toml"));
-    }
-    for t in &c.targets {
-        if backend(t).is_none() {
-            return Err(one(prog, "", format!("not supported yet: target {t}")));
-        }
-    }
-    let main = match (prog.kind, prog.main) {
-        (Kind::Program | Kind::Service, Some(m)) => m,
-        _ => {
-            return Err(one(
-                prog,
-                "",
-                "a library has no main and cannot be built as a program",
-            ))
-        }
-    };
+    entry(c)?;
     let stem = prog.name.to_ascii_lowercase();
     let out = c.dir.join(&stem);
     let rec_path = c.dir.join(format!("{stem}.build"));
@@ -234,15 +248,58 @@ pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
             return Err(one(prog, "", format!("{n} changed during the build")));
         }
     }
+    let (bytes, rec) = build_from(c, &tree)?;
+    let text = rec.text().map_err(|m| one(prog, "", m))?;
+    replaceable(&out, b"\x7fELF")?;
+    let magic = format!("format = \"{}\"\n", build_record::FORMAT);
+    // A record of a withdrawn format may also be replaced.
+    if replaceable(&rec_path, b"format = \"segl-build-1\"\n").is_err()
+        && replaceable(&rec_path, b"format = \"segl-build-2\"\n").is_err()
+    {
+        replaceable(&rec_path, magic.as_bytes())?;
+    }
+    put(&c.dir, &out, &bytes, 0o755)?;
+    put(&c.dir, &rec_path, text.as_bytes(), 0o644)?;
+    Ok(out)
+}
+
+fn entry(c: &Checked) -> Result<usize, Vec<Error>> {
+    let prog = &c.program;
+    if c.targets.is_empty() {
+        return Err(one(prog, "", "build needs a folder with segl.toml"));
+    }
+    for t in &c.targets {
+        if backend(t).is_none() {
+            return Err(one(prog, "", format!("not supported yet: target {t}")));
+        }
+    }
+    match (prog.kind, prog.main) {
+        (Kind::Program | Kind::Service, Some(m)) => Ok(m),
+        _ => Err(one(
+            prog,
+            "",
+            "a library has no main and cannot be built as a program",
+        )),
+    }
+}
+
+/// Builds in memory. Only the linker uses a private temporary folder.
+pub(crate) fn build_from(c: &Checked, tree: &build_record::Tree) -> Result<(Vec<u8>, build_record::Record), Vec<Error>> {
+    let prog = &c.program;
+    let main = entry(c)?;
     let b = backend("linux-x86_64").ok_or_else(|| one(prog, INTERNAL, "no backend"))?;
+    let ld = Linker::find().map_err(|m| one(prog, "", m))?;
     let mut rec = build_record::Record {
         name: prog.name.clone(),
         version: prog.version.clone(),
         target: b.target().into(),
-        source_hash: build_record::hex(&build_record::tree_hash(&tree)),
+        source_hash: build_record::hex(&build_record::tree_hash(tree)),
         program_sha3_512: "0".repeat(128),
         seglc: crate::VERSION.into(),
         cranelift: b.name().rsplit(' ').next().unwrap_or("").into(),
+        runtime_sha3_512: build_record::hex(&build_record::sha3_512(runtime_for(prog, false))),
+        ld: ld.version.clone(),
+        ld_sha3_512: build_record::hex(&ld.hash),
         deps: {
             let mut ds: Vec<build_record::Dep> = prog
                 .shared
@@ -264,18 +321,12 @@ pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
     rec.text().map_err(|m| one(prog, "", m))?;
     crate::check_sir(prog)?;
     crate::on_big_stack(|| crate::recheck(prog))?;
-    let bytes = link(prog, &[Entry(main)], RUNTIME)?;
-    rec.program_sha3_512 = build_record::hex(&build_record::sha3_512(&bytes));
-    let text = rec.text().map_err(|m| one(prog, "", m))?;
-    replaceable(&out, b"\x7fELF")?;
-    let magic = format!("format = \"{}\"\n", build_record::FORMAT);
-    // A record of the withdrawn first format may also be replaced.
-    if replaceable(&rec_path, b"format = \"segl-build-1\"\n").is_err() {
-        replaceable(&rec_path, magic.as_bytes())?;
+    let bytes = link_with(&*b, prog, &[Entry(main)], RUNTIME, &ld.path)?;
+    if !ld.unchanged() {
+        return Err(one(prog, "", "the linker ld changed during the build"));
     }
-    put(&c.dir, &out, &bytes, 0o755)?;
-    put(&c.dir, &rec_path, text.as_bytes(), 0o644)?;
-    Ok(out)
+    rec.program_sha3_512 = build_record::hex(&build_record::sha3_512(&bytes));
+    Ok((bytes, rec))
 }
 
 fn fail_at(out: &Path, m: String) -> Vec<Error> {

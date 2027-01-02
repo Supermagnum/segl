@@ -901,7 +901,9 @@ manifest = {
   "unsafe_bridges": [* name],
   "hardening_off":  [* tstr],
   "source_hash":    digest,
-  "toolchain":      { "segl": tstr, "backend": tstr }
+  "toolchain":      { "segl": tstr, "backend": tstr,
+                      ? "runtime_sha3_512": digest, ? "ld": tstr,
+                      ? "ld_sha3_512": digest }
 }
 
 name       = tstr .regexp "[A-Za-z][A-Za-z0-9_]{0,63}"
@@ -931,6 +933,7 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 - **N15.** `toolchain.backend` holds the name and version of the machine-code generator. A library pack that has no machine code writes `none`. A leftover `rustc` key is `L-MANIFEST`. Changes to this section stay drafts until two maintainers approve them (`Z3`).
 - **N16.** A container is identified by the SHA3-512 of its manifest bytes. No tool identifies a container by a hash of the whole file, because more than one valid signature section can exist for the same manifest.
 - **N17.** Each `dependency` entry has exactly the keys and types above. Entries are sorted by the bytes of `name`, names are unique and there are at most 16. Any other form is `L-MANIFEST`. For a program the list holds every library compiled into it, also indirect ones.
+- **N18.** `runtime_sha3_512`, `ld` and `ld_sha3_512` in `toolchain` appear all three or none, and only in the manifest of a program. `runtime_sha3_512` is the SHA3-512 of the runtime object linked into the program. `ld` is the first line that `ld --version` prints, 1 to 200 printable ASCII characters without `"` and `\`. `ld_sha3_512` is the SHA3-512 of that `ld` file. Any other form is `L-MANIFEST`. `segl-test pack` always writes them for a program (`J19`). A manifest without them is still accepted, and `seglc rebuild` treats its tools as unknown. These values are statements by the signer.
 
 ---
 
@@ -1756,6 +1759,7 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 | `segl build [--target T] [--accel gpu]` | Run stages 1 to 8 |
 | `seglc test` | Run `test` blocks and files in `tests/` |
 | `seglc lock <folder> --policy <p> --root-key <k> --library <file>... [--allow-new-signer <name>]... [--allow-downgrade <name>]...` | Test build only. Write `segl.lock` (`J57`) |
+| `seglc rebuild <folder> --container <file> --policy <p> --root-key <k> [--library <file>]...` | Test build only. Build again and compare with a container (section 14.11) |
 | `segl pack` | Create an unsigned `.sbx` with purpose `release` |
 | `segl manifest <file>` | Write out the bytes that the OpenPGP part signs (`K17`) for an external signing tool |
 | `segl sign <file> --key <key id> [--state <folder>]` | Test build only. Sign a test container with a listed test key |
@@ -1770,7 +1774,7 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 | `segl slot list <file>` | List unlock slots |
 | `segl slot remove <file> --slot <id> [--out <file>] [--force]` | Remove an unlock slot |
 
-Exit codes: 0 success, 1 compile or test failure or a failed program end, 2 wrong usage, 3 verification refused, 4 unlock failed, 5 internal error. With `--json`, results are written as one JSON object per line.
+Exit codes: 0 success, 1 compile or test failure or a failed program end, 2 wrong usage, 3 verification refused, 4 unlock failed, 5 internal error. `seglc rebuild` adds 6 and 7 (`J66`). With `--json`, results are written as one JSON object per line.
 
 - **J1.** `seglc new <name>` creates the layout in section 8.1 for a program, with `kind = "program"` and an empty `main`. `<name>` is the container name (`T17`). The project has `segl.toml` with the target `linux-x86_64`, a specification file with version `0.1.0` and `profile server`, a body file, and empty `tests/` and `assets/` folders. It has no `segl.lock` and no `bridges/`. An invalid name or an existing folder is exit code 1, and nothing is overwritten.
 - **J2.** `seglc build` without `--target` builds every target in `segl.toml`.
@@ -1876,7 +1880,7 @@ gpg --local-user <fingerprint> --digest-algo SHA512 --detach-sign --output openp
 This section is a draft. It uses only the manifest fields and limits of section 9.
 
 ```toml
-format = "segl-build-2"
+format = "segl-build-3"
 name = "First_Program"
 version = "1.0.0"
 target = "linux-x86_64"
@@ -1884,13 +1888,16 @@ source_hash = "<128 hex digits>"
 program_sha3_512 = "<128 hex digits>"
 seglc = "0.15.0"
 cranelift = "0.139.1"
+runtime_sha3_512 = "<128 hex digits>"
+ld = "GNU ld 2.42"
+ld_sha3_512 = "<128 hex digits>"
 ```
 
 - **J15.** `seglc build` writes the program as `<stem>` in the project folder and a build record as `<stem>.build` next to it. `<stem>` is the name `T17` gives. Neither file is part of the source tree (`N8`). An existing file at either path is replaced only when it looks like an earlier output.
-- **J16.** A build record is ASCII text of at most 4096 bytes, or 16384 bytes with the lines of `J59`. It has exactly the eight lines above, in that order, followed only by the lines of `J59`. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-2`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`) and `program_sha3_512` are SHA3-512 digests written as 128 lowercase hex digits.
+- **J16.** A build record is ASCII text of at most 4096 bytes, or 16384 bytes with the lines of `J59`. It has exactly the eleven lines above, in that order, followed only by the lines of `J59`. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-3`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`), `program_sha3_512`, `runtime_sha3_512` and `ld_sha3_512` are SHA3-512 digests written as 128 lowercase hex digits. `ld` follows `N18`. `seglc` finds `ld` through `PATH`, hashes that file and runs the same path. It refuses to build when `ld --version` gives no usable line or when the file changed while it ran.
 - **J17.** `seglc` refuses to build when a file it compiled differs from the source tree it hashes, or when that tree holds a symbolic link, a device or a path that breaks `N4`.
 - **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2, a code from `E1101` to `E1105` and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha3_512` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
-- **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `permissions` holds the `requires` clauses of the specification file, sorted by `id` and then `area`. Each such clause stands alone on one line in the form `requires console.write` or `requires storage.read(area => "name")`, with single spaces. `dependencies` follows `J59`. `unsafe_bridges` and `hardening_off` are empty. A program with any other `requires`, `bridge`, files under `bridges/` or a profile other than `server` is refused.
+- **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `runtime_sha3_512`, `ld` and `ld_sha3_512` are copied into `toolchain` (`N18`). `permissions` holds the `requires` clauses of the specification file, sorted by `id` and then `area`. Each such clause stands alone on one line in the form `requires console.write` or `requires storage.read(area => "name")`, with single spaces. `dependencies` follows `J59`. `unsafe_bridges` and `hardening_off` are empty. A program with any other `requires`, `bridge`, files under `bridges/` or a profile other than `server` is refused.
 - **J20.** A build record is not signed. It catches mistakes between building and packing. It does not prove that the program was built from the source.
 - **J21.** The release program `segl` does not pack programs. Services are not packed. `segl run` in the release program stays unsupported. Only `segl-test run` starts a program from a container (section 14.7).
 
@@ -1964,8 +1971,21 @@ This section is a draft for test builds only. It changes nothing in sections 9 t
 - **J59.** For each library in `segl.lock` the build record has one more line `dependency = "<name> <version> <manifest_sha3_512> <signer>"`, in the same order. `segl-test pack` refuses a record whose lines differ from `segl.lock` (`E1102`) and copies the list into `dependencies`. Each `use` clause stands alone on one line in the form `use Name 1.2 signed_by "<key identifier>"` and must fit its entry in `segl.lock`. A `use` without `segl.lock`, a `segl.lock` without `use` and a clause that does not fit are `E1105`.
 - **J60.** `verify` and `verify-source` add one line for each dependency with its name, version, manifest hash and signer. They then say that they cannot prove that the program was built from these libraries.
 - **J61.** `segl-test run` writes the same lines to standard error before it starts the program. `L26` applies.
-- **J62.** To check the list, get the source and the listed libraries, run `segl-test verify-source`, build again with the same `seglc` and linker (`H7`), pack the result and compare the payload hashes and `dependencies` of both manifests.
+- **J62.** To check the list, get the source and the listed libraries, run `segl-test verify-source`, build again with the same `seglc` and linker (`H7`), pack the result and compare the payload hashes and `dependencies` of both manifests. `seglc rebuild` does this in one step (section 14.11).
 - **J63.** SIR records for each function and type the container it comes from. Both ownership checks refuse a call of a private function of another container, access to a `private` type from outside, and a `Console` or `Storage` call without the permission of its own container.
+
+### 14.11 Rebuild check (draft)
+
+- **J64.** `seglc rebuild <folder> --container <file> --policy <p> --root-key <k> [--library <file>]...` answers whether a container holds exactly the program that the source gives. Only a test build of `seglc` has it. A missing or unknown option is exit code 2. The command never starts the program, neither the one in the container nor the one it builds, and it writes nothing in the source folder.
+- **J65.** The steps are: (1) read the container once and verify it as `segl verify` does, with target `linux-x86_64`; (2) read the source tree once into memory, as `verify-source` does (`L24`); (3) verify the libraries and compile that copy; (4) link in a private temporary folder that is removed afterwards; (5) make in memory the manifest and payload that `segl-test pack` would make; (6) compare; (7) read the source tree again.
+- **J66.** The first line on standard output is the result. `identical` is exit code 0, `different` is exit code 6 and `can't be compared` is exit code 7. Later lines give details. For `different` each differing part has a line that starts with `differs:`.
+- **J67.** The parts compared are the program byte for byte, `source_hash`, the libraries in `dependencies`, `permissions`, each asset, the tool versions in `toolchain`, and every other field of the manifest. `identical` requires that the whole manifest and payload equal those made in step 5, except for the case in `J69`.
+- **J68.** A `source_hash` that differs is `different`. The command goes on, so that it can name further parts. When a given library was verified but does not fit `segl.lock` or the `use` clause, that is `different`. When the source does not compile after a differing `source_hash`, the result stays `different`.
+- **J69.** The tools are the same when every value in `toolchain` equals the one of this build. When they are not, or `N18` values are missing, the command names the tools that differ. If the program is identical anyway and nothing else differs, the result is `identical`. If the program differs, or the source does not compile although `source_hash` matches, the result is `can't be compared`. A difference in `source_hash`, libraries, permissions, assets or another manifest field does not depend on the tools and stays `different`.
+- **J70.** The result is `can't be compared` when the container is refused, when it is not a program with exactly one build, when the source tree cannot be read, when a library is missing or refused, when the source or the build fails with matching `source_hash` and the same tools, and when the source tree read in step 7 differs from step 2. A change that is undone before step 7 has no effect, because only the first copy is used.
+- **J71.** The program, the build record and the result do not depend on the name or place of the folder, the user name, the time or the language settings. `seglc` runs `ld` with fixed relative file names and an environment that holds only `PATH`.
+- **J72.** `identical` shows that this `seglc`, this runtime and this `ld` make exactly the content of the container from this source and these libraries. It finds a program, asset, permission or library list that was changed before signing. It does not show that the source or the libraries are harmless. It does not find a changed or faulty compiler, runtime, linker or operating system that is used for both builds, because that gives the same wrong result twice. It does not find an old container offered again. `toolchain` is written by the signer, so a signer who records other tools can turn `different` into `can't be compared`.
+- **J73.** The check is stronger when a second person repeats it on another computer, with tools that person obtained and built independently, and with source and libraries obtained separately. Both compare the SHA3-512 of the program that the command prints. Agreement then rules out a change that exists on only one of the two computers.
 
 ---
 
@@ -2577,6 +2597,22 @@ These tests use `D10` to `D22` and section 14.10. `A4-1`, `D4-1` and `D-1` belon
 | LIB-19 | Listed library signed by a key outside the policy | Accepted with a warning. A revoked key is still `L-POLICY` |
 | LIB-20 | `seglc lock` adds a library for the first time | Version and key identifier are shown once |
 | LIB-21 | `verify` report on dependencies | States what was and was not checked |
+
+### 16.12 Rebuild check
+
+| ID | Case | Expected |
+|---|---|---|
+| RB-1 | Same source and libraries | `identical`, exit code 0 |
+| RB-2 | One character of the source changed | `different`, exit code 6, naming source and program |
+| RB-3 | Another library given | `different`, naming the library |
+| RB-4 | One asset changed | `different`, naming the asset |
+| RB-5 | Program replaced before signing | `different`, naming the program |
+| RB-6 | Another `seglc` version recorded | `can't be compared`, exit code 7, or `identical` when the program is identical |
+| RB-7 | Another `ld` recorded or used | `can't be compared`, or `identical` when the program is identical |
+| RB-8 | Source folder changed during the build | `can't be compared` |
+| RB-9 | Two folders with other user, time and language settings | Same program, record and result |
+| RB-10 | Permission added to the manifest, or a refused container | `different`, `can't be compared` |
+| RB-11 | Only some of the `N18` keys, or the keys in a library | `L-MANIFEST` |
 
 ---
 

@@ -201,10 +201,13 @@ fn build_record_has_every_field() {
             "source_hash",
             "program_sha3_512",
             "seglc",
-            "cranelift"
+            "cranelift",
+            "runtime_sha3_512",
+            "ld",
+            "ld_sha3_512"
         ]
     );
-    assert!(text.contains("format = \"segl-build-2\"\nname = \"First_Program\"\n"));
+    assert!(text.contains("format = \"segl-build-3\"\nname = \"First_Program\"\n"));
     assert!(text.contains(&format!("seglc = \"{}\"", segl_compiler::VERSION)));
     let prog = fs::read(t.file("first_program")).unwrap();
     assert!(text.contains(&format!("program_sha3_512 = \"{}\"", hex(&prog))));
@@ -334,6 +337,9 @@ fn other_mismatches_are_refused() {
         ("format", "x"),
         ("seglc", "a b"),
         ("cranelift", ""),
+        ("runtime_sha3_512", "00"),
+        ("ld", ""),
+        ("ld_sha3_512", "00"),
     ] {
         let t = Tmp::built();
         t.record(k, v);

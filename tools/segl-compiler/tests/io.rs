@@ -471,7 +471,14 @@ fn j19_pack_writes_permissions() {
         id: id.into(),
         area: a.map(String::from),
     };
-    let want = encode_manifest_with(
+    let tc = segl_container::manifest::toolchain(&m).unwrap();
+    assert!(tc.tools.is_some());
+    let tc = segl_container::manifest::Toolchain {
+        segl: segl_compiler::VERSION.into(),
+        backend: format!("cranelift {}", segl_compiler::native::backend("linux-x86_64").unwrap().name().trim_start_matches("cranelift ")),
+        tools: tc.tools,
+    };
+    let want = segl_container::manifest::encode_manifest_tools(
         &man,
         &[
             e("console.write", None),
@@ -479,15 +486,9 @@ fn j19_pack_writes_permissions() {
             e("storage.read", Some("b")),
             e("storage.write", Some("data")),
         ],
+        &[],
         man.source_hash,
-        segl_compiler::VERSION,
-        &format!(
-            "cranelift {}",
-            segl_compiler::native::backend("linux-x86_64")
-                .unwrap()
-                .name()
-                .trim_start_matches("cranelift ")
-        ),
+        &tc,
     );
     assert_eq!(m, want);
     for bad in [

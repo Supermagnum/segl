@@ -97,7 +97,7 @@ A library that wants to show text or use files must list the permission in its o
 
 The finished program's manifest lists every library inside it. `segl-test verify` and `segl-test run` show that list. If the trust policy has withdrawn the key of one of those libraries, both refuse the program with `L-POLICY`. If that key is not in your trust policy at all, both print a warning and go on. `verify` checks only the form of the list and whether a listed key was withdrawn. It does not look at the libraries themselves or at their signatures.
 
-`verify` cannot prove that the program was really built from the listed libraries. The list is a statement by whoever signed the program. To check it, get the source and the same libraries, build again with the same tools and compare the result (`J62`).
+`verify` cannot prove that the program was really built from the listed libraries. The list is a statement by whoever signed the program. To check it, get the source and the same libraries and run `seglc rebuild` (`J64`). It builds again and compares the result with the container.
 
 ## Comparison with Rust and Cargo
 
@@ -127,4 +127,4 @@ A valid signature shows that the holder of a key signed this content and that it
 - Traits cannot be used across the border between containers.
 - A `private` type in a library must be a record or an enum.
 
-The rules are `D1` to `D22`, `L27` and `J56` to `J63` in the [specification](../../SPECIFICATION.md). [The proposal](../proposals/libraries.md) explains the choices.
+The rules are `D1` to `D22`, `L27` and `J56` to `J73` in the [specification](../../SPECIFICATION.md). [The proposal](../proposals/libraries.md) explains the choices.

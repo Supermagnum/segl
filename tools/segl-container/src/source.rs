@@ -81,6 +81,15 @@ pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
     Ok(out)
 }
 
+/// Reads the source tree as `verify_source` does, without comparing the hash (`J65`).
+pub fn read_tree(folder: &Path, name: &str) -> Result<BTreeMap<String, Vec<u8>>> {
+    let stem = t17_stem(name);
+    check_n8_names(folder, &stem)?;
+    let mut source = BTreeMap::new();
+    collect_tree(folder, folder, &stem, &mut source, &mut Vec::new())?;
+    Ok(source)
+}
+
 fn library_diffs(manifest: &Manifest, files: &[(String, Vec<u8>)]) -> String {
     let mut expected = BTreeMap::new();
     for file in &manifest.files {
