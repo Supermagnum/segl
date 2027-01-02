@@ -4,19 +4,19 @@ container body Test
 
    type Door is enum
       Open
-      Closed
+      Timeout
    end
    channel capacity: Channel_Error capacity 1
    test "t" is
-      let d := Closed
-      let e: Channel_Error := Closed
+      let d := Timeout
+      let e: Channel_Error := Timeout
       assert(capacity.send(e, 0ms).is_ok())
       match capacity.receive(0ms) is
-         when Ok(Closed) => ()
+         when Ok(Timeout) => ()
          when _ => assert(false)
       end
       match d is
-         when Closed => ()
+         when Timeout => ()
          when Open => assert(false)
       end
    end

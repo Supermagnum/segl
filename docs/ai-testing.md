@@ -2,7 +2,7 @@
 
 This page tells AI tools such as Cursor and Claude how to plan, write and judge leak tests, tests of illegal operations, and fuzzing. It is text only. It is not a fuzzer.
 
-`seglc` exists in part. Tests that need services, channels between containers, `Secret<T>` or other unsupported features cannot run yet. The container tool can be tested today.
+`seglc` exists in part. Tests that need services, `Secret<T>` or other unsupported features cannot run yet. The container tool can be tested today.
 
 ## 1. Status and permission
 
@@ -16,7 +16,7 @@ Test only code and containers that belong to the project, on a local machine or 
 |---|---|
 | Container pack, sign, attach, verify and verify-source | Yes. Use `tools/segl-container` and the published test keys. |
 | Segl lexer, parser, type checker, SIR and machine code | Yes, with `tools/segl-compiler`. Machine code exists for `linux-x86_64` only. |
-| Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks and channels inside one program are supported. `Secret<T>` and channels between containers are not. |
+| Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks and channels inside one program are supported. `Secret<T>` and service calls are not. |
 | Test loader and sandbox | Yes, for test programs without permissions on `linux-x86_64`. Use `tools/segl-loader` and `segl-test run`. |
 | Sealed containers, release loaders and bridges | No. Those parts are not built. |
 
@@ -166,7 +166,7 @@ This repository has no fuzzer. Do not write, generate, install or run one unless
 | Parser | Segl source | Never crash or hang. Report a syntax error. | Now, with `seglc` |
 | Type checker | Parsed source | Never crash or hang. Report the listed error code. | Now, with `seglc` |
 | SIR and machine code | Checked Segl | Segl source has no `unsafe` (`M6`). The same input gives the same SIR and the same machine code (`V6`). | Now, with `seglc` |
-| Channel messages | CBOR bytes | Refuse a bad message. Do not fault the process for a decode error (`P13`). | After services are supported |
+| Service messages | CBOR bytes | Refuse a bad message. Do not fault the process for a decode error (`P13`). | After services are supported |
 | Sealed container header | Sealed bytes | Refuse a bad header with `L-SEAL`. Never crash or hang. | After sealing is built |
 | CPU compared with GPU output | Same compiler input | CPU and GPU give identical files and errors (`GA2`). | After GPU compiling exists |
 

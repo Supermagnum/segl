@@ -58,3 +58,15 @@ RUSTFLAGS="--remap-path-prefix=$root=/segl --remap-path-prefix=$HOME/.cargo=/car
 With these flags both builds gave `ee14e88ae9cd11b15806e5e1dbfd2a96beb68495aa2176baf9658c05e1f28fa4`. Building in the same fixed path on both machines is another way.
 
 On two different machines, the system linker and C library used to link `seglc` would also have to match. That was not tried. A release build should fix these flags and tools in a build script or image.
+
+## Comparison for 0.11.0
+
+`seglc` from commit `4c18518` was built the same way, in two folders on one computer. No virtual machine was used.
+
+| Build | SHA-256 of `seglc` |
+|---|---|
+| One folder, plain | `2111f9688f508925286b6b0a40fede4100f42b19fde9fdfc2e14612d9d8e8bfd` |
+| Other folder, plain | `e4b773303b8964731258f936fedd7f011548041e77430267630be467f21c3598` |
+| Both folders, with the `--remap-path-prefix` flags above | `b5ddb273a86b5acefa901857ae9b3372fbf38fdcd628c5f2ac3d08530d8c76f5` |
+
+As before, the plain builds differ and the remapped builds are equal. The cause of the difference was not examined again.

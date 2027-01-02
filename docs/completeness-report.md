@@ -22,7 +22,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | 6. Lexer and parser | Yes. | Yes for parse of current examples. | A lexer and parser exist. Examples and complete specification examples parse. |
 | 7. Names, types, ranges, SIR, ownership and contracts | Yes. | No | Names, types, ranges, SIR, ownership and contracts are built. Contract tests `C1-1`, `C1-2`, `C3-1`, `C4-1` and `C5-1` pass. `C6` (`E0404`) is checked with `seglc check --previous`. Run and fault tests pass in the interpreter. |
 | 8. Machine code for `linux-x86_64` | Yes. | Yes for supported features | Interpreter and native results agree for every stored test. See `docs/compiler-results.md`. |
-| 9. Tasks, protected objects and channels | Yes. | No | Built for one program in the `server` profile. Tests for services, channels between containers and the `embedded` profile are missing. |
+| 9. Tasks, protected objects and channels | Yes. | No | Built for one program in the `server` profile. Tests for services and the `embedded` profile are missing. |
 | 10. Bridges | Only after loaders exist. | No | Bridge interfaces are a proposal only. |
 | 11. GPU acceleration | Yes. | No | GPU threshold waits for the owner. |
 
@@ -35,7 +35,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | blocker | 8.1, D2 | `segl.toml` and `segl.lock` formats. | Already defined. | closed | 8.5 |
 | blocker | 5, 16.2, examples | Program start and end. | Already defined. | closed | 8.4 |
 | blocker | 5.3, 5.4, T4, T6, F1, P4, P5, C4 | Built-in names. | Define remaining names from the decisions. | partly closed | 5.5. `Usb_Error` waits for the bridge proposal. |
-| blocker | M1, C4, P1 | `Copy`, comparison, printing and channel types. | Apply decisions 5 and 6. | closed | `M12` to `M16`, `T24`, `P16`, `P17` |
+| blocker | M1, C4, P1 | `Copy`, comparison, printing and channel types. | Apply decisions 5 and 6. | closed | `M12` to `M16`, `T24`, `P16` |
 | blocker | 8.3, 13.2, build step 2 | Linux sandbox rules. | Owner decision on the proposal. | partly closed | Accepted and built for test programs without permissions (14.7). Programs with permissions wait. `docs/proposals/linux-sandbox.md` |
 | major | 14.7 | The test sandbox has had no independent review and has no limit on processor time. | Human review. | open | `docs/proposals/linux-sandbox.md` |
 | blocker | 9.3 N6, D3, N7 | Source tree and library payload. | Already defined. | closed | `N8`, `N9` |
@@ -44,7 +44,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | blocker | 12.3, 12.4, U6 | Sealed encodings. | Apply decisions 14 and 15. | partly closed | `E10`, `E11`, `U6`. `presence_key` byte form waits. |
 | blocker | 16.4 S-2 | Two error codes. | Already defined. | closed | `L14` |
 | blocker | 13.1, build step 10 | Bridge interfaces and shared tests. | Owner decision on the proposal. | waiting for a decision | `docs/proposals/bridges.md` |
-| blocker | 7, between containers | CBOR and service messages. | Channel types now match decision 6. | closed | `P13` to `P17` |
+| blocker | 7, between containers | CBOR and service messages. | Channel types now match decision 6. | partly closed | `P13` to `P15`. With `P17` withdrawn, no rule lists the types a service call may carry (`Q45`). |
 | major | 3.1 | Character classes. | Already defined. | closed | 3.1 |
 | major | 3.1, 3.3 | Lexer match rules. | Already defined. | closed | `X6` to `X8` |
 | major | 4, 7, 13.1, 16 | Fragment examples. | Mark fragments and the wrap rule. | closed | 5.4, 7, 8.4, 13.1 |
@@ -110,7 +110,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 6.1 | The ownership checker and the second SIR check have had no independent review. | Human review. | open | `docs/ownership-review.md` |
 | minor | 14.3 | Compiler limits and refused packing have no error codes. | Owner decision. | closed | `E1001` to `E1105`, `B42` |
 | major | `P4`, `P9` | A task could not receive a channel end. | Declare channels at container level. | closed | `P4`, `P19` to `P22`, `B46` |
-| major | `P17` | No form declares a channel between containers. | Owner decision. | waiting for a decision | `Q44` |
+| major | `P17` | No form declares a channel between containers. | Owner decision. | closed | `P33`, `B50` |
 | major | 7 | The locks and channels in `tools/segl-rt` have had no independent review. Tests do not prove that there are no race conditions. | Human review. | open | `docs/ownership-review.md` |
 | minor | `J30` | The loader cannot check that a program with tasks forbids further threads before `main`. | Find a way to enforce it from outside. | open | `docs/proposals/linux-sandbox.md` |
 
@@ -123,7 +123,7 @@ Section 16.3 tests that are not stored:
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
 - `M8-1`: deferred in the specification.
 - `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
-- `P13-1`, `P14-1`, `P15-1`, `P17-1`, `P17-2`, `P18-1` to `P18-3`: need services or channels between containers.
+- `P13-1`, `P14-1`, `P15-1`: need services.
 - `A2-1`, `A3-1`, `A4-1`, `D4-1`: need permissions, bridges or dependencies.
 
 ## Owner decisions
@@ -144,7 +144,7 @@ Used in 0.10.0: `--previous` for `C6`, `len` on `str`, the rules for `str`, slic
 
 Waiting from 0.9.0: the linker (`Q34`).
 
-Used in 0.11.0: acceptance of `V91` to `V128`, generic `impl` blocks, error codes for limits and refused packing, `seglc new`, a second SIR check, the test sandbox, declared channels, and tasks (`B40` to `B47`). `V129` to `V155` wait for the owner (`Q43`).
+Used in 0.11.0: acceptance of `V91` to `V128`, generic `impl` blocks, error codes for limits and refused packing, `seglc new`, a second SIR check, the test sandbox, declared channels, and tasks (`B40` to `B47`). `V129` to `V155` are accepted (`B49`).
 
 ## Gaps found by the porting guides
 

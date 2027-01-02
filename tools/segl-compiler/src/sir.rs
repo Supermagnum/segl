@@ -403,7 +403,7 @@ pub struct Channel {
 
 pub const MAX_CAPACITY: u64 = 65536;
 pub const MAX_CHANNEL_BYTES: u64 = 16 << 20;
-pub const CHANNEL_ERRORS: [&str; 4] = ["Timeout", "Closed", "Too_Large", "Invalid_Message"];
+pub const CHANNEL_ERRORS: [&str; 1] = ["Timeout"];
 
 /// A task, started before `main`.
 #[derive(Clone, Debug, Eq, PartialEq)]

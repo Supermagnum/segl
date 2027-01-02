@@ -73,7 +73,7 @@ The fingerprint belongs to `test-a`. `sign` writes a separate signature, and `at
   --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pub.asc
 ```
 
-The answer starts with `accepted`. The lines after it name the checks that were not done. The stored test policy allows only the container name `First_Program`.
+The answer starts with `accepted`. The lines after it name the checks that were not done. The stored test policy allows only the container names `First_Program` and `Two_Tasks`.
 
 ## 7. Check the source
 
@@ -116,7 +116,7 @@ The result is `L-SOURCE` and exit code 3. The release program `segl` refuses thi
 
 Each `test` block runs in the place of `main`, with both tasks started again (`P29`). The interpreter runs the tasks in one fixed order.
 
-You can build, pack and sign a copy of this folder as in steps 2 to 5. The stored test policy allows only the name `First_Program`, so `verify` and `run` refuse this container with `L-POLICY`. `RUN-11` and `RUN-13` in `tools/segl-compiler/tests/loader.rs` start programs with tasks and channels in the sandbox.
+You can also build, pack, sign and start a copy of this folder as in steps 2 to 8. Use `two_tasks` in place of `first_program`. The stored test policy allows this container too.
 
 ## What this does not do
 

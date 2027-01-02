@@ -1,0 +1,9 @@
+-- test: P18-4
+-- expect: compile-fail
+-- error: E0101 at 7:29
+container body Test
+
+   fn f() is
+      let e := Channel_Error.Closed
+   end
+end

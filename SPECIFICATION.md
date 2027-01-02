@@ -488,7 +488,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `Result<T, E>` | `Ok(T)` or `Err(E)` | Success or expected failure | Unused `Result` is `E0204` | `T13` |
 | `Range_Error` | Type with no fields | Error of `try_from` | None | `T6` |
 | `Secret<T>` | `Secret.new(x)` | Takes ownership of `x` and wipes on drop | `Secret.new` of a named `Copy` variable is `E0304`. No function returns the content | `M8`, `M20` |
-| `Channel_Error` | `Timeout`, `Closed`, `Too_Large`, `Invalid_Message` | Error of `send` and `receive` | `Closed`, `Too_Large` and `Invalid_Message` occur only between containers | `P5` |
+| `Channel_Error` | `Timeout` | Error of `send` and `receive` | None | `P5` |
 
 `Some`, `None`, `Ok` and `Err` are constructors. `Some(x)` has type `Option<T>` when `x` has type `T`. `Ok(x)` and `Err(e)` need the other type argument from context. A missing context is `E0201`. There is no default error type.
 
@@ -503,8 +503,8 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `checked_add` | `fn checked_add(a: T, b: T) -> Option<T>` | Integer add | `None` on overflow | `T4` |
 | `is_ok` | `fn is_ok(&self) -> bool` on `Result<T, E>` | True for `Ok` | None | examples |
 | `is_err` | `fn is_err(&self) -> bool` on `Result<T, E>` | True for `Err` | None | examples |
-| `send` | `<Name>.send(value: T, timeout: Duration) -> Result<(), Channel_Error>` on a declared channel | Moves one value into the channel or waits up to `timeout`. After a timeout the value is dropped | `Timeout`. Between containers also `Closed`, `Too_Large` or `Invalid_Message` | `P5`, `P20` |
-| `receive` | `<Name>.receive(timeout: Duration) -> Result<T, Channel_Error>` on a declared channel | Receives one value or waits up to `timeout` | `Timeout`. Between containers also `Closed`, `Too_Large` or `Invalid_Message` | `P5`, `P20` |
+| `send` | `<Name>.send(value: T, timeout: Duration) -> Result<(), Channel_Error>` on a declared channel | Moves one value into the channel or waits up to `timeout`. After a timeout the value is dropped | `Timeout` | `P5`, `P20` |
+| `receive` | `<Name>.receive(timeout: Duration) -> Result<T, Channel_Error>` on a declared channel | Receives one value or waits up to `timeout` | `Timeout` | `P5`, `P20` |
 | `Secret.new` | `fn new(x: T) -> Secret<T>` | Takes ownership of `x` | Named `Copy` variable is `E0304` | `M20` |
 | `old` | `old(x)` in `post` only | Value of `x` on entry | `x` MUST be `Copy`. Otherwise `E0403` | `C4` |
 | `result` | Name in `post` only | Return value | Use outside `post` is `E0101` | `C4` |
@@ -523,7 +523,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 
 `T` in `wrapping_add` and `checked_add` is an integer type. The same two names exist for subtraction, multiplication and division, because `T4` allows similar functions. `wrapping_div` and `checked_div` treat a zero divisor as `F-DIVZERO`.
 
-`Channel_Error` variants are `Timeout`, `Closed`, `Too_Large` and `Invalid_Message`.
+The only `Channel_Error` variant is `Timeout`.
 
 `Usb_Error` appears in the USB bridge example. Its variants wait for the owner. See `docs/proposals/bridges.md`.
 
@@ -639,14 +639,14 @@ end
 
 These rules prevent data races. They don't prevent every deadlock, because two tasks can wait for each other until their timeouts expire.
 
-Between containers, channels carry deterministic CBOR (RFC 8949, section 4.2.1), with a maximum of 64 KiB per message unless the service's specification sets another limit. The receiver checks every range type while decoding, and a value out of range is an error rather than a fault. The transport is Xous messages on Xous and Unix sockets on Linux.
+Between containers, service calls carry deterministic CBOR (RFC 8949, section 4.2.1), with a maximum of 64 KiB per message unless the service's specification sets another limit. The receiver checks every range type while decoding, and a value out of range is an error rather than a fault. The transport is Xous messages on Xous and Unix sockets on Linux.
 
 - **P13.** A service specification sets another message limit with `const Message_Limit: usize := N` where `N` is at most 1,048,576. If that constant is absent, the limit is 64 KiB.
 - **P14.** Integers and `bool` use CBOR integers and booleans. `str` and `String` use CBOR text. Arrays, slices and `Vec<T>` use CBOR arrays. A record uses a CBOR map whose keys are field names. An enum without fields is the variant name as text. An enum with fields is a map with one key, the variant name. `Option` is `null` or the value. `Result` is a map with key `Ok` or `Err`. A range type is encoded as its base integer. A receiver MUST refuse any other encoding.
 - **P15.** A service call is a CBOR map with keys `"fn"` (text) and `"args"` (array). The reply is a map with key `"ok"` or `"err"`.
 - **P16.** Inside a container, a channel can carry any owned value without references. A type that holds a reference is `E0201`.
-- **P17.** Between containers, a channel can carry `bool`, numbers, range and fixed-point types, `String`, and arrays, `Vec`, `Option`, `Result`, records and enums made of these. It cannot carry `Secret`, references or `Instant`. Such a type is `E0201`.
-- **P18.** `Channel_Error` is `Timeout`, `Closed`, `Too_Large` or `Invalid_Message`. Inside a container a channel is never closed, so `Closed`, `Too_Large` and `Invalid_Message` occur only between containers.
+- **P17.** Withdrawn. Not reused.
+- **P18.** `Channel_Error` has one variant, `Timeout`. A channel is never closed. The variants `Closed`, `Too_Large` and `Invalid_Message` are withdrawn.
 - **P19.** The function `channel(n)` and the types `Sender<T>` and `Receiver<T>` are withdrawn from version 1.
 - **P20.** `<Name>.send(value, timeout)` and `<Name>.receive(timeout)` work from `main`, from every task and from functions they call. `send` moves the value. After a timeout the value is dropped.
 - **P21.** Protected objects and channels are created before any task starts. The start value of each field of a protected object MUST be a constant. Any other start value is `E0201`.
@@ -661,6 +661,7 @@ Between containers, channels carry deterministic CBOR (RFC 8949, section 4.2.1),
 - **P30.** A channel hands out messages in the order they were sent. `send` and `receive` succeed at once when they can, also with a timeout of 0. Otherwise they wait up to the timeout. The order in which waiting tasks are served is not specified. A capacity below 1 is `E0202`. `seglc` accepts a capacity of at most 65536 and at most 16 MiB for all channels together (`E1003`). A channel is neither a value nor a type (`E0201`).
 - **P31.** In `select`, each `when` is `<Name>.receive()` without arguments, because `within` gives the one timeout. A `receive` with arguments there is `E0201`. `within` takes a `Duration`. The pattern binds the received value of type `T` and must cover every case (`E0203`). Without a pattern the value is dropped. When several channels hold a message, the first `when` in the source is taken. If none arrives within the timeout, the `within` branch runs.
 - **P32.** `Channel_Error` is `Copy`. A program may declare a variant with the same name as one of its variants. The expected type then decides, and without one the program's own variant is meant. `Channel_Error.Timeout` always names the built-in variant.
+- **P33.** Version 1 has no channels between containers. Containers communicate only through service calls (`P13` to `P15`).
 
 ---
 
@@ -1843,8 +1844,8 @@ end
 | G13-1 | Slice `a[2 .. 1]` of a 4-element array | Empty slice, `run-pass` |
 | G13-2 | Slice `a[0 .. 4]` of a 4-element array | `F-BOUNDS` |
 | P16-1 | `channel C: &i32 capacity 1` | `E0201` |
-| P17-1 | Inter-container channel of `Secret<i32>` | `E0201` |
-| P18-1 | `receive` on an inter-container channel whose other side is gone | `Err(Closed)` |
+| P17-1 | Withdrawn. Not reused | None |
+| P18-1 | Withdrawn. Not reused | None |
 | Y2-1 | `Secret.new(1)` from a literal | `compile-pass` |
 | T21-3 | `let p: Percent := 101` | `E0202` |
 | T23-1 | Layout record with field `n` at bits `0 .. 7`, store 5, read `n` | Read value 5, `run-pass` |
@@ -1855,9 +1856,9 @@ end
 | M20-1 | `Secret.new(x)` where `x` is a named `i32` | `E0304` |
 | M21-1 | `impl` of a trait named `Display` | `E0101` |
 | P16-2 | `channel C: i32 capacity 1` inside one container | `compile-pass` |
-| P17-2 | Service function that sends a `String` to another container | `compile-pass` |
-| P18-2 | Inter-container message larger than the limit | `Err(Too_Large)` |
-| P18-3 | Inter-container bytes that are not valid CBOR | `Err(Invalid_Message)` |
+| P17-2 | Withdrawn. Not reused | None |
+| P18-2 | Withdrawn. Not reused | None |
+| P18-3 | Withdrawn. Not reused | None |
 | G14-1 | Index a 4-element array with a value of `type Ix is range 0 .. 3` equal to 2 | The element, `run-pass` |
 | G14-2 | Index an array with `i32` value `-1` | `F-BOUNDS` |
 | G14-3 | Index a 4-element array with `usize` value 4 | `F-BOUNDS` |
@@ -1890,6 +1891,7 @@ end
 | M30-1 | Record field whose type is `&i32` | `E0201` |
 | M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
 | M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
+| P18-4 | `Channel_Error.Closed` | `E0101` |
 | P20-1 | Send and receive between two tasks | `run-pass` |
 | P20-2 | Use a value after `send` | `E0301` |
 | P30-1 | `send` on a full channel and `receive` on an empty one | `Err(Timeout)`, `run-pass` |
@@ -2107,6 +2109,7 @@ These tests use the rules in section 14.7.
 | RUN-11 | Program with tasks and `loop every` | Exit code 0 |
 | RUN-12 | Program with the task note creates a process, or a program without the note creates a thread | Ended by the sandbox |
 | RUN-13 | Tasks exchange messages through a channel and `select` | Exit code 0 |
+| RUN-14 | `examples/two_tasks` with the stored test policy | Exit code 0 |
 
 ---
 

@@ -6,4 +6,4 @@ They are named `SEGL TEST KEY - DO NOT TRUST`. They must never be trusted. They 
 
 A test build accepts them only for containers marked `test`. A release build refuses them.
 
-`test-policy.cbor` and `test-policy.cbor.sig` are a test policy signed with `test-a`. It allows `test-a` to sign the container `First_Program`. See `docs/first-program.md`.
+`test-policy.cbor` and `test-policy.cbor.sig` are a test policy signed with `test-a`. It allows `test-a` to sign the containers `First_Program` and `Two_Tasks`. See `docs/first-program.md`.

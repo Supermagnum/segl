@@ -184,6 +184,9 @@ fn withdrawn_channel_forms_are_unknown() {
         func("let c := channel(4)"),
         body("fn f(s: Sender<i32>) is\nend"),
         body("fn f(s: Receiver<i32>) is\nend"),
+        func("let c := Channel_Error.Closed"),
+        func("let c := Channel_Error.Too_Large"),
+        func("let c := Channel_Error.Invalid_Message"),
     ] {
         assert_eq!(check(&src).expect_err(&src)[0].code, "E0101", "{src}");
     }

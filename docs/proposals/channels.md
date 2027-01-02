@@ -20,7 +20,7 @@ channel Readings: i32 capacity 8
 - `<Name>.send(value, timeout)` and `<Name>.receive(timeout)` work from `main` and from every task.
 - `send` moves the value. After a timeout the value is dropped.
 - The function `channel`, `Sender<T>` and `Receiver<T>` are withdrawn from version 1.
-- Inside a container a channel is never closed. `Closed` occurs only between containers.
+- Inside a container a channel is never closed. `Closed` was later withdrawn (`P18`).
 - Protected objects and channels are created before any task starts. Their start values must be constants.
 
 ## Why this form
@@ -35,6 +35,6 @@ channel Readings: i32 capacity 8
 - Any code in the container that is not inside a protected object or a contract can send and receive. The compiler does not limit which task sends.
 - A value given to `send` is lost when the send times out.
 
-## Left open
+## Between containers
 
-How a channel between containers is declared. The specification has no form for it.
+Version 1 has no channels between containers. Containers communicate only through service calls (`P33`).

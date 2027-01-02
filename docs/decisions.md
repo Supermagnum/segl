@@ -29,10 +29,10 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 |---|---|---|---|
 | L1 | Integer literal takes the expected type if it fits. Otherwise `E0202`. With no expected type it is `i32`. The literal takes that type directly. `T6` still holds. | 5.2 `T21`, 16.3 | Used in the draft |
 | L2 | Every container must state its profile. Missing profile is `E0208`. Single-file tests may omit it and use `server`. | 4.1, 5.2 `T22`, 8.5 `D8`, 16.2 | Used in the draft |
-| L3 | `Channel_Error` is `Timeout`, `Closed`, `Too_Large`, `Invalid_Message`. Last two only between containers. | 5.5, 7 `P18` | Used in the draft |
+| L3 | `Channel_Error` is `Timeout`, `Closed`, `Too_Large`, `Invalid_Message`. Last two only between containers. | 5.5, 7 `P18` | Replaced by `B50` |
 | L4 | `Secret.new(x)` takes ownership. Named `Copy` variable is `E0304`. No function returns the content. Only bridges that accept `&Secret<T>` can use it. | 5.5, 6.1 `M20` | Used in the draft |
 | L5 | Version 1 has no printing and no printing trait. `M8-1` is deferred. `M8-2` tests another part of `M8`. | 5.2 `T24`, 6.1 `M21`, 16.3 | Used in the draft |
-| L6 | Channel types inside a container and between containers. | 7 `P16`, `P17` | Used in the draft |
+| L6 | Channel types inside a container and between containers. | 7 `P16`, `P17` | Used inside a container. `B50` replaces the rest |
 | L7 | `?` on `Result` or `Option` with the same return kind. No conversion. Other use is `E0201`. | 4.6 `G12` | Used in the draft |
 | L8 | Slice `a[i .. j]` includes both ends. Empty if `j < i`. Bad index is `F-BOUNDS`. | 4.6 `G13` | Used in the draft |
 | P1 | Linux builds are static PIE ELF. Xous format stays open. | 10.4 `L16`, 13.2 | Used in the draft |
@@ -124,9 +124,17 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B43 | `segl new` is now `seglc new` and is built. | 14.5 `J1` | Used |
 | B44 | The ownership checker has no catch-all arms, checks unreachable code and is followed by a second, separate check on finished SIR. | `docs/ownership-review.md` | Used |
 | B45 | The Linux sandbox is accepted for test builds and programs without permissions only. `segl-test run` uses `tools/segl-loader`, which is added to `R4`. Answers `Q9` in part. | 13.1, 14.5, 14.7, 16.9 | Used |
-| B46 | Channels are declared at container level. `channel(n)`, `Sender<T>` and `Receiver<T>` are withdrawn. `Closed` occurs only between containers. | 4.2, 5.5, `P4`, `P18` to `P21` | Used |
+| B46 | Channels are declared at container level. `channel(n)`, `Sender<T>` and `Receiver<T>` are withdrawn. `Closed` occurs only between containers. | 4.2, 5.5, `P4`, `P18` to `P21` | Used. `B50` withdraws `Closed` |
 | B47 | Protected objects, tasks, `loop every`, `Instant`, channels and `select` are built for programs. A fault in a task ends the process. Other tasks stop when `main` returns. | `T39`, `P22` to `P32`, `J30` | Used |
 | B48 | The specification is 0.11.0 (draft). `seglc`, `segl-rt` and `segl-loader` use the same number. | 15.2 `Z6` | Used |
+
+## Decisions applied after 0.11.0
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| B49 | `V129` to `V155` are accepted. Answers `Q43`. `Q9` and `Q34` are unchanged. | `docs/decisions.md` | Used |
+| B50 | Version 1 has no channels between containers. Containers communicate only through service calls. `P17`, its tests, `P18-1` to `P18-3` and three `Channel_Error` variants are withdrawn. Answers `Q44`. | 5.5, `P17`, `P18`, `P33`, 16.3 | Used |
+| B51 | The stored test policy also allows `Two_Tasks`. | `RUN-14` | Used |
 
 ## Open questions
 
@@ -149,14 +157,14 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q32 | Software test token file format | Path, salt storage and Argon2id encoding | Name the file format together with Q27 | 12.5 `U13`, 16.5 | Waiting for the owner |
 | Q33 | Linux TPM object names | NV index, key handle and counter index | Name them before the Linux loader stores a version | 10.4 `L17` | Waiting for the owner |
 | Q34 | Own linker or included linker | Use a linker already on the computer, ship a linker, or let `seglc` write the program itself | Keep `ld` from `PATH` for now. The goal is that `seglc` later writes the finished program itself (`B21`) | 14.1 | Waiting for the owner |
-| Q43 | Are `V129` to `V155` accepted? | Accept all, or change some | Accept them | 4 to 7, 14 | Waiting for the owner |
-| Q44 | How is a channel between containers declared? | A new declaration in the specification file, or service calls only | Decide together with `Q29` | 7, `P17` | Waiting for the owner |
+| Q45 | Which types may a service call carry now that `P17` is withdrawn? | A new rule with the old list of `P17`, or another list | A new rule with the old list | 7 | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
 Questions answered in 0.10.0: Q35 to Q39 (`B22` to `B26`).
 
 Questions answered in 0.11.0: Q40 to Q42 (`B40` to `B42`) and Q9 in part (`B45`).
+Questions answered after 0.11.0: Q43 and Q44 (`B49`, `B50`).
 
 ## Conflicts and notes
 
@@ -329,33 +337,34 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V126 | Copies of generic types are never `Copy`. | Accepted |
 | V127 | Generic traits, impls and methods, `impl` for a generic type, invariants on generic records and generics on other kinds of types are not supported yet. | Accepted. `B41` replaces it for generic `impl` blocks |
 | V128 | Limits: 1000 copies, 32 levels of nesting and 10000 parts in one copied type. The error has no code. | Accepted. `B42` adds a code |
-| V129 | A generic `impl` names each of its type parameters once, in order, as the arguments of the type. It repeats the bounds of the type. | Provisional |
-| V130 | Two methods with the same name for one generic type are `E0102` even when their bounds differ. Calling a method whose `impl` bounds are not met is `E0201`. | Provisional |
-| V131 | Methods with their own type parameters and `impl Copy` for a generic type are not supported yet. | Provisional |
-| V132 | Compiler limits use `E1001` to `E1006` and refused packing uses `E1101` to `E1105`. Other errors without a code, and refusals before the tool knows it packs a program, stay without one. | Provisional |
-| V133 | `seglc new` writes version `0.1.0`, `profile server`, target `linux-x86_64` and empty `tests/` and `assets/` folders. It leaves out `segl.lock`, which `J19` refuses. | Provisional |
-| V134 | Unreachable code is ownership-checked from the state just before `return`, `break` or `continue`, or from the head of a `loop` without `break`. Several exits are joined. | Provisional |
-| V135 | A failure of the second SIR check is an internal error with exit code 5. A repeated `drop` of an emptied slot is allowed. | Provisional |
-| V136 | The interpreter counts one allocation for each `Vec` or `String` buffer from its first growth until it is freed. A leak is an internal error. | Provisional |
-| V137 | `segl-test run` refuses a verified container that it cannot start with exit code 2 and no code. This includes profile `embedded`, entries in `hardening_off` and two builds for one target. | Provisional |
-| V138 | A sealed container given to `segl-test run` gets the same refusal as in `verify`, which is `L-HEADER`. | Provisional |
-| V139 | Sandbox limits: 4 GiB of address space, no new processes, `RLIMIT_CORE` of 1. `mmap` and `mprotect` allow only the arguments `tools/segl-rt` uses. | Provisional |
-| V140 | A sandbox violation, a signal or an unexpected exit code of the program is exit code 5 in `segl-test run`. | Provisional |
-| V141 | The loader rules are in section 14.7, so that sections 9 to 12 stay unchanged. `L7` logging and the secure boot report of section 10.1 are not done. | Provisional |
-| V142 | `P3` also refuses a call from a protected object to itself. `P3` and `C3` follow calls through other functions. Channels, `select` and `loop every` count for `C3`. | Provisional |
-| V143 | A function of a protected object needs `&self` or `&mut self` and cannot return a reference. Arguments are evaluated before the lock is taken. Invariants are checked when it returns. | Provisional |
-| V144 | Start values of protected fields may also be `Vec.new()`, `String.new()` and constructors made of constants. | Provisional |
-| V145 | Each `test` block starts with new protected objects and empty channels. | Provisional |
-| V146 | Protected objects, tasks and channels in a specification file, a library or a service are not supported yet. | Provisional |
-| V147 | `Instant.now()` reads the clock. `Instant + Duration` and `Instant - Instant` are the only arithmetic. Reading the clock in a contract is `E0401` (`T39`). | Provisional |
-| V148 | A task ends with its body. Too much stack use is `F-POOL`. Default stack 8 MiB, at most 64 tasks and 1 GiB together, `stack 0` is `E0202`. `priority` is ignored on Linux (`P26`, `P27`). | Provisional |
-| V149 | `loop every` evaluates `d` once and starts at once. A constant 0 is `E0202`. It is allowed outside tasks too (`P28`). | Provisional |
-| V150 | Each `test` block runs with the tasks of its container (`P29`). | Provisional |
-| V151 | The interpreter runs one task at a time and changes task at each protected call, wait or after a fixed number of instructions. Its clock moves only when every task waits. | Provisional |
-| V152 | An ELF note selects the longer allowlist for programs with tasks. The runtime itself forbids `clone` before `main` (`J30`). | Provisional |
-| V153 | Channels keep their order. A timeout of 0 tries once. Capacity below 1 is `E0202`. Above 65536, or more than 16 MiB for all channels, is `E1003` (`P30`). | Provisional |
-| V154 | In `select`, `receive()` takes no arguments, the pattern binds `T`, and the first ready `when` wins (`P31`). | Provisional |
-| V155 | `Channel_Error` is `Copy`. A user variant of the same name is allowed and wins when no type is expected (`P32`). | Provisional |
+| V129 | A generic `impl` names each of its type parameters once, in order, as the arguments of the type. It repeats the bounds of the type. | Accepted |
+| V130 | Two methods with the same name for one generic type are `E0102` even when their bounds differ. Calling a method whose `impl` bounds are not met is `E0201`. | Accepted |
+| V131 | Methods with their own type parameters and `impl Copy` for a generic type are not supported yet. | Accepted |
+| V132 | Compiler limits use `E1001` to `E1006` and refused packing uses `E1101` to `E1105`. Other errors without a code, and refusals before the tool knows it packs a program, stay without one. | Accepted |
+| V133 | `seglc new` writes version `0.1.0`, `profile server`, target `linux-x86_64` and empty `tests/` and `assets/` folders. It leaves out `segl.lock`, which `J19` refuses. | Accepted |
+| V134 | Unreachable code is ownership-checked from the state just before `return`, `break` or `continue`, or from the head of a `loop` without `break`. Several exits are joined. | Accepted |
+| V135 | A failure of the second SIR check is an internal error with exit code 5. A repeated `drop` of an emptied slot is allowed. | Accepted |
+| V136 | The interpreter counts one allocation for each `Vec` or `String` buffer from its first growth until it is freed. A leak is an internal error. | Accepted |
+| V137 | `segl-test run` refuses a verified container that it cannot start with exit code 2 and no code. This includes profile `embedded`, entries in `hardening_off` and two builds for one target. | Accepted |
+| V138 | A sealed container given to `segl-test run` gets the same refusal as in `verify`, which is `L-HEADER`. | Accepted |
+| V139 | Sandbox limits: 4 GiB of address space, no new processes, `RLIMIT_CORE` of 1. `mmap` and `mprotect` allow only the arguments `tools/segl-rt` uses. | Accepted |
+| V140 | A sandbox violation, a signal or an unexpected exit code of the program is exit code 5 in `segl-test run`. | Accepted |
+| V141 | The loader rules are in section 14.7, so that sections 9 to 12 stay unchanged. `L7` logging and the secure boot report of section 10.1 are not done. | Accepted |
+| V142 | `P3` also refuses a call from a protected object to itself. `P3` and `C3` follow calls through other functions. Channels, `select` and `loop every` count for `C3`. | Accepted |
+| V143 | A function of a protected object needs `&self` or `&mut self` and cannot return a reference. Arguments are evaluated before the lock is taken. Invariants are checked when it returns. | Accepted |
+| V144 | Start values of protected fields may also be `Vec.new()`, `String.new()` and constructors made of constants. | Accepted |
+| V145 | Each `test` block starts with new protected objects and empty channels. | Accepted |
+| V146 | Protected objects, tasks and channels in a specification file, a library or a service are not supported yet. | Accepted |
+| V147 | `Instant.now()` reads the clock. `Instant + Duration` and `Instant - Instant` are the only arithmetic. Reading the clock in a contract is `E0401` (`T39`). | Accepted |
+| V148 | A task ends with its body. Too much stack use is `F-POOL`. Default stack 8 MiB, at most 64 tasks and 1 GiB together, `stack 0` is `E0202`. `priority` is ignored on Linux (`P26`, `P27`). | Accepted |
+| V149 | `loop every` evaluates `d` once and starts at once. A constant 0 is `E0202`. It is allowed outside tasks too (`P28`). | Accepted |
+| V150 | Each `test` block runs with the tasks of its container (`P29`). | Accepted |
+| V151 | The interpreter runs one task at a time and changes task at each protected call, wait or after a fixed number of instructions. Its clock moves only when every task waits. | Accepted |
+| V152 | An ELF note selects the longer allowlist for programs with tasks. The runtime itself forbids `clone` before `main` (`J30`). | Accepted |
+| V153 | Channels keep their order. A timeout of 0 tries once. Capacity below 1 is `E0202`. Above 65536, or more than 16 MiB for all channels, is `E1003` (`P30`). | Accepted |
+| V154 | In `select`, `receive()` takes no arguments, the pattern binds `T`, and the first ready `when` wins (`P31`). | Accepted |
+| V155 | `Channel_Error` is `Copy`. A user variant of the same name is allowed and wins when no type is expected (`P32`). | Accepted |
+| V156 | `P17` and `P17-2` are withdrawn whole, although `P17-2` named a service function. `P13` to `P15` stay for service calls. A withdrawn variant is an unknown name (`E0101`). | Provisional |
 
 ## Crates used by the compiler
 

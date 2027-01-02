@@ -354,3 +354,48 @@ assert(C.receive(1ms).is_err())";
     let t = Tmp::new("fn main() -> Result<(), Count_Error> is", pre);
     expect("run13", go(&t.sbx(), &|| ()), Outcome::Exit(0));
 }
+
+#[test]
+fn run14_two_tasks_example() {
+    let top = std::env::temp_dir().join(format!("seglc-two-{}", std::process::id()));
+    let d = top.join("two_tasks");
+    let _t = Tmp(d.clone());
+    fs::create_dir_all(&d).unwrap();
+    for e in fs::read_dir(root().join("examples/two_tasks")).unwrap() {
+        let e = e.unwrap();
+        fs::copy(e.path(), d.join(e.file_name())).unwrap();
+    }
+    let o = Command::new(env!("CARGO_BIN_EXE_seglc"))
+        .arg("build")
+        .arg(&d)
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let f = pack_project(&d, BuildKind::Test).unwrap();
+    let b = fs::read(&f).unwrap();
+    let m = manifest_bytes(&b).unwrap().to_vec();
+    let h = parse_header(&b).unwrap();
+    fs::write(
+        &f,
+        assemble(&m, sign("test-a.sec.asc", &m), &b[h.payload_off as usize..]),
+    )
+    .unwrap();
+    expect("run14", go(&f, &|| ()), Outcome::Exit(0));
+    let k = root().join("tests/keys");
+    let (p, r) = (k.join("test-policy.cbor"), k.join("test-a.pub.asc"));
+    let c = cli(
+        BuildKind::Test,
+        &[
+            "run",
+            f.to_str().unwrap(),
+            "--policy",
+            p.to_str().unwrap(),
+            "--root-key",
+            r.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        c == 0 || matches!(go(&f, &|| ()), Err(Refusal::Sandbox(_))) && c == 3,
+        "{c}"
+    );
+}

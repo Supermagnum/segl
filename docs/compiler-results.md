@@ -28,12 +28,12 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | Tests | Count | Passed |
 |---|---|---|
 | `tests/compile-pass` files | 130 | 130 |
-| `tests/compile-fail` files | 577 | 577 |
+| `tests/compile-fail` files | 578 | 578 |
 | `tests/run` files, 167 of them expecting a fault | 296 | 296 |
 | `tests/projects` folders, with 66 `.segl` files | 28 | 28 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
-| `tools/segl-compiler/tests/loader.rs` | 8 | 8 |
+| `tools/segl-compiler/tests/loader.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/native.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/pack.rs` | 14 | 14 |
@@ -43,7 +43,7 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/suite.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/tasks.rs` | 11 | 11 |
 
-All 110 Rust tests passed. None was ignored.
+All 111 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them, except native programs with tasks (see Other limits). A test with its `drop` removed is caught.
@@ -108,6 +108,7 @@ No example needs an unsupported feature. `examples/first_program` and `examples/
 | RUN-11 | Program with tasks and `loop every` | Exit code 0 | Exit code 0 |
 | RUN-12 | Program with the task note creates a process, or a program without the note creates a thread | Ended by the sandbox | Ended by the sandbox |
 | RUN-13 | Tasks exchange messages through a channel and `select` | Exit code 0 | Exit code 0 |
+| RUN-14 | `examples/two_tasks` with the stored test policy | Exit code 0 | Exit code 0 |
 
 On a computer that does not allow the sandbox, these tests check only the refusal and print `NOT RUN`. The refusal on such a computer was not observed here. `RUN-8` imitates a missing layer in test code.
 
@@ -119,7 +120,7 @@ Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, rang
 
 These give `not supported yet` with a position and exit code 1.
 
-- Channels between containers
+- Service calls
 - Protected objects, tasks and channels in a specification file, a library or a service
 - Bridges, permissions and dependencies
 - The `embedded` profile
@@ -161,7 +162,7 @@ Section 16.3 tests that are not stored:
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
 - `M8-1`: deferred in the specification.
 - `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
-- `P13-1`, `P14-1`, `P15-1`, `P17-1`, `P17-2`, `P18-1` to `P18-3`: need services or channels between containers.
+- `P13-1`, `P14-1`, `P15-1`: need services.
 - `A2-1`, `A3-1`, `A4-1`, `D4-1`: need permissions, bridges or dependencies.
 
 Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other machines or with other linkers.
@@ -646,6 +647,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | P12-1 | E0201 at 8:26 | E0201 at 8:26 |
 | P16-1 | E0201 at 6:15 | E0201 at 6:15 |
 | P16-4 | E0201 at 6:15 | E0201 at 6:15 |
+| P18-4 | E0101 at 7:29 | E0101 at 7:29 |
 | P20-2 | E0301 at 10:23 | E0301 at 10:23 |
 | P20-3 | E0204 at 8:8 | E0204 at 8:8 |
 | P21-1 | E0201 at 10:17 | E0201 at 10:17 |
