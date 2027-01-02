@@ -1,0 +1,7 @@
+-- test: P30-3
+-- expect: compile-fail
+-- error: E1003 at 6:28
+container body Test
+
+   channel C: i32 capacity 100000
+end

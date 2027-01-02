@@ -1,0 +1,8 @@
+-- test: P4-2
+-- expect: compile-pass
+container body Test
+
+   fn channel(capacity: i32) -> i32 is
+      return capacity
+   end
+end

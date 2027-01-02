@@ -349,6 +349,9 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V150 | Each `test` block runs with the tasks of its container (`P29`). | Provisional |
 | V151 | The interpreter runs one task at a time and changes task at each protected call, wait or after a fixed number of instructions. Its clock moves only when every task waits. | Provisional |
 | V152 | An ELF note selects the longer allowlist for programs with tasks. The runtime itself forbids `clone` before `main` (`J30`). | Provisional |
+| V153 | Channels keep their order. A timeout of 0 tries once. Capacity below 1 is `E0202`. Above 65536, or more than 16 MiB for all channels, is `E1003` (`P30`). | Provisional |
+| V154 | In `select`, `receive()` takes no arguments, the pattern binds `T`, and the first ready `when` wins (`P31`). | Provisional |
+| V155 | `Channel_Error` is `Copy`. A user variant of the same name is allowed and wins when no type is expected (`P32`). | Provisional |
 
 ## Crates used by the compiler
 

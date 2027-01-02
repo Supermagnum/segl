@@ -1,0 +1,7 @@
+-- test: P30-2
+-- expect: compile-fail
+-- error: E0202 at 6:28
+container body Test
+
+   channel C: i32 capacity 0
+end

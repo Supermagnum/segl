@@ -1,0 +1,13 @@
+-- test: P16-3
+-- expect: run-pass
+container body Test
+
+   channel C: i32 capacity 1
+   test "t" is
+      assert(C.send(4, 0ms).is_ok())
+      match C.receive(0ms) is
+         when Ok(v) => assert(v == 4)
+         when Err(_) => assert(false)
+      end
+   end
+end

@@ -658,6 +658,9 @@ Between containers, channels carry deterministic CBOR (RFC 8949, section 4.2.1),
 - **P27.** In the `server` profile a `stack` of 0 is `E0202`. `seglc` gives a task 8 MiB when `stack` is omitted, rounds up to whole pages, and accepts at most 64 tasks and 1 GiB of task stacks together (`E1006`). `seglc` checks `priority` and otherwise ignores it on Linux (`P7`).
 - **P28.** `d` in `loop every d` is a `Duration`, evaluated once before the first pass. Another type is `E0201` and a constant 0 is `E0202`. The first pass starts at once. After each pass, and after `continue`, the loop waits for the next planned start that is not in the past. A `d` of 0 found at run time never waits. `loop every` may be used in `main`, tasks, tests and functions.
 - **P29.** Each `test` block runs in the place of `main`. The tasks start before it and are stopped when it ends.
+- **P30.** A channel hands out messages in the order they were sent. `send` and `receive` succeed at once when they can, also with a timeout of 0. Otherwise they wait up to the timeout. The order in which waiting tasks are served is not specified. A capacity below 1 is `E0202`. `seglc` accepts a capacity of at most 65536 and at most 16 MiB for all channels together (`E1003`). A channel is neither a value nor a type (`E0201`).
+- **P31.** In `select`, each `when` is `<Name>.receive()` without arguments, because `within` gives the one timeout. A `receive` with arguments there is `E0201`. `within` takes a `Duration`. The pattern binds the received value of type `T` and must cover every case (`E0203`). Without a pattern the value is dropped. When several channels hold a message, the first `when` in the source is taken. If none arrives within the timeout, the `within` branch runs.
+- **P32.** `Channel_Error` is `Copy`. A program may declare a variant with the same name as one of its variants. The expected type then decides, and without one the program's own variant is meant. `Channel_Error.Timeout` always names the built-in variant.
 
 ---
 
@@ -1333,7 +1336,7 @@ Stages 1 to 6 SHOULD be written in Rust with no `unsafe`. The first target is `l
 
 SIR is the Segl intermediate representation. Every value, type, block, branch, call, move, borrow, drop, check and fault has a source position. A position is a file name, a line and a column, starting from 1.
 
-A SIR program is a list of functions. It also lists its protected objects, each with the function that builds its start value, and its tasks, each with its function, stack size and priority. Each function has a name, typed parameters, a return type, local slots, and a list of blocks. Each block has a name and a list of instructions. The last instruction of a block is a branch, a jump, a return or a fault.
+A SIR program is a list of functions. It also lists its protected objects, each with the function that builds its start value, its tasks, each with its function, stack size and priority, and its channels, each with its type and capacity. Each function has a name, typed parameters, a return type, local slots, and a list of blocks. Each block has a name and a list of instructions. The last instruction of a block is a branch, a jump, a return or a fault.
 
 #### Types
 
@@ -1361,6 +1364,9 @@ Each instruction names its result slot when it produces a value, and the source 
 | `locked` | Call a function of a protected object while holding its lock (`P2`). The object is the first argument |
 | `now` | Read the monotonic clock (`T39`) |
 | `tick` | Wait for the next planned start of `loop every` and give that start (`P8`, `P28`) |
+| `send` | Move a value into a channel or wait. Gives `Result<(), Channel_Error>` and drops the value after a timeout |
+| `receive` | Take a value out of a channel or wait. Gives `Result<T, Channel_Error>` |
+| `select` | Wait until one of several channels holds a message, at most for a `Duration` from a given `Instant`. Gives its index, or their number after the timeout. A `receive` with timeout 0 follows, and `select` runs again when another task took the message |
 | `move` | Move a value. The old place is unusable |
 | `borrow` | Make `&T` |
 | `borrow_mut` | Make `&mut T` |
@@ -1629,7 +1635,7 @@ This section is a draft for test builds. It changes nothing in sections 9 to 12.
 - **J27.** The process runs in new user, mount, PID, network and IPC namespaces with an empty read-only root, `no_new_privs`, Landlock that grants no access, and a seccomp allowlist. Only descriptors 1 and 2 stay open. Address space is limited to 4 GiB, new processes to none and core dumps off (`RLIMIT_CORE` of 1, which also stops piped core handlers). If a layer is missing, blocked or not in effect, the loader refuses with `L-SANDBOX` and exit code 3. No option skips or weakens a layer.
 - **J28.** The allowlist is `write` to descriptor 1 or 2, `mmap` of private anonymous memory that is readable and writable, `mprotect` to no access, `munmap`, `exit_group`, and `execveat` with `AT_EMPTY_PATH` on the one descriptor that holds the program. That descriptor is closed when the program starts. Any other call ends the process.
 - **J29.** Exit codes follow `W10`. When the sandbox ends the process, the loader says so on standard error and exits with 5. This is not a Segl fault. Any other end of the process is also exit code 5.
-- **J30.** A build that carries the ELF note `Segl` of type 1, which `seglc` writes for programs with tasks or a clock, also may call `clone` with exactly the flags for a thread, `futex` with the private wait and wake operations, `clock_gettime` and `clock_nanosleep` on the monotonic clock, `exit`, and `seccomp` to add a filter for all threads. For such a build the process limit is 65. Before `main` starts, the runtime adds a second filter that forbids `clone` and `seccomp`. A build without the note gets only the list in `J28`.
+- **J30.** A build that carries the ELF note `Segl` of type 1, which `seglc` writes for programs with tasks, channels or a clock, also may call `clone` with exactly the flags for a thread, `futex` with the private wait and wake operations, `clock_gettime` and `clock_nanosleep` on the monotonic clock, `exit`, and `seccomp` to add a filter for all threads. For such a build the process limit is 65. Before `main` starts, the runtime adds a second filter that forbids `clone` and `seccomp`. A build without the note gets only the list in `J28`.
 
 ---
 
@@ -1884,6 +1890,11 @@ end
 | M30-1 | Record field whose type is `&i32` | `E0201` |
 | M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
 | M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
+| P20-1 | Send and receive between two tasks | `run-pass` |
+| P20-2 | Use a value after `send` | `E0301` |
+| P30-1 | `send` on a full channel and `receive` on an empty one | `Err(Timeout)`, `run-pass` |
+| P30-2 | `channel C: i32 capacity 0` | `E0202` |
+| P31-1 | `select` over two channels and a timeout | `run-pass` |
 | T39-1 | `Instant.now()` twice and add a `Duration` | `run-pass` |
 | T39-2 | Add two `Instant` values | `E0201` |
 | T39-3 | Subtract a later `Instant` from an earlier one | `F-OVERFLOW` |
@@ -2095,6 +2106,7 @@ These tests use the rules in section 14.7.
 | RUN-10 | `segl run` in the release program | Exit code 2 |
 | RUN-11 | Program with tasks and `loop every` | Exit code 0 |
 | RUN-12 | Program with the task note creates a process, or a program without the note creates a thread | Ended by the sandbox |
+| RUN-13 | Tasks exchange messages through a channel and `select` | Exit code 0 |
 
 ---
 

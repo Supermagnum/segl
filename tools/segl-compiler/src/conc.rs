@@ -6,6 +6,11 @@ use super::*;
 pub struct Conc {
     /// Name to index in `Program::shared::objects`.
     pub objects: BTreeMap<String, usize>,
+    /// Name to index in `Program::shared::channels`.
+    pub channels: BTreeMap<String, usize>,
+    /// The definition of `Channel_Error`, made when first used.
+    pub error: Option<usize>,
+    channel_bytes: u64,
     decls: Vec<ProtectedDecl>,
     tasks: Vec<TaskDecl>,
     /// Calls made from contracts.
@@ -13,6 +18,83 @@ pub struct Conc {
 }
 
 impl Cx {
+    pub fn channel_error(&mut self, pos: Pos) -> usize {
+        if let Some(d) = self.conc.error {
+            return d;
+        }
+        let d = self.prog.defs.len();
+        self.prog.defs.push(Def {
+            name: "Channel_Error".into(),
+            kind: DefKind::Enum {
+                variants: CHANNEL_ERRORS
+                    .iter()
+                    .map(|n| (n.to_string(), vec![]))
+                    .collect(),
+            },
+            copy: true,
+            pos,
+        });
+        self.conc.error = Some(d);
+        d
+    }
+
+    /// Bytes a value takes in memory.
+    fn stored(&self, t: &Ty) -> u64 {
+        let sum = |fs: &[Ty]| {
+            fs.iter()
+                .fold(0u64, |a, f| a.saturating_add(self.stored(f)))
+        };
+        match t {
+            Ty::Vec(_) | Ty::String => 24,
+            Ty::Array(x, n) => self.stored(x).saturating_mul(*n),
+            _ if self.prog.is_wide(t) => 16,
+            _ => {
+                if let Some(fs) = self.prog.fields(t) {
+                    sum(&fs)
+                } else if let Some(vs) = self.prog.variants(t) {
+                    8 + vs.iter().map(|v| sum(&v.1)).max().unwrap_or(0)
+                } else {
+                    8
+                }
+            }
+        }
+    }
+
+    pub fn add_channel(&mut self, c: &ChannelDecl) -> R<()> {
+        let ty = self.resolve(&c.ty)?;
+        no_ref_in(&ty, "a channel", c.ty.pos)?;
+        let at = c.capacity.pos;
+        let n = match self.const_int(&c.capacity) {
+            Err(x) if x.code == "E0101" => return err("E0201", "expected a constant", x.pos),
+            r => r?,
+        };
+        if n < 1 {
+            return err("E0202", "capacity must be at least 1", at);
+        }
+        if n > MAX_CAPACITY as i128 {
+            return err("E1003", "capacity is larger than 65536", at);
+        }
+        self.conc.channel_bytes = self
+            .conc
+            .channel_bytes
+            .saturating_add(self.stored(&ty).max(8).saturating_mul(n as u64));
+        if self.conc.channel_bytes > MAX_CHANNEL_BYTES {
+            return err("E1003", "channels need more than 16 MiB", at);
+        }
+        let error = Ty::Def(self.channel_error(c.pos));
+        self.conc
+            .channels
+            .insert(c.name.clone(), self.prog.shared.channels.len());
+        self.prog.shared.channels.push(Channel {
+            name: c.name.clone(),
+            ty,
+            capacity: n as u64,
+            error,
+            pos: c.pos,
+        });
+        Ok(())
+    }
+
     pub fn add_task(&mut self, t: &TaskDecl) -> R<()> {
         let num = |s: &str| int_lit(s).unwrap_or(i128::MAX);
         let priority = t.priority.as_deref().map_or(1, num);
@@ -153,6 +235,7 @@ impl Cx {
 
     fn is_ctor(&self, n: &str) -> bool {
         matches!(n, "Some" | "None" | "Ok" | "Err")
+            || CHANNEL_ERRORS.contains(&n)
             || self.variants.contains_key(n)
             || self.gen.variants.contains_key(n)
     }
@@ -197,7 +280,9 @@ impl Cx {
             }
             ExprKind::Field { base, .. } => {
                 if owner(base).is_none_or(|o| {
-                    !(self.types.contains_key(&o) || self.gen.types.contains_key(&o))
+                    !(o == "Channel_Error"
+                        || self.types.contains_key(&o)
+                        || self.gen.types.contains_key(&o))
                 }) {
                     return no(e.pos);
                 }

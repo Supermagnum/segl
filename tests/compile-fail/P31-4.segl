@@ -1,0 +1,13 @@
+-- test: P31-4
+-- expect: compile-fail
+-- error: E0201 at 10:17
+container body Test
+
+   channel C: i32 capacity 1
+   fn f() is
+      select
+         when C.receive() => ()
+         within 3 => ()
+      end
+   end
+end

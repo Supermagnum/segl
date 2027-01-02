@@ -1,0 +1,10 @@
+-- test: P4-1
+-- expect: compile-fail
+-- error: E0201 at 9:28
+container body Test
+
+   fn f() -> i32 is
+      return 1
+   end
+   channel C: i32 capacity f()
+end

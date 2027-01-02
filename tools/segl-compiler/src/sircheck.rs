@@ -31,6 +31,25 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
             bad("malformed protected object", o.pos);
         }
     }
+    for c in &prog.shared.channels {
+        let error = ty_ok(prog, &c.error)
+            && prog.is_copy(&c.error)
+            && prog.variants(&c.error).is_some_and(|vs| {
+                matches!(c.error, Ty::Def(_))
+                    && vs.len() == CHANNEL_ERRORS.len()
+                    && vs
+                        .iter()
+                        .zip(CHANNEL_ERRORS)
+                        .all(|(v, n)| v.0 == n && v.1.is_empty())
+            });
+        if !error
+            || !ty_ok(prog, &c.ty)
+            || c.ty.tracks()
+            || !(1..=MAX_CAPACITY).contains(&c.capacity)
+        {
+            bad("malformed channel", c.pos);
+        }
+    }
     let mut stacks = 0u64;
     for (n, t) in prog.shared.tasks.iter().enumerate() {
         stacks = stacks.saturating_add(t.stack);
@@ -480,6 +499,31 @@ impl C<'_> {
                         let ok = match s {
                             Sys::Now => ts.is_empty() && d == i,
                             Sys::Tick => ts == [i.clone(), du] && d == i,
+                            Sys::Send(c) => {
+                                let c =
+                                    self.prog.shared.channels.get(*c).ok_or("no such channel")?;
+                                need(args.len() == 2, "bad runtime call")?;
+                                self.owned(&args[0], &c.ty)?;
+                                ts[1] == du
+                                    && d == Ty::Result(
+                                        Box::new(Ty::Unit),
+                                        Box::new(c.error.clone()),
+                                    )
+                            }
+                            Sys::Receive(c) => {
+                                let c =
+                                    self.prog.shared.channels.get(*c).ok_or("no such channel")?;
+                                ts == [du]
+                                    && d == Ty::Result(
+                                        Box::new(c.ty.clone()),
+                                        Box::new(c.error.clone()),
+                                    )
+                            }
+                            Sys::Select(cs) => {
+                                ts == [i, du]
+                                    && d == Ty::Int(IntK::Usize)
+                                    && cs.iter().all(|&c| c < self.prog.shared.channels.len())
+                            }
                         };
                         need(ok, "bad runtime call")
                     }

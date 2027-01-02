@@ -1,0 +1,12 @@
+-- test: P20-2
+-- expect: compile-fail
+-- error: E0301 at 10:23
+container body Test
+
+   channel C: String capacity 2
+   fn f() is
+      let s := String.new()
+      let _ := C.send(s, 0ms)
+      let _ := C.send(s, 0ms)
+   end
+end

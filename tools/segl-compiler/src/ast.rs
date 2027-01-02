@@ -46,6 +46,7 @@ pub enum Decl {
     Trait(TraitDecl),
     Impl(ImplDecl),
     Protected(ProtectedDecl),
+    Channel(ChannelDecl),
     Task(TaskDecl),
     Bridge(BridgeDecl),
     Test(TestDecl),
@@ -163,6 +164,14 @@ pub struct ProtectedDecl {
     pub name: String,
     pub fields: Vec<ConstDecl>,
     pub fns: Vec<FnDecl>,
+    pub pos: Pos,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ChannelDecl {
+    pub name: String,
+    pub ty: Type,
+    pub capacity: Expr,
     pub pos: Pos,
 }
 

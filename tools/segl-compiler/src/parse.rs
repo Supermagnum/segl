@@ -402,6 +402,9 @@ impl Parser {
         if self.check_kw("test") {
             return Ok(Decl::Test(self.parse_test()?));
         }
+        if matches!(self.kind(), Some(Kind::Name(n)) if n == "channel") {
+            return Ok(Decl::Channel(self.parse_channel()?));
+        }
         Err(self.err("expected a declaration"))
     }
 
@@ -794,6 +797,25 @@ impl Parser {
             name,
             fields,
             fns,
+            pos,
+        })
+    }
+
+    fn parse_channel(&mut self) -> Result<ChannelDecl, Error> {
+        let pos = self.here();
+        self.bump();
+        let name = self.eat_name()?;
+        self.eat_sym(":")?;
+        let ty = self.parse_type()?;
+        if !matches!(self.kind(), Some(Kind::Name(n)) if n == "capacity") {
+            return Err(self.err("expected capacity"));
+        }
+        self.bump();
+        let capacity = self.parse_expr()?;
+        Ok(ChannelDecl {
+            name,
+            ty,
+            capacity,
             pos,
         })
     }

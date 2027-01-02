@@ -1,0 +1,42 @@
+-- test: P31-1
+-- expect: run-pass
+container body Test
+
+   channel A: i32 capacity 2
+   channel B: (i32, String) capacity 2
+   fn pick() -> i32 is
+      select
+         when v := A.receive() => return v
+         when (n, s) := B.receive() =>
+            assert(s.len() == 1)
+            return n
+         within 2ms => return -1
+      end
+   end
+   fn s() -> String is
+      let mut r := String.new()
+      r.push_str("x")
+      return r
+   end
+   test "t" is
+      assert(pick() == -1)
+      assert(B.send((7, s()), 0ms).is_ok())
+      assert(A.send(3, 0ms).is_ok())
+      assert(pick() == 3)
+      assert(pick() == 7)
+      assert(B.send((8, s()), 0ms).is_ok())
+      let mut n := 0
+      loop
+         select
+            when B.receive() => n += 1
+            when v := A.receive() => n += v
+            within 1ms => break
+         end
+      end
+      assert(n == 1)
+      select
+         within 1ms => n += 1
+      end
+      assert(n == 2)
+   end
+end

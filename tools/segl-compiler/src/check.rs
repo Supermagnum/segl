@@ -210,6 +210,7 @@ fn decl_name(d: &Decl) -> Option<(&str, Pos)> {
         Decl::Fn(f) => Some((&f.sig.name, f.sig.pos)),
         Decl::Trait(t) => Some((&t.name, t.pos)),
         Decl::Protected(p) => Some((&p.name, p.pos)),
+        Decl::Channel(c) => Some((&c.name, c.pos)),
         Decl::Task(t) => Some((&t.name, t.pos)),
         _ => None,
     }
@@ -248,6 +249,7 @@ fn gate(d: &Decl) -> R<()> {
 fn shared_decl(d: &Decl) -> Option<(&'static str, Pos)> {
     match d {
         Decl::Protected(p) => Some(("protected objects", p.pos)),
+        Decl::Channel(c) => Some(("channels", c.pos)),
         Decl::Task(t) => Some(("tasks", t.pos)),
         _ => None,
     }
@@ -735,6 +737,11 @@ impl Cx {
         };
         let mut copies = Vec::new();
         let mut impls = BTreeSet::new();
+        for (d, _) in &all {
+            if let Decl::Channel(c) = d {
+                self.conc.channels.insert(c.name.clone(), 0);
+            }
+        }
         for d in body_decls {
             if let Decl::Protected(p) = d {
                 self.conc.objects.insert(p.name.clone(), 0);
@@ -743,6 +750,7 @@ impl Cx {
         for d in body_decls {
             match d {
                 Decl::Protected(p) => self.add_object(p)?,
+                Decl::Channel(c) => self.add_channel(c)?,
                 Decl::Task(t) => self.add_task(t)?,
                 Decl::Fn(f) if !f.sig.generics.is_empty() => {}
                 Decl::Fn(f) => {
@@ -787,6 +795,13 @@ impl Cx {
                             i.pos,
                         );
                     };
+                    if self.conc.error == Some(id) {
+                        return err(
+                            "E0201",
+                            "impl needs a type declared in this container",
+                            i.pos,
+                        );
+                    }
                     if self.gen.of.contains_key(&id) {
                         return unsupported("impl for a generic type", i.pos);
                     }
@@ -1411,7 +1426,7 @@ impl Cx {
             "Duration" => Ty::Int(IntK::Dur),
             "Instant" => Ty::Int(IntK::Inst),
             "Secret" => return unsupported("Secret", pos),
-            "Channel_Error" => return unsupported("channels", pos),
+            "Channel_Error" => Ty::Def(self.channel_error(pos)),
             "str" => Ty::Str,
             "String" => Ty::String,
             "Range_Error" => Ty::RangeError,
@@ -1426,6 +1441,9 @@ impl Cx {
                 Ty::Vec(x)
             }
             _ => {
+                if self.conc.channels.contains_key(n) {
+                    return err("E0201", format!("{n} is a channel and not a type"), pos);
+                }
                 if self.conc.objects.contains_key(n) {
                     return err(
                         "E0201",

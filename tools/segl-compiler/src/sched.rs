@@ -1,5 +1,7 @@
 //! Runs tasks one at a time in a fixed order. The clock moves only when every task waits.
 
+use std::collections::VecDeque;
+
 use super::*;
 
 /// Which ready task runs next.
@@ -48,11 +50,22 @@ pub struct Sched {
     pub locked: Option<usize>,
     /// The running task sleeps until then.
     sleep: Option<u64>,
+    queues: Vec<VecDeque<Val>>,
+    /// Arguments of a channel call that waits.
+    pub held: Option<Vec<Val>>,
+    /// When the waiting call gives up.
+    deadline: Option<u64>,
+    waiting: Option<Sys>,
 }
 
 struct Parked {
     frames: Vec<Frame>,
     until: u64,
+    waiting: Option<(Sys, Vec<Val>)>,
+}
+
+fn timeout() -> Val {
+    Val::Enum(1, vec![Val::Enum(0, vec![])])
 }
 
 impl Sched {
@@ -65,6 +78,15 @@ impl Sched {
             order,
             seed,
             ..Sched::default()
+        }
+    }
+
+    fn room(&self, prog: &Program, s: &Sys) -> bool {
+        match s {
+            Sys::Send(c) => (self.queues[*c].len() as u64) < prog.shared.channels[*c].capacity,
+            Sys::Receive(c) => !self.queues[*c].is_empty(),
+            Sys::Select(cs) => cs.iter().any(|&c| !self.queues[c].is_empty()),
+            Sys::Now | Sys::Tick => true,
         }
     }
 
@@ -97,6 +119,7 @@ impl Sched {
 impl M<'_> {
     pub fn schedule(&mut self, main: usize) -> R<Val> {
         let prog = self.prog;
+        self.sched.queues = vec![VecDeque::new(); prog.shared.channels.len()];
         let n = prog.shared.tasks.len() + 1;
         let mut all = Vec::new();
         for f in prog.shared.tasks.iter().map(|t| t.f).chain([main]) {
@@ -104,6 +127,7 @@ impl M<'_> {
             all.push(Parked {
                 frames: std::mem::take(&mut self.frames),
                 until: 0,
+                waiting: None,
             });
         }
         self.sched.many = n > 1;
@@ -114,13 +138,32 @@ impl M<'_> {
         };
         loop {
             let live: Vec<usize> = (0..n).filter(|&i| !all[i].frames.is_empty()).collect();
-            let next = live.iter().map(|&i| all[i].until).min().unwrap_or(0);
+            let woken =
+                |s: &Sched, p: &Parked| p.waiting.as_ref().is_some_and(|w| s.room(prog, &w.0));
+            let next = live
+                .iter()
+                .map(|&i| {
+                    if woken(&self.sched, &all[i]) {
+                        0
+                    } else {
+                        all[i].until
+                    }
+                })
+                .min()
+                .unwrap_or(0);
             self.sched.now = self.sched.now.max(next);
             let now = self.sched.now;
-            let ready: Vec<usize> = live.into_iter().filter(|&i| all[i].until <= now).collect();
+            let ready: Vec<usize> = live
+                .into_iter()
+                .filter(|&i| all[i].until <= now || woken(&self.sched, &all[i]))
+                .collect();
             let i = self.sched.pick(&ready, last, n);
             last = i;
             self.frames = std::mem::take(&mut all[i].frames);
+            if let Some((_, vs)) = all[i].waiting.take() {
+                self.sched.held = Some(vs);
+                self.sched.deadline = Some(all[i].until);
+            }
             self.sched.left = match self.sched.order {
                 Order::Mixed(_) => 50 + (self.sched.seed % 400) as u32,
                 _ => 200,
@@ -128,7 +171,17 @@ impl M<'_> {
             match self.exec()? {
                 Out::Done(v) if i == n - 1 => {
                     // The other tasks are stopped here (`W5`).
+                    for q in std::mem::take(&mut self.sched.queues) {
+                        for x in &q {
+                            self.free(x)?;
+                        }
+                    }
                     for p in &all {
+                        if let Some((_, vs)) = &p.waiting {
+                            for x in vs {
+                                self.free(x)?;
+                            }
+                        }
                         for f in &p.frames {
                             for x in &f.slots {
                                 self.free(x)?;
@@ -141,22 +194,65 @@ impl M<'_> {
                 Out::Yield => {
                     all[i].frames = std::mem::take(&mut self.frames);
                     all[i].until = self.sched.sleep.take().unwrap_or(0);
+                    if let (Some(s), Some(vs)) = (self.sched.waiting.take(), self.sched.held.take())
+                    {
+                        all[i].waiting = Some((s, vs));
+                        all[i].until = self.sched.deadline.take().unwrap_or(0);
+                    }
                 }
             }
         }
     }
 
-    pub fn sys(&mut self, s: &Sys, vs: Vec<Val>) -> R<Val> {
+    /// `None` when the call has to wait.
+    pub fn sys(&mut self, s: &Sys, mut vs: Vec<Val>) -> R<Option<Val>> {
         let now = self.sched.now;
-        match s {
-            Sys::Now => Ok(Val::Int(now as i128)),
+        let v = match s {
+            Sys::Now => Val::Int(now as i128),
             Sys::Tick => {
                 let (next, missed) = next_start(int(&vs[0])? as u64, int(&vs[1])? as u64, now);
                 self.trace.missed += missed;
                 self.sched.sleep = Some(next);
                 self.sched.left = 0;
-                Ok(Val::Int(next as i128))
+                Val::Int(next as i128)
             }
-        }
+            Sys::Send(_) | Sys::Receive(_) | Sys::Select(_) => {
+                let last = int(&vs[vs.len() - 1])? as u64;
+                let end = match (self.sched.deadline.take(), s) {
+                    (Some(d), _) => d,
+                    (None, Sys::Select(_)) => (int(&vs[0])? as u64).saturating_add(last),
+                    (None, _) => now.saturating_add(last),
+                };
+                let can = self.sched.room(self.prog, s);
+                if !can && now < end {
+                    self.sched.held = Some(vs);
+                    self.sched.deadline = Some(end);
+                    self.sched.waiting = Some(s.clone());
+                    return Ok(None);
+                }
+                self.sched.left = 0;
+                match s {
+                    Sys::Send(c) if can => {
+                        self.sched.queues[*c].push_back(vs.swap_remove(0));
+                        Val::Enum(0, vec![Val::Unit])
+                    }
+                    Sys::Send(_) => {
+                        self.free(&vs[0])?;
+                        timeout()
+                    }
+                    Sys::Receive(c) => match self.sched.queues[*c].pop_front() {
+                        Some(v) => Val::Enum(0, vec![v]),
+                        None => timeout(),
+                    },
+                    Sys::Select(cs) => Val::Int(
+                        cs.iter()
+                            .position(|&c| !self.sched.queues[c].is_empty())
+                            .unwrap_or(cs.len()) as i128,
+                    ),
+                    Sys::Now | Sys::Tick => return bug("bad runtime call"),
+                }
+            }
+        };
+        Ok(Some(v))
     }
 }

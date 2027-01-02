@@ -27,13 +27,13 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 
 | Tests | Count | Passed |
 |---|---|---|
-| `tests/compile-pass` files | 128 | 128 |
-| `tests/compile-fail` files | 560 | 560 |
-| `tests/run` files, 167 of them expecting a fault | 289 | 289 |
+| `tests/compile-pass` files | 130 | 130 |
+| `tests/compile-fail` files | 577 | 577 |
+| `tests/run` files, 167 of them expecting a fault | 296 | 296 |
 | `tests/projects` folders, with 66 `.segl` files | 28 | 28 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
-| `tools/segl-compiler/tests/loader.rs` | 7 | 7 |
+| `tools/segl-compiler/tests/loader.rs` | 8 | 8 |
 | `tools/segl-compiler/tests/native.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/pack.rs` | 14 | 14 |
@@ -41,12 +41,12 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/recheck.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
 | `tools/segl-compiler/tests/suite.rs` | 17 | 17 |
-| `tools/segl-compiler/tests/tasks.rs` | 8 | 8 |
+| `tools/segl-compiler/tests/tasks.rs` | 11 | 11 |
 
-All 106 Rust tests passed. None was ignored.
+All 110 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
-- The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
+- The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them, except native programs with tasks (see Other limits). A test with its `drop` removed is caught.
 - `seglc build` works with a `PATH` that holds only `ld`, so `rustc` and `cargo` are absent.
 - The same input gives the same SIR and the same program file twice.
 - Input nested deeper than 256 levels is refused for blocks, expressions, patterns and types.
@@ -106,19 +106,20 @@ No example needs an unsupported feature. `examples/first_program` is a program. 
 | RUN-10 | `segl run` in the release program | Exit code 2 | Exit code 2 |
 | RUN-11 | Program with tasks and `loop every` | Exit code 0 | Exit code 0 |
 | RUN-12 | Program with the task note creates a process, or a program without the note creates a thread | Ended by the sandbox | Ended by the sandbox |
+| RUN-13 | Tasks exchange messages through a channel and `select` | Exit code 0 | Exit code 0 |
 
 On a computer that does not allow the sandbox, these tests check only the refusal and print `NOT RUN`. The refusal on such a computer was not observed here. `RUN-8` imitates a missing layer in test code.
 
 ## Supported
 
-Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects and tasks in programs, `loop every`, `test` blocks and `main`.
+Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `test` blocks and `main`.
 
 ## Not supported yet
 
 These give `not supported yet` with a position and exit code 1.
 
-- Channels and `select`
-- Protected objects and tasks in a specification file, a library or a service
+- Channels between containers
+- Protected objects, tasks and channels in a specification file, a library or a service
 - Bridges, permissions and dependencies
 - The `embedded` profile
 - `Secret<T>`
@@ -130,7 +131,7 @@ These give `not supported yet` with a position and exit code 1.
 - Default trait methods and contracts on trait methods
 - Recursive types, and `new` types whose base is not an integer
 - `\x` escapes above `7f`
-- Constants other than integers, floats, `Duration`, `Instant`, `bool` and `str`, floating-point arithmetic in constants, operators in constants other than `+ - * / %`, arithmetic on range and `new` types in constants, and constants in patterns
+- Constants other than integers, floats, `Duration`, `bool` and `str`, floating-point arithmetic in constants, operators in constants other than `+ - * / %`, arithmetic on range and `new` types in constants, and constants in patterns
 - Function bodies and tests in a specification file
 - Invariant checks for a type the checker cannot walk
 - Targets `xous-rv32`, `linux-arm64` and `linux-rv64`
@@ -147,9 +148,10 @@ These give `not supported yet` with a position and exit code 1.
 - A second, separate check in `src/recheck.rs` runs after the ownership checker and stops with an internal error. The ownership checker also checks unreachable code. The interpreter counts allocations.
 - The ownership checker has only been tested with the stored tests. It has had no independent review. `docs/ownership-review.md` lists where each rule is enforced and the known weaknesses.
 - `seglc` refuses more than 1000 copies of generics, copies nested more than 32 deep and a copied type with more than 10000 parts (`V128`).
-- `tools/segl-compiler/tests/tasks.rs` runs each stored test with tasks or a clock in six fixed orders in the interpreter and five times as machine code, with a limit of 10 seconds per run. This does not prove that there are no race conditions.
+- `tools/segl-compiler/tests/tasks.rs` runs each stored test with tasks, channels or a clock in six fixed orders in the interpreter and five times as machine code, with a limit of 10 seconds per run. This does not prove that there are no race conditions.
 - In native programs with tasks, memory held by stopped tasks is left to the operating system and leaks are not counted. The interpreter counts them.
 - `priority` is checked and otherwise ignored. The interpreter's clock moves only when every task waits, so a busy loop on `Instant.now()` never ends there. The interpreter does not apply the `stack` size.
+- `seglc` accepts at most 64 tasks, 1 GiB of task stacks, a channel capacity of 65536 and 16 MiB for all channels. In native code all channels share one lock.
 
 ## Not run
 
@@ -158,7 +160,7 @@ Section 16.3 tests that are not stored:
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
 - `M8-1`: deferred in the specification.
 - `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
-- `P3-1`, `P4-1`, `P11-1`, `P13-1` to `P18-3`: need channels or services.
+- `P13-1`, `P14-1`, `P15-1`, `P17-1`, `P17-2`, `P18-1` to `P18-3`: need services or channels between containers.
 - `A2-1`, `A3-1`, `A4-1`, `D4-1`: need permissions, bridges or dependencies.
 
 Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other machines or with other linkers.
@@ -282,7 +284,9 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M32-45 | compile-pass | compile-pass |
 | M34-15 | compile-pass | compile-pass |
 | P3-10 | compile-pass | compile-pass |
+| P4-2 | compile-pass | compile-pass |
 | P9-1 | compile-pass | compile-pass |
+| P16-2 | compile-pass | compile-pass |
 | P28-5 | compile-pass | compile-pass |
 | T7-20 | compile-pass | compile-pass |
 | T12-35 | compile-pass | compile-pass |
@@ -625,6 +629,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M34-12 | E0302 at 11:10 | E0302 at 11:10 |
 | M34-13 | E0402 at 13:7 | E0402 at 13:7 |
 | M34-14 | E0301 at 11:19 | E0301 at 11:19 |
+| P3-1 | E0503 at 9:19 | E0503 at 9:19 |
 | P3-2 | E0503 at 17:10 | E0503 at 17:10 |
 | P3-3 | E0401 at 19:11 | E0401 at 19:11 |
 | P3-4 | E0503 at 17:19 | E0503 at 17:19 |
@@ -633,8 +638,15 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | P3-7 | E0503 at 18:4 | E0503 at 18:4 |
 | P3-8 | E0401 at 16:11 | E0401 at 16:11 |
 | P3-9 | E0401 at 20:17 | E0401 at 20:17 |
+| P4-1 | E0201 at 9:28 | E0201 at 9:28 |
 | P7-1 | E0504 at 6:4 | E0504 at 6:4 |
 | P10-1 | E0504 at 6:4 | E0504 at 6:4 |
+| P11-1 | E0201 at 9:15 | E0201 at 9:15 |
+| P12-1 | E0201 at 8:26 | E0201 at 8:26 |
+| P16-1 | E0201 at 6:15 | E0201 at 6:15 |
+| P16-4 | E0201 at 6:15 | E0201 at 6:15 |
+| P20-2 | E0301 at 10:23 | E0301 at 10:23 |
+| P20-3 | E0204 at 8:8 | E0204 at 8:8 |
 | P21-1 | E0201 at 10:17 | E0201 at 10:17 |
 | P21-2 | E0201 at 10:30 | E0201 at 10:30 |
 | P21-3 | E0202 at 8:17 | E0202 at 8:17 |
@@ -648,6 +660,8 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | P23-8 | E0302 at 18:10 | E0302 at 18:10 |
 | P23-9 | E0102 at 15:4 | E0102 at 15:4 |
 | P23-10 | E0301 at 13:11 | E0301 at 13:11 |
+| P25-4 | E0503 at 9:10 | E0503 at 9:10 |
+| P25-5 | E0401 at 8:11 | E0401 at 8:11 |
 | P26-4 | E0102 at 8:4 | E0102 at 8:4 |
 | P26-5 | E0301 at 11:11 | E0301 at 11:11 |
 | P26-6 | E0201 at 7:14 | E0201 at 7:14 |
@@ -656,6 +670,13 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | P28-2 | E0201 at 7:18 | E0201 at 7:18 |
 | P28-3 | E0202 at 7:18 | E0202 at 7:18 |
 | P28-4 | E0503 at 8:10 | E0503 at 8:10 |
+| P30-2 | E0202 at 6:28 | E0202 at 6:28 |
+| P30-3 | E1003 at 6:28 | E1003 at 6:28 |
+| P30-4 | E0201 at 8:16 | E0201 at 8:16 |
+| P30-5 | E0201 at 7:12 | E0201 at 7:12 |
+| P31-2 | E0201 at 9:15 | E0201 at 9:15 |
+| P31-3 | E0203 at 9:20 | E0203 at 9:20 |
+| P31-4 | E0201 at 10:17 | E0201 at 10:17 |
 | T2-1 | E0202 at 9:26 | E0202 at 9:26 |
 | T2-22 | E0202 at 9:19 | E0202 at 9:19 |
 | T2-23 | E0202 at 11:19 | E0202 at 11:19 |
@@ -997,6 +1018,9 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M34-2 | run-pass | run-pass |
 | M34-3 | fault F-PRE | fault F-PRE |
 | P2-1 | run-pass | run-pass |
+| P16-3 | run-pass | run-pass |
+| P20-1 | run-pass | run-pass |
+| P20-4 | run-pass | run-pass |
 | P25-1 | fault F-PRE | fault F-PRE |
 | P25-2 | fault F-INVARIANT | fault F-INVARIANT |
 | P25-3 | fault F-INVARIANT | fault F-INVARIANT |
@@ -1004,6 +1028,10 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | P26-2 | fault F-ASSERT | fault F-ASSERT |
 | P26-9 | run-pass | run-pass |
 | P28-1 | run-pass | run-pass |
+| P30-1 | run-pass | run-pass |
+| P31-1 | run-pass | run-pass |
+| P31-5 | run-pass | run-pass |
+| P32-1 | run-pass | run-pass |
 | STR-1 | run-pass | run-pass |
 | STR-17 | run-pass | run-pass |
 | STR-18 | run-pass | run-pass |

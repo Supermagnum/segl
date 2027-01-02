@@ -1,0 +1,33 @@
+-- test: P20-1
+-- expect: run-pass
+container body Test
+
+   channel C: i32 capacity 4
+   channel Back: String capacity 2
+   task A is
+      for i in 1 .. 100 loop
+         assert(C.send(i, 5s).is_ok())
+      end
+   end
+   task B is
+      let mut sum := 0
+      for i in 1 .. 100 loop
+         match C.receive(5s) is
+            when Ok(v) =>
+               assert(v == i)
+               sum += v
+            when Err(_) => assert(false)
+         end
+      end
+      assert(sum == 5050)
+      let mut s := String.new()
+      s.push_str("done")
+      assert(Back.send(s, 5s).is_ok())
+   end
+   test "t" is
+      match Back.receive(8s) is
+         when Ok(s) => assert(s.len() == 4)
+         when Err(_) => assert(false)
+      end
+   end
+end

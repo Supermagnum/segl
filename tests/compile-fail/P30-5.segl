@@ -1,0 +1,9 @@
+-- test: P30-5
+-- expect: compile-fail
+-- error: E0201 at 7:12
+container body Test
+
+   channel C: i32 capacity 1
+   fn f(x: C) is
+   end
+end

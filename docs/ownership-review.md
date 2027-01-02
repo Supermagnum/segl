@@ -110,7 +110,7 @@ Array and slice access is always checked.
 
 Recursion, direct or indirect, is a compile error.
 
-- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile and `gate` refuses tasks.
+- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile.
 - Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused. `M9-1` is not stored.
 - Known weakness: Not implemented. In other profiles recursion is allowed and ends in a fault when too deep (`deep_recursion_is_a_fault`).
 
@@ -118,15 +118,15 @@ Recursion, direct or indirect, is a compile error.
 
 Every task declares its stack size. The compiler rejects a task whose worst-case stack use is larger, or can't be determined.
 
-- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile and `gate` refuses tasks.
-- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused.
-- Known weakness: Not implemented.
+- Enforced by: `Cx::add_task` in `conc.rs` reads the value. `segl_rt_spawn` in `tools/segl-rt/src/sys.rs` maps that many bytes, rounded up to whole pages.
+- Tests: `P27-1`, `P27-2`. `a_task_has_its_own_stack_limit` in `tests/tasks.rs`.
+- Known weakness: The interpreter ignores the size. No test measures the exact size.
 
 ### M11
 
 Heap memory comes from a pool whose size is fixed in the build configuration.
 
-- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile and `gate` refuses tasks.
+- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile.
 - Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused.
 - Known weakness: Not implemented. Built programs take heap memory from the operating system.
 
@@ -190,9 +190,9 @@ A moved value is not dropped again. Drop runs only for a value that still owns i
 
 A task `stack` value is a size in bytes.
 
-- Enforced by: None. `Cx::run` in `check.rs` refuses the `embedded` profile and `gate` refuses tasks.
-- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused.
-- Known weakness: Not implemented.
+- Enforced by: `Cx::add_task` in `conc.rs` reads the value. `segl_rt_spawn` in `tools/segl-rt/src/sys.rs` maps that many bytes, rounded up to whole pages.
+- Tests: `P27-1`, `P27-2`. `a_task_has_its_own_stack_limit` in `tests/tasks.rs`.
+- Known weakness: The interpreter ignores the size. No test measures the exact size.
 
 ### M20
 
@@ -301,3 +301,5 @@ If the compiler cannot prove that a use is safe under `M1` to `M31`, it refuses 
 ## Related rules
 
 `M33` (`str` as a shared reference) is enforced through `Ty::tracks` in `sir.rs`. `M34` (`self` by value) is enforced in `Cx::signature` and `L::method`, with tests `M34-1` to `M34-15`.
+
+`P3`, `P16`, `P20` and `P23` keep shared data apart. `Cx::add_object` and `Cx::add_channel` in `conc.rs` refuse references in shared values and references returned from a protected object. `Cx::check_effects` refuses waits under a lock. `send` takes its value like any call argument, so `own.rs` records the move. `shared` and `V::inst` in `recheck.rs` check the same points again, and `tests/tasks.rs` holds faulty SIR for them. Known weakness: the locks and channels in `tools/segl-rt/src/sync.rs` and `sys.rs` are outside both checks, and native programs with tasks do not count leaks.

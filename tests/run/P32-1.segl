@@ -1,0 +1,23 @@
+-- test: P32-1
+-- expect: run-pass
+container body Test
+
+   type Door is enum
+      Open
+      Closed
+   end
+   channel capacity: Channel_Error capacity 1
+   test "t" is
+      let d := Closed
+      let e: Channel_Error := Closed
+      assert(capacity.send(e, 0ms).is_ok())
+      match capacity.receive(0ms) is
+         when Ok(Closed) => ()
+         when _ => assert(false)
+      end
+      match d is
+         when Closed => ()
+         when Open => assert(false)
+      end
+   end
+end

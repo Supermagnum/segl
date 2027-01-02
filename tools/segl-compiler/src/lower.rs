@@ -1059,7 +1059,7 @@ impl<'a> L<'a> {
                 body,
                 ..
             } => self.for_stmt(pattern, range, body, pos)?,
-            Stmt::Select { .. } => return unsupported("select", pos),
+            Stmt::Select { arms, within, .. } => self.select_stmt(arms, within, pos)?,
             Stmt::Match { value, arms, .. } => self.match_stmt(value, arms, pos)?,
             Stmt::Expr {
                 expr, assign: None, ..
@@ -1836,6 +1836,7 @@ impl<'a> L<'a> {
                     || self.cx.gen.types.contains_key(n)
                     || self.cx.gen.env.contains_key(n)
                     || self.cx.conc.objects.contains_key(n)
+                    || self.cx.conc.channels.contains_key(n)
                     || check_name(n, e.pos).is_err() && !matches!(n.as_str(), "None")
                 {
                     return Some(n.clone());
@@ -1870,10 +1871,9 @@ impl<'a> L<'a> {
             }
         }
         if let ExprKind::Field { base, name } = &e.kind {
-            if let Some(n) = self
-                .static_name(base)
-                .filter(|n| self.cx.conc.objects.contains_key(n))
-            {
+            if let Some(n) = self.static_name(base).filter(|n| {
+                self.cx.conc.objects.contains_key(n) || self.cx.conc.channels.contains_key(n)
+            }) {
                 return err("E0101", format!("unknown name {n}.{name}"), root_pos(e));
             }
         }
@@ -2412,17 +2412,17 @@ impl<'a> L<'a> {
                         _ => err("E0201", "None needs an expected Option type", pos),
                     };
                 }
+                if let Some((d, v)) = self.error_variant(n, want, pos) {
+                    return self.variant(d, v, &[], pos);
+                }
                 if let Some((g, v)) = self.generic_variant(n, want, pos)? {
                     return self.generic_make(&g, Some(v), &[], want, pos);
                 }
                 if let Some((d, v)) = self.find_variant(n, want, pos)? {
                     return self.variant(d, v, &[], pos);
                 }
-                if matches!(
-                    n.as_str(),
-                    "Timeout" | "Closed" | "Too_Large" | "Invalid_Message"
-                ) {
-                    return unsupported("channels", pos);
+                if self.cx.conc.channels.contains_key(n) {
+                    return err("E0201", "a channel is not a value", pos);
                 }
                 if self.cx.conc.objects.contains_key(n) {
                     return err("E0201", "a protected object is not a value", pos);
@@ -2434,6 +2434,9 @@ impl<'a> L<'a> {
             }
             ExprKind::Field { base, name } => {
                 let tn = self.static_name(base).unwrap_or_default();
+                if tn == "Channel_Error" {
+                    self.cx.channel_error(pos);
+                }
                 if let Some(v) = self.generic_qualified(&tn, name) {
                     return self.generic_make(&tn, Some(v), &[], want, pos);
                 }
@@ -2640,7 +2643,11 @@ impl<'a> L<'a> {
     }
 
     fn qualified(&self, tn: &str, n: &str) -> Option<(usize, usize)> {
-        let d = *self.cx.types.get(tn)?;
+        let d = if tn == "Channel_Error" {
+            self.cx.conc.error?
+        } else {
+            *self.cx.types.get(tn)?
+        };
         let vs = self.cx.prog.variants(&Ty::Def(d))?;
         Some((d, vs.iter().position(|v| v.0 == n)?))
     }
@@ -3030,6 +3037,168 @@ impl<'a> L<'a> {
         Ok(out)
     }
 
+    /// A variant of `Channel_Error` named alone (`P32`).
+    fn error_variant(&mut self, n: &str, want: Option<&Ty>, pos: Pos) -> Option<(usize, usize)> {
+        let v = CHANNEL_ERRORS.iter().position(|x| *x == n)?;
+        let own = self.cx.variants.contains_key(n) || self.cx.gen.variants.contains_key(n);
+        let wanted = self
+            .cx
+            .conc
+            .error
+            .is_some_and(|d| want == Some(&Ty::Def(d)));
+        if own && !wanted {
+            return None;
+        }
+        Some((self.cx.channel_error(pos), v))
+    }
+
+    fn channel_call(&mut self, c: usize, name: &str, args: &[Arg], pos: Pos) -> R<V> {
+        let ch = self.cx.prog.shared.channels[c].clone();
+        if matches!(self.ctx, Ctx::Pre | Ctx::Post) {
+            return err("E0401", "a contract cannot use a channel", pos);
+        }
+        let dur = Ty::Int(IntK::Dur);
+        let (s, ts, ok) = match name {
+            "send" => (Sys::Send(c), vec![ch.ty, dur], Ty::Unit),
+            "receive" => (Sys::Receive(c), vec![dur], ch.ty),
+            _ => return err("E0101", format!("{} has no function {name}", ch.name), pos),
+        };
+        if ts.len() != args.len() {
+            return err("E0201", format!("{name} takes {} arguments", ts.len()), pos);
+        }
+        let ops = self.args(args, &ts)?;
+        self.sys(s, ops, Ty::Result(Box::new(ok), Box::new(ch.error)), pos)
+    }
+
+    fn sys_into(&mut self, dst: &Place, s: Sys, args: Vec<Op>, pos: Pos) {
+        self.emit(
+            InstKind::Call {
+                dst: dst.clone(),
+                callee: Callee::Sys(s),
+                args,
+            },
+            pos,
+        );
+    }
+
+    /// `select` (`P11`, `P31`).
+    fn select_stmt(&mut self, arms: &[SelectArm], within: &(Expr, Vec<Stmt>), pos: Pos) -> R<()> {
+        let mut chans = Vec::new();
+        let mut pats = Vec::new();
+        for a in arms {
+            let at = root_pos(&a.value);
+            let hit = match &a.value.kind {
+                ExprKind::Call { callee, args } => match &callee.kind {
+                    ExprKind::Field { base, name } if name == "receive" => self
+                        .static_name(base)
+                        .and_then(|n| self.cx.conc.channels.get(&n).copied())
+                        .map(|c| (c, args.len())),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let Some((c, n)) = hit else {
+                return err("E0201", "a select branch needs receive on a channel", at);
+            };
+            if n != 0 {
+                return err(
+                    "E0201",
+                    "receive in select takes no arguments; within gives the timeout",
+                    at,
+                );
+            }
+            let t = self.cx.prog.shared.channels[c].ty.clone();
+            let pat = match &a.pattern {
+                Some(p) => self.pattern(p, &t, at)?,
+                None => Pat::Any,
+            };
+            if !irrefutable(&pat) {
+                return err("E0203", "this pattern does not cover every case", at);
+            }
+            chans.push(c);
+            pats.push(pat);
+        }
+        let m = self.temps.len();
+        let dur = Ty::Int(IntK::Dur);
+        let (d, _) = self.expr_as(&within.0, &dur)?;
+        let keep = Place::new(self.temp(dur, pos));
+        self.emit(
+            InstKind::Assign {
+                dst: keep.clone(),
+                src: d,
+            },
+            pos,
+        );
+        self.release_temps(m, pos);
+        let from = Place::new(self.temp(Ty::Int(IntK::Inst), pos));
+        self.sys_into(&from, Sys::Now, vec![], pos);
+        let which = Place::new(self.temp(Ty::Int(IntK::Usize), pos));
+        let c = Place::new(self.temp(Ty::Bool, pos));
+        let (head, done) = (self.new_block(), self.new_block());
+        self.goto(head, pos);
+        self.start(head);
+        self.sys_into(
+            &which,
+            Sys::Select(chans.clone()),
+            vec![Op::Load(from), Op::Load(keep)],
+            pos,
+        );
+        let mut live = false;
+        for (i, (a, pat)) in arms.iter().zip(&pats).enumerate() {
+            let at = root_pos(&a.value);
+            let ch = self.cx.prog.shared.channels[chans[i]].clone();
+            self.emit(
+                InstKind::Cmp {
+                    dst: c.clone(),
+                    op: Cmp::Eq,
+                    a: Op::Load(which.clone()),
+                    b: int(i as i128, IntK::Usize),
+                },
+                at,
+            );
+            let (yes, next, got, lost) = (
+                self.new_block(),
+                self.new_block(),
+                self.new_block(),
+                self.new_block(),
+            );
+            self.branch(Op::Load(c.clone()), yes, next, at);
+            self.start(yes);
+            let rt = Ty::Result(Box::new(ch.ty.clone()), Box::new(ch.error));
+            let r = self.temp(rt, at);
+            let rp = Place::new(r);
+            self.sys_into(&rp, Sys::Receive(chans[i]), vec![int(0, IntK::Dur)], at);
+            self.emit(
+                InstKind::IsVariant {
+                    dst: c.clone(),
+                    place: rp.clone(),
+                    variant: 0,
+                },
+                at,
+            );
+            self.branch(Op::Load(c.clone()), got, lost, at);
+            // Another task took the value first.
+            self.start(lost);
+            self.release(r, at);
+            self.goto(head, at);
+            self.start(got);
+            self.open();
+            self.owned.last_mut().unwrap().push(r);
+            self.bind_pat(pat, &rp.with(Proj::Variant(0, 0)), false, at, true)?;
+            self.block(&a.body)?;
+            self.close(at);
+            live |= !self.dead;
+            self.goto(done, at);
+            self.start(next);
+        }
+        self.block(&within.1)?;
+        live |= !self.dead;
+        self.goto(done, pos);
+        self.start(done);
+        self.dead = !live;
+        Ok(())
+    }
+
     // ----- generics -----
 
     /// The type of an expression, without keeping any code for it.
@@ -3369,6 +3538,9 @@ impl<'a> L<'a> {
                 err("E0201", "new takes no arguments", pos)
             }
         };
+        if let Some(&c) = self.cx.conc.channels.get(tn) {
+            return self.channel_call(c, name, args, pos);
+        }
         if let Some(&o) = self.cx.conc.objects.get(tn) {
             return self.locked_call(o, name, args, pos);
         }

@@ -1,0 +1,7 @@
+-- test: P16-4
+-- expect: compile-fail
+-- error: E0201 at 6:15
+container body Test
+
+   channel C: Option<&i32> capacity 1
+end

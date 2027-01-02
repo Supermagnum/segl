@@ -1,0 +1,24 @@
+-- test: P31-5
+-- expect: run-pass
+container body Test
+
+   channel A: i32 capacity 1
+   channel B: i32 capacity 1
+   task T is
+      let mut k := 0
+      loop every 2ms
+         k += 1
+         if k == 2 then
+            break
+         end
+      end
+      assert(B.send(5, 0ms).is_ok())
+   end
+   test "t" is
+      select
+         when v := A.receive() => assert(false)
+         when v := B.receive() => assert(v == 5)
+         within 5s => assert(false)
+      end
+   end
+end

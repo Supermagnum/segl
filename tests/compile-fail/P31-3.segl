@@ -1,0 +1,13 @@
+-- test: P31-3
+-- expect: compile-fail
+-- error: E0203 at 9:20
+container body Test
+
+   channel C: i32 capacity 1
+   fn f() is
+      select
+         when 1 := C.receive() => ()
+         within 1ms => ()
+      end
+   end
+end

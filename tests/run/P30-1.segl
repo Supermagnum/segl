@@ -1,0 +1,29 @@
+-- test: P30-1
+-- expect: run-pass
+container body Test
+
+   const K: i32 := 2
+   channel C: String capacity K
+   fn s() -> String is
+      let mut r := String.new()
+      r.push_str("abc")
+      return r
+   end
+   test "t" is
+      let a := Instant.now()
+      match C.receive(3ms) is
+         when Err(Timeout) => ()
+         when _ => assert(false)
+      end
+      assert(Instant.now() - a >= 3ms)
+      assert(C.send(s(), 0ms).is_ok())
+      assert(C.send(s(), 0ms).is_ok())
+      match C.send(s(), 2ms) is
+         when Err(e) => assert(e == Channel_Error.Timeout)
+         when Ok(_) => assert(false)
+      end
+   end
+   test "empty again" is
+      assert(C.receive(0ms).is_err())
+   end
+end

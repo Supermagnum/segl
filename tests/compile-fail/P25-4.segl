@@ -1,0 +1,17 @@
+-- test: P25-4
+-- expect: compile-fail
+-- error: E0503 at 9:10
+container body Test
+
+   channel C: i32 capacity 1
+   protected D is
+      fn g(&self) is
+         h()
+      end
+   end
+   fn h() is
+      select
+      within 1ms => ()
+      end
+   end
+end

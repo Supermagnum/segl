@@ -47,13 +47,13 @@ Every other call, every other argument and every call from another architecture 
 
 ### Calls for programs with tasks
 
-A program with tasks, `loop every` or `Instant.now()` is linked with a second build of `tools/segl-rt`. That build carries an ELF note named `Segl` of type 1. Only then does the loader add these calls and raise the process limit to 65 (`J30`). Other programs get neither the calls nor the note.
+A program with tasks, channels, `select`, `loop every` or `Instant.now()` is linked with a second build of `tools/segl-rt`. That build carries an ELF note named `Segl` of type 1. Only then does the loader add these calls and raise the process limit to 65 (`J30`). Other programs get neither the calls nor the note. Channels and `select` need no further calls.
 
 | Call | Allowed arguments | Why |
 |---|---|---|
 | `clone` | Exactly `CLONE_VM`, `CLONE_FS`, `CLONE_FILES`, `CLONE_SIGHAND`, `CLONE_THREAD` and `CLONE_SYSVSEM` | Starts one thread per task. No new process or namespace |
 | `exit` | Any | Ends one task |
-| `futex` | Private `FUTEX_WAIT_BITSET` and `FUTEX_WAKE` | Waiting for a lock |
+| `futex` | Private `FUTEX_WAIT_BITSET` and `FUTEX_WAKE` | Waiting for a lock or a channel, with a timeout for channels |
 | `clock_gettime` | `CLOCK_MONOTONIC` | The clock |
 | `clock_nanosleep` | `CLOCK_MONOTONIC` with `TIMER_ABSTIME` | `loop every` |
 | `seccomp` | `SECCOMP_SET_MODE_FILTER` with `SECCOMP_FILTER_FLAG_TSYNC` | The runtime adds a second filter |

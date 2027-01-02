@@ -342,3 +342,112 @@ fn threads_cannot_be_created_after_the_seal() {
         }
     }
 }
+
+/// Several receivers share one channel. Each message arrives exactly once.
+#[test]
+fn receivers_share_a_channel() {
+    let t = Tmp::new();
+    let take = |n: &str| {
+        format!("task {n} is\nloop\nselect\nwhen v := C.receive() => T.add(v)\nwhen v := D.receive() => T.add(v)\nwithin 5s => return\nend\nend\nend\n")
+    };
+    let p = t.prog(&format!(
+        "channel C: i32 capacity 1\nchannel D: i32 capacity 3\nprotected T is\nn: i32 := 0\nfn add(&mut self, k: i32) is\nself.n += k\nend\nfn get(&self) -> i32 is\nreturn self.n\nend\nend\n{}{}test \"t\" is\nfor i in 1 .. 400 loop\nif i % 2 == 0 then\nassert(C.send(i, 5s).is_ok())\nelse\nassert(D.send(i, 5s).is_ok())\nend\nend\nloop every 1ms\nif T.get() >= 80200 then\nbreak\nend\nend\nassert(T.get() == 80200)\nend",
+        take("A"),
+        take("B")
+    ));
+    let exe = link(&t, &p);
+    for o in Order::ALL {
+        assert_eq!(run_in_order(&p, entries(&p)[0], o).unwrap(), End::Normal);
+    }
+    for _ in 0..RUNS {
+        assert_eq!(native(&exe, 0), End::Normal);
+    }
+}
+
+#[test]
+fn values_left_in_channels_are_freed() {
+    let t = Tmp::new();
+    let head = "channel C: String capacity 1\nfn s() -> String is\nlet mut r := String.new()\nr.push_str(\"abc\")\nreturn r\nend\n";
+    let body = "test \"t\" is\nlet _ := C.send(s(), 0ms)\nlet _ := C.send(s(), 1ms)\nselect\nwithin 2ms => ()\nend\nend";
+    let p = t.prog(&format!("{head}{body}"));
+    let tr = segl_compiler::trace(&p, entries(&p)[0]).unwrap();
+    assert!(tr.allocations >= 2 && tr.live == 0);
+    assert_eq!(native(&link(&t, &p), 0), End::Normal);
+    // A task that still waits to send holds a value when `main` ends.
+    let p = t.prog(&format!("{head}task A is\nlet _ := C.send(s(), 0ms)\nlet _ := C.send(s(), 5s)\nend\ntest \"t\" is\nselect\nwithin 2ms => ()\nend\nend"));
+    for o in Order::ALL {
+        assert_eq!(run_in_order(&p, entries(&p)[0], o).unwrap(), End::Normal);
+    }
+}
+
+#[test]
+fn faulty_channel_sir_is_refused() {
+    let t = Tmp::new();
+    let good = t.prog("channel C: String capacity 1\nchannel D: i32 capacity 1\nprotected O is\nfn g(&self) is\nend\nend\ntest \"t\" is\nlet _ := C.send(String.new(), 0ms)\nlet _ := C.receive(0ms)\nend");
+    recheck(&good).unwrap();
+    let edit = |f: &dyn Fn(&mut Callee, &mut Vec<Op>)| {
+        let mut p = good.clone();
+        for i in p
+            .functions
+            .iter_mut()
+            .flat_map(|f| &mut f.blocks)
+            .flat_map(|b| &mut b.insts)
+        {
+            if let InstKind::Call { callee, args, .. } = &mut i.kind {
+                f(callee, args);
+            }
+        }
+        p
+    };
+    let cases = [
+        edit(&|c, _| {
+            if *c == Callee::Sys(Sys::Send(0)) {
+                *c = Callee::Sys(Sys::Send(1));
+            }
+        }),
+        edit(&|c, _| {
+            if *c == Callee::Sys(Sys::Receive(0)) {
+                *c = Callee::Sys(Sys::Receive(1));
+            }
+        }),
+        edit(&|c, _| {
+            if *c == Callee::Sys(Sys::Receive(0)) {
+                *c = Callee::Sys(Sys::Receive(9));
+            }
+        }),
+        edit(&|c, a| {
+            if *c == Callee::Sys(Sys::Send(0)) {
+                if let Op::Move(p) = a[0].clone() {
+                    a[0] = Op::Load(p);
+                }
+            }
+        }),
+        edit(&|c, a| {
+            if *c == Callee::Sys(Sys::Receive(0)) {
+                *c = Callee::Sys(Sys::Select(vec![9]));
+                a.insert(0, a[0].clone());
+            }
+        }),
+    ];
+    for (n, p) in cases.iter().enumerate() {
+        assert!(recheck(p).is_err(), "case {n}");
+    }
+    let mut p = good.clone();
+    p.shared.channels[0].ty = Ty::Str;
+    assert!(recheck(&p).is_err());
+    let mut p = good.clone();
+    let g = p.shared.objects[0].fns[0];
+    let pos = p.functions[g].pos;
+    p.functions[g].blocks[0].insts.insert(
+        0,
+        Inst {
+            kind: InstKind::Call {
+                dst: Place::new(0),
+                callee: Callee::Sys(Sys::Receive(0)),
+                args: vec![],
+            },
+            pos,
+        },
+    );
+    assert!(recheck(&p).is_err());
+}

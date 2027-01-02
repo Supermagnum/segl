@@ -708,8 +708,12 @@ impl M<'_> {
                 }
                 InstKind::Call { dst, callee, args } => {
                     let mut vs = Vec::with_capacity(args.len());
-                    for o in args {
-                        vs.push(self.op(o)?);
+                    if let Some(held) = self.sched.held.take() {
+                        vs = held;
+                    } else {
+                        for o in args {
+                            vs.push(self.op(o)?);
+                        }
                     }
                     if matches!(callee, Callee::Builtin(Builtin::VecGet)) {
                         vs[1] = Val::Int(self.index(&args[1])?);
@@ -733,10 +737,14 @@ impl M<'_> {
                             let a = self.addr(dst)?;
                             self.push(*i, vs, Some(a));
                         }
-                        Callee::Sys(s) => {
-                            let v = self.sys(s, vs)?;
-                            self.overwrite(dst, v)?;
-                        }
+                        Callee::Sys(s) => match self.sys(s, vs)? {
+                            Some(v) => self.overwrite(dst, v)?,
+                            // The same call runs again when the task wakes.
+                            None => {
+                                self.frames.last_mut().unwrap().pc -= 1;
+                                return Ok(Out::Yield);
+                            }
+                        },
                         Callee::Builtin(b) => {
                             if self.too_long(*b, &vs)? {
                                 return fault(Fault::Pool);

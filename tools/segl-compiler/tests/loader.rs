@@ -338,3 +338,19 @@ end";
     let t = Tmp::new("fn main() -> Result<(), Count_Error> is", pre);
     expect("run11", go(&t.sbx(), &|| ()), Outcome::Exit(0));
 }
+
+#[test]
+fn run13_channels_run_in_the_sandbox() {
+    let pre = "channel C: i32 capacity 1
+task A is
+assert(C.send(3, 5s).is_ok())
+end
+fn main() -> Result<(), Count_Error> is
+select
+when v := C.receive() => assert(v == 3)
+within 5s => assert(false)
+end
+assert(C.receive(1ms).is_err())";
+    let t = Tmp::new("fn main() -> Result<(), Count_Error> is", pre);
+    expect("run13", go(&t.sbx(), &|| ()), Outcome::Exit(0));
+}

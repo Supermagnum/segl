@@ -1,0 +1,6 @@
+-- test: P16-2
+-- expect: compile-pass
+container body Test
+
+   channel C: i32 capacity 1
+end

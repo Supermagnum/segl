@@ -196,7 +196,7 @@ fn unsupported_features_say_so_with_a_position() {
         (spec("profile server\ntask T is\nend"), "tasks", 3),
         (spec("profile server\nprotected P is\nend"), "protected objects", 3),
         (body("bridge B\nend"), "bridges", 2),
-        (func("select\nwithin 5ms =>\nend"), "select", 3),
+        (spec("profile server\nchannel C: i32 capacity 1"), "channels", 3),
         (
             spec("profile server\nrequires gpio.write(bank => 2)"),
             "permissions",

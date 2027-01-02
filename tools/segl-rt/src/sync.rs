@@ -7,7 +7,7 @@
 //! through the lock until the `Acquire` succeeds.
 
 use core::sync::atomic::Ordering::{Acquire, Relaxed, Release};
-use core::sync::atomic::{AtomicBool, AtomicU32};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize};
 
 use crate::sys;
 
@@ -103,4 +103,106 @@ pub fn next_start(planned: u64, d: u64, now: u64) -> (u64, u64) {
     }
     let missed = (now - next).div_ceil(d);
     (next.saturating_add(missed.saturating_mul(d)), missed)
+}
+
+// ----- channels -----
+//
+// One lock guards every channel, so `select` sees all of them at one moment.
+// The `Release` of the sender's unlock and the `Acquire` of the receiver's
+// lock carry the message across. `head`, `len`, `cap`, `size` and `CHANGES`
+// are touched only under that lock, so `Relaxed` is enough for them.
+
+static CHANNELS: Mutex = Mutex::new();
+/// Counts every send and receive. A waiter sleeps while it is unchanged.
+static CHANGES: AtomicU32 = AtomicU32::new(0);
+static WAITERS: AtomicUsize = AtomicUsize::new(0);
+
+/// The head of a ring of `cap` messages. Generated code puts the messages after it.
+#[repr(C)]
+pub struct Ring {
+    head: AtomicUsize,
+    len: AtomicUsize,
+    cap: AtomicUsize,
+    size: AtomicUsize,
+}
+
+impl Ring {
+    pub fn init(&self, cap: usize, size: usize) {
+        self.cap.store(cap, Relaxed);
+        self.size.store(size, Relaxed);
+    }
+    pub fn size(&self) -> usize {
+        self.size.load(Relaxed)
+    }
+}
+
+fn changed() {
+    CHANGES.fetch_add(1, Relaxed);
+    if WAITERS.load(Relaxed) != 0 {
+        sys::wake(&CHANGES, i32::MAX as u32);
+    }
+}
+
+/// Runs `attempt` under the lock until it gives a value or the clock reaches `end`.
+fn until<T>(end: u64, mut attempt: impl FnMut() -> Option<T>) -> Option<T> {
+    loop {
+        CHANNELS.lock();
+        if let Some(v) = attempt() {
+            CHANNELS.unlock();
+            return Some(v);
+        }
+        if sys::now() >= end {
+            CHANNELS.unlock();
+            return None;
+        }
+        let seen = CHANGES.load(Relaxed);
+        WAITERS.fetch_add(1, Relaxed);
+        CHANNELS.unlock();
+        // The kernel sleeps only while `CHANGES` still equals `seen`, so a
+        // change made after the unlock is not missed.
+        sys::wait(&CHANGES, seen, Some(end));
+        WAITERS.fetch_sub(1, Relaxed);
+    }
+}
+
+/// Finds room for one message and lets `put` fill the offset. False after `end`.
+pub fn send(r: &Ring, end: u64, put: impl Fn(usize)) -> bool {
+    until(end, || {
+        let (len, cap) = (r.len.load(Relaxed), r.cap.load(Relaxed));
+        if len >= cap {
+            return None;
+        }
+        let mut at = r.head.load(Relaxed) + len;
+        if at >= cap {
+            at -= cap;
+        }
+        put(at * r.size());
+        r.len.store(len + 1, Relaxed);
+        changed();
+        Some(())
+    })
+    .is_some()
+}
+
+/// Finds the oldest message and lets `take` empty the offset. False after `end`.
+pub fn receive(r: &Ring, end: u64, take: impl Fn(usize)) -> bool {
+    until(end, || {
+        let len = r.len.load(Relaxed);
+        if len == 0 {
+            return None;
+        }
+        let at = r.head.load(Relaxed);
+        take(at * r.size());
+        let next = if at + 1 >= r.cap.load(Relaxed) { 0 } else { at + 1 };
+        r.head.store(next, Relaxed);
+        r.len.store(len - 1, Relaxed);
+        changed();
+        Some(())
+    })
+    .is_some()
+}
+
+/// Index of the first of `n` rings that holds a message, or `n` after `end`.
+pub fn select<'a>(n: usize, end: u64, ring: impl Fn(usize) -> &'a Ring) -> usize {
+    until(end, || (0..n).find(|&i| ring(i).len.load(Relaxed) != 0)).unwrap_or(n)
 }

@@ -1,0 +1,10 @@
+-- test: P12-1
+-- expect: compile-fail
+-- error: E0201 at 8:26
+container body Test
+
+   channel C: i32 capacity 1
+   fn f() is
+      let _ := C.receive(5)
+   end
+end

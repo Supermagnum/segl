@@ -387,7 +387,23 @@ pub struct Program {
 pub struct Shared {
     pub objects: Vec<Object>,
     pub tasks: Vec<Task>,
+    pub channels: Vec<Channel>,
 }
+
+/// A channel inside the container (`P4`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Channel {
+    pub name: String,
+    pub ty: Ty,
+    pub capacity: u64,
+    /// `Channel_Error`, whose first variant is `Timeout`.
+    pub error: Ty,
+    pub pos: Pos,
+}
+
+pub const MAX_CAPACITY: u64 = 65536;
+pub const MAX_CHANNEL_BYTES: u64 = 16 << 20;
+pub const CHANNEL_ERRORS: [&str; 4] = ["Timeout", "Closed", "Too_Large", "Invalid_Message"];
 
 /// A task, started before `main`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -409,6 +425,13 @@ pub enum Sys {
     Now,
     /// Waits for the next planned start after the first argument, in steps of the second.
     Tick,
+    /// Moves the first argument into a channel, waiting at most the second.
+    Send(usize),
+    /// Takes a value out of a channel, waiting at most the argument.
+    Receive(usize),
+    /// Index of the first channel that holds a value, or the number of channels
+    /// when none does within the second argument after the first.
+    Select(Vec<usize>),
 }
 
 impl Sys {
@@ -416,6 +439,12 @@ impl Sys {
         match self {
             Sys::Now => "now".into(),
             Sys::Tick => "tick".into(),
+            Sys::Send(c) => format!("send #{c}"),
+            Sys::Receive(c) => format!("receive #{c}"),
+            Sys::Select(cs) => {
+                let cs: Vec<String> = cs.iter().map(|c| format!("#{c}")).collect();
+                format!("select [{}]", cs.join(", "))
+            }
         }
     }
 }
@@ -437,6 +466,7 @@ impl Program {
     /// Whether the program needs the runtime with tasks and a clock.
     pub fn needs_tasks(&self) -> bool {
         !self.shared.tasks.is_empty()
+            || !self.shared.channels.is_empty()
             || self
                 .functions
                 .iter()
@@ -477,7 +507,8 @@ impl Callee {
     /// Whether the call may wait or touch shared data (`P3`, `C3`).
     pub fn blocks(&self) -> bool {
         match self {
-            Callee::Locked(..) | Callee::Sys(Sys::Tick) => true,
+            Callee::Locked(..)
+            | Callee::Sys(Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_)) => true,
             Callee::Fn(_) | Callee::Builtin(_) | Callee::Sys(Sys::Now) => false,
         }
     }
@@ -1217,6 +1248,17 @@ impl Program {
                 o,
                 "task {} @{} stack {} priority {}  -- {}:{}",
                 x.name, x.f, x.stack, x.priority, x.pos.line, x.pos.column
+            );
+        }
+        for (i, x) in self.shared.channels.iter().enumerate() {
+            let _ = writeln!(
+                o,
+                "channel #{i} {}: {} capacity {}  -- {}:{}",
+                x.name,
+                self.ty_name(&x.ty),
+                x.capacity,
+                x.pos.line,
+                x.pos.column
             );
         }
         for (i, f) in self.functions.iter().enumerate() {

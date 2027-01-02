@@ -73,6 +73,7 @@ struct G<'p> {
     rt: BTreeMap<&'static str, FuncId>,
     depth: DataId,
     objects: Vec<DataId>,
+    channels: Vec<DataId>,
     eq: Vec<(Ty, FuncId)>,
     eq_done: usize,
     drops: Vec<(Ty, FuncId)>,
@@ -132,6 +133,10 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             ("segl_rt_unlock", 2, false),
             ("segl_rt_spawn", 2, false),
             ("segl_rt_seal", 0, false),
+            ("segl_rt_channel", 3, false),
+            ("segl_rt_send", 3, true),
+            ("segl_rt_receive", 3, true),
+            ("segl_rt_select", 4, true),
         ] {
             let s = sig(&m, a, r);
             rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
@@ -162,6 +167,7 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
         rt,
         depth,
         objects: vec![],
+        channels: vec![],
         eq: vec![],
         eq_done: 0,
         drops: vec![],
@@ -191,6 +197,25 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
         d.set_align(8);
         g.m.define_data(id, &d).map_err(e)?;
         g.objects.push(id);
+    }
+    let mut held = 0i64;
+    for (i, c) in prog.shared.channels.iter().enumerate() {
+        let size = g.size(&c.ty).max(8).saturating_mul(c.capacity as i64);
+        held = held.saturating_add(size);
+        if held > MAX_CHANNEL_BYTES as i64 {
+            return Err(too_large(&format!(
+                "{}:{}:channels are too large",
+                c.pos.line, c.pos.column
+            )));
+        }
+        let id =
+            g.m.declare_data(&format!("segl_c{i}"), Linkage::Local, true, false)
+                .map_err(e)?;
+        let mut d = DataDescription::new();
+        d.define_zeroinit(32 + size as usize);
+        d.set_align(8);
+        g.m.define_data(id, &d).map_err(e)?;
+        g.channels.push(id);
     }
     while let Some(i) = todo.pop() {
         if std::mem::replace(&mut seen[i], true) {
@@ -264,6 +289,12 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
                 let f = c.g.funcs[o.init].ok_or("missing function")?;
                 c.call(f, &[a, a]);
             }
+            for (i, ch) in prog.shared.channels.iter().enumerate() {
+                let a = c.global(c.g.channels[i]);
+                let cap = c.k(ch.capacity as i128);
+                let sz = c.k(c.g.size(&ch.ty) as i128);
+                c.rt("segl_rt_channel", &[a, cap, sz]);
+            }
             for t in &prog.shared.tasks {
                 let f = c.g.funcs[t.f].ok_or("missing function")?;
                 let r = c.g.m.declare_func_in_func(f, c.b.func);
@@ -293,6 +324,25 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             } else {
                 &[]
             };
+            if prog.shared.tasks.is_empty() {
+                for (i, ch) in prog.shared.channels.iter().enumerate().rev() {
+                    if prog.needs_drop(&ch.ty) {
+                        let a = c.global(c.g.channels[i]);
+                        let out = c.scratch(c.g.size(&ch.ty));
+                        let (head, body, done) =
+                            (c.b.create_block(), c.b.create_block(), c.b.create_block());
+                        c.b.ins().jump(head, &[]);
+                        c.b.switch_to_block(head);
+                        let z = c.k(0);
+                        let got = c.rt("segl_rt_receive", &[a, out, z]);
+                        c.b.ins().brif(got, body, &[], done, &[]);
+                        c.b.switch_to_block(body);
+                        c.drop_at(&ch.ty, out)?;
+                        c.b.ins().jump(head, &[]);
+                        c.b.switch_to_block(done);
+                    }
+                }
+            }
             for (i, o) in idle.iter().enumerate().rev() {
                 let a = c.object(i);
                 c.drop_at(&o.ty, a)?;
@@ -771,14 +821,65 @@ impl<'p> C<'_, 'p, '_> {
             self.rt(name, &[a, w]);
         }
     }
+    /// Writes `Err(Timeout)`.
+    fn timed_out(&mut self, t: &Ty, d: Value) {
+        self.store_k(d, 0, self.g.tag(t, 1) as i128);
+        self.store_k(d, 8, 0);
+    }
     fn sys(&mut self, dst: &Place, s: &Sys, args: &[Op]) -> R<()> {
-        let mut vs = Vec::new();
-        for a in args {
-            vs.push(self.val(a)?);
-        }
+        let prog = self.g.prog;
         let v = match s {
             Sys::Now => self.rt("segl_rt_now", &[]),
-            Sys::Tick => self.rt("segl_rt_tick", &vs),
+            Sys::Tick => {
+                let (a, b) = (self.val(&args[0])?, self.val(&args[1])?);
+                self.rt("segl_rt_tick", &[a, b])
+            }
+            Sys::Select(cs) => {
+                let (a, b) = (self.val(&args[0])?, self.val(&args[1])?);
+                let list = self.scratch(cs.len() as i64 * 8);
+                for (i, &c) in cs.iter().enumerate() {
+                    let ch = self.global(self.g.channels[c]);
+                    self.store(ch, list, i as i64 * 8);
+                }
+                let n = self.k(cs.len() as i128);
+                self.rt("segl_rt_select", &[list, n, a, b])
+            }
+            Sys::Send(c) | Sys::Receive(c) => {
+                let el = &prog.shared.channels[*c].ty;
+                let t = self.ty(dst)?;
+                let ch = self.global(self.g.channels[*c]);
+                let wait = self.val(&args[args.len() - 1])?;
+                let d = self.addr(dst)?;
+                let send = matches!(s, Sys::Send(_));
+                let (hit, held) = if send {
+                    let held = self.scratch(self.g.size(el));
+                    self.put(held, &args[0])?;
+                    (self.rt("segl_rt_send", &[ch, held, wait]), held)
+                } else {
+                    let out = self.at(d, 8);
+                    (self.rt("segl_rt_receive", &[ch, out, wait]), out)
+                };
+                let (yes, no, done) = (
+                    self.b.create_block(),
+                    self.b.create_block(),
+                    self.b.create_block(),
+                );
+                self.b.ins().brif(hit, yes, &[], no, &[]);
+                self.b.switch_to_block(yes);
+                self.store_k(d, 0, self.g.tag(&t, 0) as i128);
+                if send {
+                    self.store_k(d, 8, 0);
+                }
+                self.b.ins().jump(done, &[]);
+                self.b.switch_to_block(no);
+                if send {
+                    self.drop_at(el, held)?;
+                }
+                self.timed_out(&t, d);
+                self.b.ins().jump(done, &[]);
+                self.b.switch_to_block(done);
+                return Ok(());
+            }
         };
         let d = self.addr(dst)?;
         self.store(v, d, 0);

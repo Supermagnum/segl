@@ -80,6 +80,10 @@ fn shared(prog: &Program) -> Result<(), (&'static str, Pos)> {
         )
         .map_err(|m| (m, t.pos))?;
     }
+    for c in &prog.shared.channels {
+        must(c.capacity > 0, BAD).map_err(|m| (m, c.pos))?;
+        must(!c.ty.tracks() && !c.error.tracks(), STALE).map_err(|m| (m, c.pos))?;
+    }
     let mut done = BTreeSet::new();
     while let Some(i) = todo.pop() {
         if !done.insert(i) {
@@ -93,7 +97,8 @@ fn shared(prog: &Program) -> Result<(), (&'static str, Pos)> {
             if let InstKind::Call { callee, .. } = &inst.kind {
                 match callee {
                     Callee::Fn(n) => todo.push(*n),
-                    Callee::Locked(..) | Callee::Sys(Sys::Tick) => {
+                    Callee::Locked(..)
+                    | Callee::Sys(Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_)) => {
                         return Err(("a wait while a lock is held", inst.pos))
                     }
                     Callee::Builtin(_) | Callee::Sys(Sys::Now) => {}
@@ -724,6 +729,37 @@ impl V<'_> {
                     }
                     Callee::Sys(Sys::Tick) => {
                         must(args.len() == 2, BAD)?;
+                        None
+                    }
+                    Callee::Sys(Sys::Send(c)) => {
+                        let c = self.prog.shared.channels.get(*c).ok_or(BAD)?;
+                        must(args.len() == 2, BAD)?;
+                        let sent = self.op_ty(&args[0])?;
+                        must(!sent.tracks(), STALE)?;
+                        must(sent == c.ty, BAD)?;
+                        must(
+                            self.ty(dst)?
+                                == Ty::Result(Box::new(Ty::Unit), Box::new(c.error.clone())),
+                            BAD,
+                        )?;
+                        None
+                    }
+                    Callee::Sys(Sys::Receive(c)) => {
+                        let c = self.prog.shared.channels.get(*c).ok_or(BAD)?;
+                        must(args.len() == 1, BAD)?;
+                        must(
+                            self.ty(dst)?
+                                == Ty::Result(Box::new(c.ty.clone()), Box::new(c.error.clone())),
+                            BAD,
+                        )?;
+                        None
+                    }
+                    Callee::Sys(Sys::Select(cs)) => {
+                        must(
+                            args.len() == 2
+                                && cs.iter().all(|&c| c < self.prog.shared.channels.len()),
+                            BAD,
+                        )?;
                         None
                     }
                     Callee::Builtin(x) => match x {

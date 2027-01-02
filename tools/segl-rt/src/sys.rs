@@ -420,13 +420,13 @@ unsafe extern "C" fn segl_rt_zero(p: *mut u8, n: usize) {
 }
 
 #[cfg(tasks)]
-pub use threads::{wait, wake};
+pub use threads::{now, wait, wake};
 
 /// Threads, clock and waiting. Only the runtime for programs with tasks holds this.
 #[cfg(tasks)]
 mod threads {
     use super::*;
-    use crate::sync::{next_start, RwLock};
+    use crate::sync::{self, next_start, Ring, RwLock};
     use core::sync::atomic::AtomicU32;
 
     /// Room below the limit for the runtime itself.
@@ -502,6 +502,57 @@ mod threads {
             crate::fault(b"internal error in the Segl runtime\n");
         }
         t[0].saturating_mul(SEC).saturating_add(t[1])
+    }
+
+    pub fn now() -> u64 {
+        segl_rt_now()
+    }
+
+    /// Messages start after the four words of a `Ring`.
+    const RING: usize = 32;
+
+    /// # Safety
+    /// `r` must be a zeroed channel with room for `cap` messages of `size` bytes.
+    #[no_mangle]
+    unsafe extern "C" fn segl_rt_channel(r: *const Ring, cap: usize, size: usize) {
+        // SAFETY: generated code passes a channel, which lives forever.
+        unsafe { &*r }.init(cap, size)
+    }
+
+    /// # Safety
+    /// `r` must have passed `segl_rt_channel` and `v` must hold one message.
+    #[no_mangle]
+    unsafe extern "C" fn segl_rt_send(r: *const Ring, v: *const u8, timeout: u64) -> usize {
+        // SAFETY: generated code passes a prepared channel.
+        let ring = unsafe { &*r };
+        let end = segl_rt_now().saturating_add(timeout);
+        // SAFETY: `send` gives an offset inside the ring while it holds the lock.
+        sync::send(ring, end, |o| unsafe {
+            segl_rt_move((r as usize + RING + o) as *mut u8, v, ring.size())
+        }) as usize
+    }
+
+    /// # Safety
+    /// `r` must have passed `segl_rt_channel` and `v` must have room for one message.
+    #[no_mangle]
+    unsafe extern "C" fn segl_rt_receive(r: *const Ring, v: *mut u8, timeout: u64) -> usize {
+        // SAFETY: generated code passes a prepared channel.
+        let ring = unsafe { &*r };
+        let end = segl_rt_now().saturating_add(timeout);
+        // SAFETY: `receive` gives an offset inside the ring while it holds the lock.
+        sync::receive(ring, end, |o| unsafe {
+            segl_rt_move(v, (r as usize + RING + o) as *const u8, ring.size())
+        }) as usize
+    }
+
+    /// # Safety
+    /// `list` must hold the addresses of `n` prepared channels.
+    #[no_mangle]
+    unsafe extern "C" fn segl_rt_select(list: *const usize, n: usize, from: u64, timeout: u64) -> usize {
+        // SAFETY: generated code passes `n` addresses of channels, and `select` asks only below `n`.
+        sync::select(n, from.saturating_add(timeout), |i| unsafe {
+            &*(*list.add(i) as *const Ring)
+        })
     }
 
     fn sleep_until(at: u64) {
