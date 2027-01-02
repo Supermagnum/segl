@@ -215,6 +215,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B100 | `seglc` keeps `ld` and records its version and hash. A linker of our own is postponed. Answers `Q34`. | `J16`, `N18` | Used |
 | B101 | `V256` to `V291` are accepted, except that the header of `V276` changes with `B98`. | `docs/decisions.md` | Used |
 | B102 | `segl-crypto-vectors` is built only for tests. | `J80` | Used in the draft |
+| B103 | `README.md`, the specification and the guides state that there has been no independent review. `docs/review-guide.md` helps reviewers. | Introduction, 15.3 | Used |
 
 ## Open questions
 
@@ -607,6 +608,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V293 | The label is `segl-crypto-2 message`. The derivation covers the first 72 bytes and the context, and the additional data covers the whole header and the context (`K33`). | Provisional |
 | V294 | `segl-crypto-vectors` is a Cargo example, which `cargo test` builds and `cargo build` skips (`J80`). | Provisional |
 | V295 | A linker of our own is taken up again when the recorded `ld` proves too hard to match on other computers (`J16`). | Provisional |
+| V296 | The test for the security status is `tools/segl-compiler/tests/status.rs`. It requires each statement and each part to review. | Provisional |
 
 ## Crates used by the compiler
 

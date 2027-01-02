@@ -1,5 +1,7 @@
 # Secrets, passwords and encryption in Segl
 
+**Security status:** Segl is a draft. Don't use it to protect real data or real systems. No independent person has reviewed the code or the design, and the code was written and checked with AI tools. With one maintainer, release signing is blocked. Published tests show correct calculation, not a safe design. Reviewers are welcome: see [the review guide](../review-guide.md).
+
 **This is a draft. Do not use it to protect real data yet.** The encryption described here exists only in test builds. Its format needs review by a cryptographer, and nobody has reviewed it.
 
 This guide explains how a Segl program holds a secret and how it can lock data with a password or a key. [The walkthrough](../first-program.md#a-program-that-locks-a-note) shows the commands for the example `examples/locked_notes`.

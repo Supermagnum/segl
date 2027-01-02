@@ -20,6 +20,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 - Encrypted disks (section 12.7) are a draft. `tools/segl-keyholder` is only a test simulation with stand-in algorithms. There is no key holder hardware or firmware.
 - The examples in `examples/` pass `seglc check`. `examples/notes` uses a library, so it needs the test build of `seglc` and the signed library (`docs/first-program.md`). `examples/locked_notes` also needs the test build. Their tests run in the interpreter and, in the compiler tests, as machine code.
 - Do not call Segl, or software written in it, "secure", "tamper-proof" or "unhackable". Say what is checked, when, and what is not.
+- No independent person has reviewed the code or the design. Keep the "Security status" section in `README.md`.
 
 ## Where things are
 
@@ -44,6 +45,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `docs/porting/` | Porting guides, including a computer-vision plan. |
 | `docs/compiler-results.md` | Compiler test results and unsupported features. |
 | `docs/ownership-review.md` | Where `seglc` enforces `M1` to `M32`, for a human reviewer. |
+| `docs/review-guide.md` | Guide for a volunteer reviewer. No independent review has happened. |
 | `docs/releasing.md` | How a compiler release would be built and signed. |
 | `docs/test-signing-results.md` | Container tool test results. This does not approve any algorithm. |
 | `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |

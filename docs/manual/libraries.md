@@ -1,5 +1,7 @@
 # Libraries in Segl
 
+**Security status:** Segl is a draft. Don't use it to protect real data or real systems. No independent person has reviewed the code or the design, and the code was written and checked with AI tools. With one maintainer, release signing is blocked. Published tests show correct calculation, not a safe design. Reviewers are welcome: see [the review guide](../review-guide.md).
+
 This guide explains how one Segl program uses code from a library, and what the compiler checks before it accepts that code. You need no earlier knowledge of signatures.
 
 Today this works only with test tools and published test keys. Anyone can sign with those keys, so use them only for trying things out. [A first program in a test container](../first-program.md) walks through every command with a real example.

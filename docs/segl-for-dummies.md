@@ -1,5 +1,7 @@
 # Segl for Dummies
 
+**Security status:** Segl is a draft. Don't use it to protect real data or real systems. No independent person has reviewed the code or the design, and the code was written and checked with AI tools. With one maintainer, release signing is blocked. Published tests show correct calculation, not a safe design. Reviewers are welcome: see [the review guide](review-guide.md).
+
 This page explains Segl for people who do not write software. You do not need any technical background.
 
 ## What Segl is

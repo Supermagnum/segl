@@ -10,6 +10,8 @@ Segl is a memory-safe programming language that combines Rust's ownership with A
 
 > **Draft status:** The parser in `tools/segl-compiler` reads the grammar and the complete examples. That compiler checks and builds only part of the language. `docs/compiler-results.md` lists what is missing. The container tool implements part of sections 9 to 11 with test keys. Loaders, sealing and tasks have no implementation. If the prose and the grammar disagree, report it as a defect.
 
+> **Security status:** Segl is a draft. Don't use it to protect real data or real systems. No independent person has reviewed the code or the design, and the code was written and checked with AI tools. With one maintainer, release signing is blocked. Published tests show correct calculation, not a safe design. Reviewers are welcome: see `docs/review-guide.md`.
+
 ## Contents
 
 1. [Scope and terms](#1-scope-and-terms)
@@ -2156,6 +2158,7 @@ segl-spec/
 - `rust-toolchain.toml` pins the Rust version that builds the tools.
 - `docs/decisions.md` records provisional choices. They are not specification text.
 - `docs/ownership-review.md` maps `M1` to `M32` to the compiler code for a human reviewer.
+- `docs/review-guide.md` guides a volunteer reviewer through the parts that need review first.
 - `docs/releasing.md` describes how a compiler release would be built and signed. A release waits for a second maintainer.
 - `LICENSE` maps each path to its licence, and `LICENSES/` holds the texts. `CHANGELOG.md` does not exist yet.
 

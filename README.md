@@ -14,6 +14,21 @@ New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
 
 Status: the specification is a draft, version 0.16.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no bridges and no permissions other than console, storage and `crypto.use`. A separate broker process grants console and storage permissions, and another one grants `crypto.use`. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. A test build of `seglc` (`--features test-signing`) accepts signed libraries from test containers (`D10` to `D22`), compares a container with a new build through `seglc rebuild` (`J64`) and offers the draft `Crypto` module (`T52`). `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
+## Security status
+
+- Segl is a draft. Don't use it to protect real data or real systems.
+- No independent person has reviewed the code or the design. The code was written and checked with AI tools.
+- The project has one maintainer, so release signing is blocked.
+- Published tests are used. They show correct calculation, not a safe design.
+- Reviewers are welcome. [docs/review-guide.md](docs/review-guide.md) says where to look. These parts need review first:
+  1. Ownership checker
+  2. OpenPGP parser
+  3. Sandbox and brokers
+  4. Runtime locks
+  5. `Secret<T>`
+  6. Key combination
+  7. Encryption format
+
 ## A short example
 
 This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. The examples in `examples/` pass `seglc check`. `examples/notes` uses a library, so it needs the test build of `seglc` and the signed library (`docs/first-program.md`). `examples/locked_notes` also needs the test build. Their tests run in the interpreter and, in the compiler tests, as machine code.

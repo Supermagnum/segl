@@ -1,5 +1,7 @@
 # Permissions for beginners
 
+**Security status:** Segl is a draft. Don't use it to protect real data or real systems. No independent person has reviewed the code or the design, and the code was written and checked with AI tools. With one maintainer, release signing is blocked. Published tests show correct calculation, not a safe design. Reviewers are welcome: see [the review guide](../review-guide.md).
+
 This guide explains how a Segl program asks for access to the console and to files, and how you give it one folder. [A first program](../first-program.md) has the full commands for the example `examples/notes`.
 
 Permissions are a draft. Only the test tools support them today, and nobody independent has reviewed the design.

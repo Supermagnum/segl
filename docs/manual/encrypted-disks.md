@@ -1,5 +1,7 @@
 # Encrypted disks with a key holder
 
+**Security status:** Segl is a draft. Don't use it to protect real data or real systems. No independent person has reviewed the code or the design, and the code was written and checked with AI tools. With one maintainer, release signing is blocked. Published tests show correct calculation, not a safe design. Reviewers are welcome: see [the review guide](../review-guide.md).
+
 This manual explains the draft design for unlocking an encrypted Linux disk with a small chip. You need to know Linux. You do not need to know cryptography.
 
 **This is a draft.** No real key holder exists yet. Real use also requires a second, post-quantum layer around the GnuPG file, which is not designed in detail. Practise only with the image file described below.
