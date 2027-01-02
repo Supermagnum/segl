@@ -91,13 +91,13 @@ The compiler builds the library and the program together. Contracts, range limit
 
 ## Permissions
 
-A library that wants to show text or use files must list the permission in its own specification file. Your program must list the same permission. Otherwise the build stops with `E0603` and names the library. A library therefore cannot add a permission that your program's own list does not show. [The guide to permissions](permissions.md) explains the rest.
+A library that wants to show text, use files or use `Crypto` must list the permission in its own specification file. Your program must list the same permission. Otherwise the build stops with `E0603` and names the library. A library therefore cannot add a permission that your program's own list does not show. [The guide to permissions](permissions.md) explains the rest.
 
 ## After the build
 
 The finished program's manifest lists every library inside it. `segl-test verify` and `segl-test run` show that list. If the trust policy has withdrawn the key of one of those libraries, both refuse the program with `L-POLICY`. If that key is not in your trust policy at all, both print a warning and go on. `verify` checks only the form of the list and whether a listed key was withdrawn. It does not look at the libraries themselves or at their signatures.
 
-`verify` cannot prove that the program was really built from the listed libraries. The list is a statement by whoever signed the program. To check it, get the source and the same libraries and run `seglc rebuild` (`J64`). It builds again and compares the result with the container.
+`verify` cannot prove that the program was really built from the listed libraries. The list is a statement by whoever signed the program. To check it, get the source and the same libraries and run `seglc rebuild` (`J64`). It builds again and compares the result with the container. [The walkthrough](../first-program.md) shows the command.
 
 ## Comparison with Rust and Cargo
 

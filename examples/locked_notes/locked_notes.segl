@@ -1,0 +1,100 @@
+container body Locked_Notes
+
+   -- These helpers turn every error into one, so that `?` works everywhere.
+   fn done(r: Result<(), Io_Error>) -> Result<(), Note_Error> is
+      match r is
+         when Ok(x) => return Ok(x)
+         when Err(_) => return Err(Stopped)
+      end
+   end
+
+   fn line(r: Result<String, Io_Error>) -> Result<String, Note_Error> is
+      match r is
+         when Ok(x) => return Ok(x)
+         when Err(_) => return Err(Stopped)
+      end
+   end
+
+   fn hidden(r: Result<Secret<String>, Io_Error>) -> Result<Secret<String>, Note_Error> is
+      match r is
+         when Ok(x) => return Ok(x)
+         when Err(_) => return Err(Stopped)
+      end
+   end
+
+   fn stored(r: Result<Vec<u8>, Io_Error>) -> Result<Vec<u8>, Note_Error> is
+      match r is
+         when Ok(x) => return Ok(x)
+         when Err(_) => return Err(Stopped)
+      end
+   end
+
+   fn bytes(r: Result<Vec<u8>, Crypto_Error>) -> Result<Vec<u8>, Note_Error> is
+      match r is
+         when Ok(x) => return Ok(x)
+         when Err(_) => return Err(Stopped)
+      end
+   end
+
+   fn text(r: Result<String, Crypto_Error>) -> Result<String, Note_Error> is
+      match r is
+         when Ok(x) => return Ok(x)
+         when Err(_) => return Err(Stopped)
+      end
+   end
+
+   fn ask(prompt: str, salt: &Vec<u8>) -> Result<Password_Key, Note_Error> is
+      say(prompt)?
+      let password := hidden(Console.read_secret(1000, 60s))?
+      match Crypto.key_from_password(&password, salt) is
+         when Ok(key) => return Ok(key)
+         when Err(_) => return Err(Stopped)
+      end
+   end
+
+   fn say(message: str) -> Result<(), Note_Error> is
+      return done(Console.write(message, 5s))
+   end
+
+   -- The context "locked notes 1" ties the sealed bytes to this one use.
+   fn lock() -> Result<(), Note_Error> is
+      say("Note: ")?
+      let note := line(Console.read_line(1000, 60s))?
+      let salt := bytes(Crypto.random_bytes(16))?
+      let key := ask("Password: ", &salt)?
+      let sealed := bytes(Crypto.seal(&key, note.as_str(), "locked notes 1"))?
+      return done(Storage.replace_bytes("notes", "note.locked", &sealed, 5s))
+   end
+
+   fn unlock() -> Result<String, Note_Error> is
+      let sealed := stored(Storage.read_bytes("notes", "note.locked", 2000, 5s))?
+      let salt := bytes(Crypto.salt_of(&sealed))?
+      let key := ask("Password again: ", &salt)?
+      return text(Crypto.open(&key, &sealed, "locked notes 1"))
+   end
+
+   fn main() -> Result<(), Note_Error> is
+      lock()?
+      match unlock() is
+         when Ok(note) => return say(note.as_str())
+         when Err(e) =>
+            say("The note could not be opened.")?
+            return Err(e)
+      end
+   end
+
+   test "opens the note with the same password" is
+      assert(Console.test_input("meet at noon\nexample\nexample\n").is_ok())
+      assert(lock().is_ok())
+      match unlock() is
+         when Ok(note) => assert(note.as_str() == "meet at noon")
+         when Err(_) => assert(false)
+      end
+   end
+
+   test "refuses another password" is
+      assert(Console.test_input("meet at noon\nexample\nother\n").is_ok())
+      assert(lock().is_ok())
+      assert(unlock().is_err())
+   end
+end

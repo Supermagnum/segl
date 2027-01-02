@@ -1,6 +1,6 @@
 # Ownership review
 
-This document is for a person who reviews how `seglc` 0.15.0 enforces `M1` to `M32` of the specification. An AI tool wrote it from reading the code. It is not an independent review, and nobody has proved the checker correct.
+This document is for a person who reviews how `seglc` 0.16.0 enforces `M1` to `M32` of the specification. An AI tool wrote it from reading the code. It is not an independent review, and nobody has proved the checker correct.
 
 ## Where to look
 
@@ -196,7 +196,7 @@ A task `stack` value is a size in bytes.
 
 ### M20
 
-`Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` can use it.
+`Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` and the built-in `Crypto` functions can use it. The `Crypto` functions are defined in test builds only.
 
 - Enforced by: `L::secret_new` and `L::reads_var` in `lower.rs`. The content has a field name that source code cannot write. `Program::keeps_secrets` and `V::guard` refuse any access to it in SIR.
 - Tests: `M20-1`, `M35-1`, `M35-2`, `M36-1`, `Y2-1` and `tests/secret.rs`.
@@ -308,4 +308,6 @@ If the compiler cannot prove that a use is safe under `M1` to `M31`, it refuses 
 
 `M37-3` measured 400 comparisons of 60000 bytes in a built program, ten runs for each case. With a difference in the first byte the least, median and most time were 12032, 12420 and 15827 microseconds. With a difference in the last byte they were 12031, 12488 and 13417 microseconds. This is one short measurement on one computer. It is not proof that the comparison takes constant time.
 
-`D19` and `J63` cover the border between containers. Libraries are lowered into the same SIR as the program, so every rule above applies unchanged. `src/units.rs` and `src/lower.rs` refuse private names. `border` in `own.rs` and `borders` in `recheck.rs` then refuse calls of private functions, calls into a container that is not used, access to private types and `Console` or `Storage` calls without the permission of the calling container. `LIB-12` and `LIB-16` in `tests/libraries.rs` test this. Known weakness: both checks trust the table of containers that lowering writes into SIR, and they cannot see private constants or range types, which leave no trace in SIR.
+`T53` and `T54` cover keys and `Crypto` calls. In SIR a key is a secret record with its own name (`Program::key`). `L::crypto_call` in `lower.rs` checks the arguments, `Program::keeps_secrets` in `sir.rs` checks them again for `sircheck.rs` and `own.rs`, and `crypto_call` in `recheck.rs` checks them independently. Both refuse SIR that builds or compares a key. `CR-6` in `tests/crypto.rs` tests this. Known weakness: the checks recognise a key by its type name together with the hidden field.
+
+`D19` and `J63` cover the border between containers. Libraries are lowered into the same SIR as the program, so every rule above applies unchanged. `src/units.rs` and `src/lower.rs` refuse private names. `border` in `own.rs` and `borders` in `recheck.rs` then refuse calls of private functions, calls into a container that is not used, access to private types and `Console`, `Storage` or `Crypto` calls without the permission of the calling container. `LIB-12` and `LIB-16` in `tests/libraries.rs` test this. Known weakness: both checks trust the table of containers that lowering writes into SIR, and they cannot see private constants or range types, which leave no trace in SIR.

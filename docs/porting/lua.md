@@ -17,6 +17,8 @@ This guide uses the example in `examples/porting/lua/`. `seglc` checks Segl, run
 | Closure | No closure type. A trait can stand for a callback. | `T27` |
 | Coroutine | Task, where a task is enough | Section 7 |
 | Embedded script | Not part of version 1 | `T27` |
+| An encryption module from C | `Crypto.seal` and `Crypto.open`, fixed algorithms, test builds only | `T52`, `K31` |
+| `io.open(name, "rb")` | `Storage.read_bytes`, whole files, test builds only | `T51` |
 
 ## Original and port
 
@@ -100,3 +102,4 @@ Lua is often an embedded scripting language. Version 1 has no script host and no
 - Coroutines as Lua writes them.
 - Lua as an embedded scripting language.
 - Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.
+- Hashing, signing, public-key encryption and data in other encrypted formats. See [Secrets](README.md#secrets).

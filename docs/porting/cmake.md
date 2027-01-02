@@ -14,6 +14,7 @@ CMake is a build system. This guide ports the project structure, not CMake langu
 | `add_test` | `test` blocks | `W8` |
 | Build options | `profile` and `targets` | `T22`, section 8.5, 13.2 |
 | Installed package config | `segl.lock` records version, hash and signer. `seglc lock` writes it | `D2`, `D5`, `J57` |
+| Reproducible build check | `seglc rebuild` compares a new build with a container | `J64` |
 
 ## Original and port
 

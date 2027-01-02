@@ -1,6 +1,6 @@
 # Completeness report
 
-Checked document: `SPECIFICATION.md`, specification version 0.15.0 (draft). `README.md` introduces the language and its protection against tampering.
+Checked document: `SPECIFICATION.md`, specification version 0.16.0 (draft). `README.md` introduces the language and its protection against tampering.
 
 This report keeps every finding from the first check. Each finding has a status: closed, partly closed, waiting for a decision, or open. A finding is closed only when the text answers it completely.
 
@@ -8,7 +8,7 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, the 0.9.0 `N8`, `T27` and own-compiler rules, the 0.10.0 rules for ownership, packing programs, floats, `Duration` and generics, the 0.11.0 rules for the test sandbox, tasks and channels, the 0.12.0 drafts for a fixed cipher set and encrypted disks, the 0.13.0 container format 2 for test builds, the 0.14.0 broker with console and storage access, and the 0.15.0 rules for secrets and signed libraries. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox is accepted for test builds only, with no permissions or with console and storage permissions. The rest of it and the bridge interfaces are proposals only. The software-token file format, Xous build format and Xous counter storage stay open. Licences are chosen. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no bridges and no permissions other than console and storage. A separate broker process grants those permissions. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. A test build of `seglc` (`--features test-signing`) accepts signed libraries from test containers (`D10` to `D22`). `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. `examples/notes` uses a library, so it needs the test build of `seglc` and the signed library (`docs/first-program.md`). Their tests run in the interpreter and, in the compiler tests, as machine code. A test build of `seglc` reads libraries from verified test containers (`D9` to `D22`). Programs can be packed into test containers (section 14.6). Services and release programs cannot. Only `segl-test run` starts a program from a container (section 14.7). The old design that translated Segl to Rust is replaced.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, the 0.9.0 `N8`, `T27` and own-compiler rules, the 0.10.0 rules for ownership, packing programs, floats, `Duration` and generics, the 0.11.0 rules for the test sandbox, tasks and channels, the 0.12.0 drafts for a fixed cipher set and encrypted disks, the 0.13.0 container format 2 for test builds, the 0.14.0 broker with console and storage access, the 0.15.0 rules for secrets and signed libraries, and the 0.16.0 rebuild check and draft `Crypto` module. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox is accepted for test builds only, with no permissions or with console and storage permissions. The rest of it and the bridge interfaces are proposals only. The software-token file format, Xous build format and Xous counter storage stay open. Licences are chosen. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no bridges and no permissions other than console, storage and `crypto.use`. A separate broker process grants console and storage permissions, and another one grants `crypto.use`. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. A test build of `seglc` (`--features test-signing`) accepts signed libraries from test containers (`D10` to `D22`), compares a container with a new build through `seglc rebuild` (`J64`) and offers the draft `Crypto` module (`T52`). `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. `examples/notes` uses a library, so it needs the test build of `seglc` and the signed library (`docs/first-program.md`). `examples/locked_notes` also needs the test build. Their tests run in the interpreter and, in the compiler tests, as machine code. A test build of `seglc` reads libraries from verified test containers (`D9` to `D22`). Programs can be packed into test containers (section 14.6). Services and release programs cannot. Only `segl-test run` starts a program from a container (section 14.7). The old design that translated Segl to Rust is replaced.
 
 ## Build steps
 
@@ -126,11 +126,16 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 14.9 | The broker has had no independent review and exists only for test builds. | Human review. | open | `docs/proposals/linux-sandbox.md` |
 | minor | `J28`, `J50` | Programs without permissions could write any bytes to their output. | Owner decision. | closed | `B82` |
 | minor | `A4`, `A12` | Libraries cannot use `Console` and `Storage`. | Owner decision. | closed | `B84`, `D17` |
-| minor | `T40`, `T42` | No binary files, no listing or deleting, no reading of part of a file, and no way to read a number from text. | Define them when needed. | open | 5.5 |
+| minor | `T40`, `T42` | Binary files only in test builds (`T51`). No listing or deleting, no reading of part of a file, and no way to read a number from text. | Define them when needed. | open | 5.5 |
 | minor | `M20`, `M37` | Without bridges a program can only compare a secret. | Owner decision. | closed | `B91` |
 | minor | `M8`, `M41` | The timing of secret comparison was measured only briefly, which proves nothing, and copies can remain in registers and spill slots. | Human review. | open | `docs/ownership-review.md` |
 | minor | `D20` | Protected objects and traits do not cross the border between containers. | Owner decision. | closed | `B92` |
 | minor | `J60`, `J62` | Only a repeated build shows that a program holds the listed libraries. No tool does it in one step. | A command for repeated builds. | closed | `B95` |
+| major | `K31` to `K37` | The `Crypto` format has had no review by a cryptographer. ChaCha20-Poly1305 does not commit to one key. | Review by a cryptographer. | waiting for a decision | `Q69`, `docs/proposals/crypto-module.md` |
+| minor | `K34` | Passwords are used as given, without Unicode normalisation. | Decide with the review. | waiting for a decision | `Q70` |
+| minor | `K33`, `CR-2` | No official test vector for HKDF with SHA3-512 was found. | Find one. Until then two libraries are compared. | open | `docs/compiler-results.md` |
+| minor | `K34`, `CR-1` | Botan's C interface cannot take the extra inputs of the RFC 9106 vector, so that vector runs through Botan's C++ code. | A C interface with those inputs. | open | `docs/compiler-results.md` |
+| minor | `J69`, `J72` | `seglc rebuild` was run on one computer only. Another `ld` build on a second computer often gives `can't be compared`. | Try it on two computers. | open | `docs/releasing.md` |
 
 ## Rules without a test
 
@@ -145,6 +150,7 @@ Section 16.3 tests that are not stored:
 - `P13-1`, `P14-1`, `P15-1`, `P34-2`: need services.
 - `A4-1`, `D4-1`, `D-1`, `LIB-1` to `LIB-16`, `LIB-18` to `LIB-21`: kept inside `tools/segl-compiler/tests/libraries.rs`. `LIB-17` is in `tests/suite.rs`.
 - `RB-1` to `RB-11`: kept inside `tools/segl-compiler/tests/libraries.rs`.
+- `CR-1` to `CR-13`: kept inside `tools/segl-crypto-helper`, `tools/segl-compiler/tests/crypto.rs` and `tools/segl-loader/src/broker_tests.rs`.
 - `A2-1`, `A3-1`: need other permissions or bridges.
 
 ## Owner decisions
@@ -175,7 +181,7 @@ Used in 0.14.0: `Q30` and `Q60` to `Q63`, the broker for console and storage in 
 
 Used in 0.15.0: `Q9` and `Q64` to `Q66`, `Secret<T>` and signed libraries in test builds (`B82` to `B90`). Waiting: `Q67` and `Q68`.
 
-Used in 0.16.0: `Q67`, `Q68` and the acceptance of `V229` to `V255` (`B91` to `B94`).
+Used in 0.16.0: `Q67`, `Q68`, the acceptance of `V229` to `V255`, `seglc rebuild` and the draft `Crypto` module (`B91` to `B97`). Waiting: `Q69` and `Q70`.
 
 ## Gaps found by the porting guides
 
@@ -198,11 +204,15 @@ Used in 0.16.0: `Q67`, `Q68` and the acceptance of `V229` to `V255` (`B91` to `B
 | A `&self` method called through `&mut` was not stated. | Lua | closed in 0.7.0, `M22` |
 | There was no way to show text or use files. | Python | closed in 0.14.0 for text, `T24`, `T42` |
 | Libraries could not use `Console` and `Storage`. | All guides | closed in 0.15.0, `A12`, `D17` |
+| A secret could only be compared. | All guides | closed in 0.16.0 for encryption in test builds, `M20`, `T52` |
+| Files could hold only text. | Python, OpenCV | closed in 0.16.0 for test builds, `T51` |
+| Hashing, signing and public-key encryption are not available to programs. | All guides | open |
 
 ## What could not be checked
 
-- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no bridges and no permissions other than console and storage. A separate broker process grants those permissions. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code.
-- Container tool tests were run for 0.15.0. `cargo test --features test-signing --offline --locked` passed 107 tests and `cargo test --offline --locked` passed 10. The helper passed 3, the signer 9, the loader 37 and the simulated key holder 14. The compiler passed 141, and 157 with `--features test-signing`. `docs/test-signing-results.md` lists what was not run.
+- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no bridges and no permissions other than console, storage and `crypto.use`. A separate broker process grants console and storage permissions, and another one grants `crypto.use`. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code.
+- Container tool tests were run for 0.16.0. `cargo test --features test-signing --offline` passed 107 tests and `cargo test --offline` passed 10. The helper passed 18, the signer 9, the loader 39 and the simulated key holder 14. The compiler passed 146, and 185 with `--features test-signing`. `docs/test-signing-results.md` lists what was not run.
+- `seglc rebuild` was not run on a second computer. The timing of secret comparison was measured briefly once.
 - Fuzz tests, sealing and rollback were not run. No fuzzer was written.
 - The compiler tests check that each stored test frees its `Vec` and `String` memory, except native programs with tasks. Long leak tests were not run. Illegal operations are covered only by the stored compile-fail and fault tests.
 - CESS review documents were not opened. Review claims from CESS were not copied.

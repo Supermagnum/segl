@@ -62,3 +62,4 @@ A CUDA kernel could stay outside Segl behind a bridge. That is a design note, no
 
 - GPU execution of Segl programs.
 - A CUDA bridge, until the bridge proposal is accepted.
+- Encryption on the GPU. `Crypto` runs on the processor in a separate process (`J74`).

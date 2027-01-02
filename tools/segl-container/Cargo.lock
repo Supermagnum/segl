@@ -79,7 +79,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "segl-container"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "segl-loader",
  "sha2",
@@ -88,7 +88,7 @@ dependencies = [
 
 [[package]]
 name = "segl-loader"
-version = "0.15.0"
+version = "0.16.0"
 
 [[package]]
 name = "sha2"

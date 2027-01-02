@@ -8,16 +8,17 @@ Segl is a draft programming language. It combines ownership, range types, contra
 
 ## Current state
 
-- The specification is a draft, version 0.15.0.
+- The specification is a draft, version 0.16.0.
 - Segl has its own compiler design. The compiler checks Segl, lowers it to SIR, and produces machine code. It does not translate Segl to Rust.
-- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no bridges and no permissions other than console and storage. A separate broker process grants those permissions. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. A test build of `seglc` (`--features test-signing`) accepts signed libraries from test containers (`D10` to `D22`). `C6` (`E0404`) is checked with `seglc check --previous`.
-- `seglc` supports: Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `Secret<T>` and `Console.read_secret`, signed libraries in a test build of `seglc`, `test` blocks and `main`.
+- `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no bridges and no permissions other than console, storage and `crypto.use`. A separate broker process grants console and storage permissions, and another one grants `crypto.use`. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. A test build of `seglc` (`--features test-signing`) accepts signed libraries from test containers (`D10` to `D22`), compares a container with a new build through `seglc rebuild` (`J64`) and offers the draft `Crypto` module (`T52`). `C6` (`E0404`) is checked with `seglc check --previous`.
+- `seglc` supports: Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `Secret<T>` and `Console.read_secret`, signed libraries, `Crypto` and bytes in `Storage` in a test build of `seglc`, `test` blocks and `main`.
 - `seglc` does not support: Service calls, bridges, other permissions, dependencies outside a test build, the `embedded` profile, fixed-point types, record layout, generic traits, methods with their own type parameters, targets other than `linux-x86_64`, GPU support and `seglc pack`. `docs/compiler-results.md` has the full list.
-- Do not claim that a program built by `seglc` is signed or sandboxed by itself. The only sandbox is the one `segl-test run` applies to test programs without bridges, with no permissions or only console and storage permissions. The release program `segl` has no `run`. `seglc` itself does not pack it. `seglc test` uses the interpreter.
+- Do not claim that a program built by `seglc` is signed or sandboxed by itself. The only sandbox is the one `segl-test run` applies to test programs without bridges, with no permissions or only console, storage and `crypto.use` permissions. The release program `segl` has no `run`. `seglc` itself does not pack it. `seglc test` uses the interpreter.
 - A container tool exists in `tools/segl-container`. It does not compile Segl source.
-- The fixed cipher set in sections 11.6 to 11.9 is a draft. Container format 2 uses ECDSA on brainpoolP512r1 together with XMSS-SHAKE256_16_256, and SHA3-512. It is built for test builds only, and the release program refuses every signature (`K28`). Format 1 and Ed25519 are removed from the container tool (`B5`). Key agreement and sealing are not built.
+- The fixed cipher set in sections 11.6 to 11.9 is a draft. Container format 2 uses ECDSA on brainpoolP512r1 together with XMSS-SHAKE256_16_256, and SHA3-512. It is built for test builds only, and the release program refuses every signature (`K28`). Format 1 and Ed25519 are removed from the container tool (`B5`). Key agreement and sealing of containers are not built.
+- The `Crypto` module (`T52` to `T56`, `K31` to `K37`) is a draft for test builds. Its format needs review by a cryptographer. Do not present it as fit for real data. `seglc test` uses a stand-in that encrypts nothing (`T56`).
 - Encrypted disks (section 12.7) are a draft. `tools/segl-keyholder` is only a test simulation with stand-in algorithms. There is no key holder hardware or firmware.
-- The examples in `examples/` pass `seglc check`. `examples/notes` uses a library, so it needs the test build of `seglc` and the signed library (`docs/first-program.md`). Their tests run in the interpreter and, in the compiler tests, as machine code.
+- The examples in `examples/` pass `seglc check`. `examples/notes` uses a library, so it needs the test build of `seglc` and the signed library (`docs/first-program.md`). `examples/locked_notes` also needs the test build. Their tests run in the interpreter and, in the compiler tests, as machine code.
 - Do not call Segl, or software written in it, "secure", "tamper-proof" or "unhackable". Say what is checked, when, and what is not.
 
 ## Where things are
@@ -38,6 +39,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `examples/two_tasks/` | Small program with two tasks and channels. |
 | `examples/notes/` | Small program that reads a text file, shows a count and writes a report. It uses `Text_Tools`. |
 | `examples/text_tools/` | Small library that counts lines and words. |
+| `examples/locked_notes/` | Small program that encrypts a note with a password and opens it again. |
 | `examples/porting/` | Porting examples. Checked and run by `seglc`. Each Segl folder matches its container name (`T17`). |
 | `docs/porting/` | Porting guides, including a computer-vision plan. |
 | `docs/compiler-results.md` | Compiler test results and unsupported features. |
@@ -47,18 +49,20 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `docs/source-check-results.md` | Source-check test results. This does not approve any algorithm. |
 | `docs/ai-testing.md` | How to plan leak tests, illegal-operation tests and fuzzing. |
 | `tools/segl-container/` | Container pack, sign, attach, verify and verify-source tool. `segl-test run` starts a test program. |
-| `tools/segl-compiler/` | Segl compiler, version 0.15.0. |
+| `tools/segl-compiler/` | Segl compiler, version 0.16.0. |
 | `tools/segl-rt/` | Runtime for built programs. `seglc` carries it inside its own binary. |
 | `tools/segl-loader/` | Sandbox loader behind `segl-test run`, for test programs, and the broker for console and storage permissions. It also holds the sandbox code of the signature helper. |
-| `tools/segl-crypto-helper/` | Confined helper that verifies signatures with Botan 3.14.1 for test builds (section 14.8). |
+| `tools/segl-crypto-helper/` | Confined helper that verifies signatures with Botan 3.14.1 for test builds (section 14.8). The same folder holds `segl-crypto-broker`, a separate process for `Crypto` (section 14.12). |
 | `tools/segl-test-signer/` | Test-only signer behind `segl-test sign`. It keeps the XMSS state. |
 | `tools/segl-keyholder/` | Test-only simulated key holder. Build with `--features simulated`. |
 | `tools/segl-crypto-trial/` | Trial of Sequoia and Botan. Not part of any release. Results are in `docs/proposals/cipher-migration.md`. |
 | `docs/proposals/cipher-migration.md` | Order of work, libraries, trial results and conflicts for the fixed cipher set. |
 | `docs/proposals/libraries.md` | Provisional choices for libraries in `seglc`. |
+| `docs/proposals/crypto-module.md` | Provisional choices for the `Crypto` module. |
 | `docs/manual/encrypted-disks.md` | Guide to the draft encrypted disk design. |
 | `docs/manual/permissions.md` | Guide to permissions and the broker for beginners. |
 | `docs/manual/libraries.md` | Guide to signed libraries for beginners. |
+| `docs/manual/secrets.md` | Guide to secrets, passwords and encryption for beginners. |
 | `tests/compile-pass/`, `tests/compile-fail/`, `tests/run/`, `tests/projects/` | Language tests for `seglc`. |
 | `tests/keys/` | Published test keys. Never trust them. |
 | `tests/containers/` | Stored test containers and signatures. |
@@ -81,9 +85,9 @@ Segl is a draft programming language. It combines ownership, range types, contra
 - Never handle real private keys, PINs, or recovery keys.
 - Never sign anything for a person.
 - Never weaken a security check.
-- `unsafe` Rust is allowed only in bridge crates, in `tools/segl-rt` and in `tools/segl-loader` (`R4`). In `tools/segl-rt` it is only for system calls, start-up and memory, in `src/sys.rs`. In `tools/segl-loader` it is only for system calls and process start, including the shared sandbox code for the signature helper, in `src/sys.rs`. Every block needs a `// SAFETY:` comment. `tools/segl-compiler` forbids it.
+- `unsafe` Rust is allowed only in bridge crates, in `tools/segl-rt` and in `tools/segl-loader` (`R4`). In `tools/segl-rt` it is only for system calls, start-up and memory, in `src/sys.rs`. In `tools/segl-loader` it is only for system calls and process start, including the shared sandbox code for the signature helper, in `src/sys.rs`. In test builds `segl-crypto-broker` and `segl-crypto-vectors` use it only to call Botan. Every block needs a `// SAFETY:` comment. `tools/segl-compiler` forbids it.
 - Never mark an algorithm as `active`. Two maintainers must confirm two independent reviews first (`K1` to `K3`, section 11.2).
-- Never write that a review is confirmed. Never write your own cipher, curve, hash or signature algorithm.
+- Never write that a review is confirmed. Never write your own cipher, curve, hash, key derivation, random number generator or signature algorithm.
 - Run `cryptsetup` only on image files in a temporary folder, and GnuPG only with a temporary home folder.
 - Do not put secrets in logs, examples, or fault reports (`F3`, `H6`).
 - Report security problems only as section 15.2 `Z5` describes. Do not open a public issue for them unless a person asks.
@@ -120,6 +124,7 @@ Use only forms the specification defines. These pairs are easy to mix up.
 | `len` | A character count | `len` on `String` counts bytes. |
 | `Console.write(text, 5s)` | Rust `println!` | Output needs `requires console.write` and a timeout (`T24`, `T42`). |
 | `requires storage.read(area => "data")` | A file path | An area is a name. The person who starts the program connects it to a folder (`A9`, `A10`). |
+| `Crypto.seal(&key, text, context)` | A cipher chosen by the program | Algorithms and settings are fixed. The call needs `requires crypto.use` and a context (`A13`, `T52`, `K36`). |
 
 ## Safety testing
 

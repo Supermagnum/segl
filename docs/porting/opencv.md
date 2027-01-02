@@ -30,8 +30,8 @@ These points reduce risk. They do not make a vision program safe against every a
 
 ## What is missing today
 
-- A Segl compiler with services, bridges and more permissions. Today `Storage` handles only text files in programs (`T42`).
-- A release sandbox with more permissions. Today the sandbox exists only for test programs with console and storage permissions.
+- A Segl compiler with services, bridges and more permissions. `Storage` handles whole files of at most 1 MiB, and bytes only in test builds (`T42`, `T45`, `T51`).
+- A release sandbox with more permissions. Today the sandbox exists only for test programs with console, storage and `crypto.use` permissions.
 - A camera bridge and its permission. The bridge proposal is still waiting. Version 1 has no camera permission.
 - GPU programs and SIMD. `--accel gpu` is a compiler option. It does not run Segl programs on a GPU.
 
@@ -65,6 +65,7 @@ The example below was written from scratch. It is not a translation of OpenCV.
 | Pixel `src[i]` | `Vec.get` or a checked index | `M7`, `G14` |
 | Error code | `Result<T, E>` | `T13` |
 | Decoder in the same process | Later, a service | Section 8 |
+| Reading the bytes of an image file | `Storage.read_bytes`, at most 1 MiB, test builds only | `T51`, `T45` |
 
 ## Original and port
 
@@ -133,3 +134,4 @@ The example uses a small `Side` so the product fits in `i32` and in `usize` on e
 - Camera capture, GPU kernels and SIMD (`T27`).
 - A decoder service, until services and an accepted sandbox exist.
 - Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.
+- Hashing, signing, public-key encryption and data in other encrypted formats. See [Secrets](README.md#secrets).

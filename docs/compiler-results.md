@@ -1,12 +1,12 @@
 # Compiler test results
 
-Results for `seglc` and specification 0.15.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
+Results for `seglc` and specification 0.16.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
 
 ## Versions
 
 | Part | Version |
 |---|---|
-| `seglc` | 0.15.0 |
+| `seglc` | 0.16.0 |
 | `rustc` and `cargo` | 1.101.0, pinned in `rust-toolchain.toml` |
 | Machine-code generator | Cranelift 0.139.1 |
 | Linker for Segl programs | GNU ld 2.42, found as `ld` in `PATH` |
@@ -19,7 +19,7 @@ Every crate and its licence is listed in `docs/decisions.md`.
 ```sh
 cd tools/segl-compiler
 cargo test --locked
-cargo test --locked --features test-signing --test libraries
+cargo test --locked --features test-signing --test libraries --test crypto
 ```
 
 The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tools/segl-rt` and `tools/segl-loader` has a `// SAFETY:` comment (`R4`).
@@ -42,12 +42,13 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/recheck.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
-| `tools/segl-compiler/tests/secret.rs` | 9 | 9 |
+| `tools/segl-compiler/tests/secret.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/suite.rs` | 19 | 19 |
 | `tools/segl-compiler/tests/tasks.rs` | 11 | 11 |
-| `tools/segl-compiler/tests/libraries.rs` | 17 | 17 |
+| `tools/segl-compiler/tests/crypto.rs` | 13 | 13 |
+| `tools/segl-compiler/tests/libraries.rs` | 28 | 28 |
 
-All 158 Rust tests passed. None was ignored. One test in `io.rs` only serves as a child process for the others.
+All 187 Rust tests passed. None was ignored. One test each in `io.rs`, `secret.rs` and `crypto.rs` only serves as a child process for the others.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them, except native programs with tasks (see Other limits). A test with its `drop` removed is caught.
@@ -60,6 +61,7 @@ All 158 Rust tests passed. None was ignored. One test in `io.rs` only serves as 
 | Example | Expected | Actual |
 |---|---|---|
 | `examples/first_program` | 2 passed | 2 passed |
+| `examples/locked_notes` | 2 passed | 2 passed |
 | `examples/notes` | 2 passed | 2 passed |
 | `examples/step_counter` | 3 passed | 3 passed |
 | `examples/text_tools` | 2 passed | 2 passed |
@@ -76,7 +78,7 @@ All 158 Rust tests passed. None was ignored. One test in `io.rs` only serves as 
 | `examples/porting/opencv/grey_image` | 1 passed | 1 passed |
 | `examples/porting/python/clamp` | 1 passed | 1 passed |
 
-No example needs an unsupported feature. `examples/notes` needs the test build of `seglc` and the signed `Text_Tools` library, so `tests/libraries.rs` runs it. `examples/first_program`, `examples/notes` and `examples/two_tasks` are programs. The others are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
+No example needs an unsupported feature. `examples/notes` needs the test build of `seglc` and the signed `Text_Tools` library, so `tests/libraries.rs` runs it. `examples/locked_notes` needs the test build, so `tests/crypto.rs` runs it. `examples/first_program`, `examples/locked_notes`, `examples/notes` and `examples/two_tasks` are programs. The others are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
 
 ## Programs in test containers
 
@@ -97,7 +99,7 @@ No example needs an unsupported feature. `examples/notes` needs the test build o
 
 ## Starting test programs
 
-`tools/segl-compiler/tests/loader.rs` and `tools/segl-loader/src/tests.rs` cover section 16.9. Run the second set with `cargo test --locked` in `tools/segl-loader`. Its 37 tests, including those for the broker, passed on Linux 7.0, where unprivileged user namespaces, Landlock and seccomp are available. `RUN-4` is also checked for every refusal in `tools/segl-container/tests/container.rs` and `signing.rs`. `RUN-10` is also in `tools/segl-container/tests/release.rs`.
+`tools/segl-compiler/tests/loader.rs` and `tools/segl-loader/src/tests.rs` cover section 16.9. Run the second set with `cargo test --locked` in `tools/segl-loader`. Its 39 tests, including those for the broker, passed on Linux 7.0, where unprivileged user namespaces, Landlock and seccomp are available. `RUN-4` is also checked for every refusal in `tools/segl-container/tests/container.rs` and `signing.rs`. `RUN-10` is also in `tools/segl-container/tests/release.rs`.
 
 | ID | Case | Expected | Actual |
 |---|---|---|---|
@@ -146,8 +148,9 @@ On a computer that does not allow the sandbox, these tests check only the refusa
 | BR-17 | Operation 6 on a terminal | No echo while reading. Settings restored afterwards | No echo while reading. Settings restored afterwards |
 | BR-18 | Operation 6 with a timeout, a stopped program or a stopped broker | Settings restored | Settings restored |
 | BR-19 | `ioctl` other than `TCGETS` and `TCSETS` in the broker | Ended by the sandbox | Ended by the sandbox |
+| BR-20 | A built program calls `Console.read_secret` on a pseudo terminal: normal input, timeout, a crashed program, a stopped broker | Settings restored. The text was never shown | Settings restored. The text was never shown |
 
-`BR-5` used a 64 KiB `tmpfs` in a private user and mount namespace in place of a full disk. A quota was not tested.
+`BR-5` used a 64 KiB `tmpfs` in a private user and mount namespace in place of a full disk. A quota was not tested. `BR-20` is in `tools/segl-compiler/tests/secret.rs`. The crash is imitated with `SIGKILL`, because the kernel drops most other signals sent to the first process of a namespace.
 
 `tools/segl-compiler/tests/io.rs` covers `A12`, `T40` to `T49`, `J19`, `J53` and `J54` with programs built by `seglc`:
 
@@ -164,6 +167,8 @@ On a computer that does not allow the sandbox, these tests check only the refusa
 - Misuse is refused by the checker, and faulty SIR by `sircheck.rs`, `own.rs` and `recheck.rs`.
 - The same tests pass in the interpreter and as native code. The interpreter counts the secrets it overwrites, also after a fault.
 - A stand-in broker gives a pattern to a running native program and searches its writable memory. One copy is found while the secret is held and none after it was dropped. The same search finds a plain line in freed memory. Moved numbers and a growing `Vec` of secrets leave no further copies.
+- `F5-1`: the last system call of a built program is replaced so that it waits. After a fault no copy of the secret is found in heap or stacks.
+- `M37-3` measured 400 comparisons of 60000 bytes, ten runs each. Least, median and most time in microseconds: 12032, 12420 and 15827 with a difference in the first byte, 12031, 12488 and 13417 with a difference in the last. This short measurement on one computer is not proof of constant time.
 - Fault messages, compiler errors, the build record and test output do not hold the value.
 
 `seglc` keeps the overwriting in the program by calling the runtime, which is compiled separately. Cranelift cannot remove that call. The runtime overwrites with the assembly instruction `rep stosb`, which the Rust compiler must keep.
@@ -191,14 +196,65 @@ On a computer that does not allow the sandbox, these tests check only the refusa
 | LIB-15 | Library with a bridge or hardening turned off | `E0701` | `E0701` |
 | LIB-16 | SIR that crosses the border wrongly | Refused by both ownership checks | Refused by both ownership checks |
 | LIB-17 | `use` in a normal build of `seglc` | Refused with a message about release signatures | Refused with a message about release signatures |
+| LIB-18 | Library file changed while `seglc` reads it | `E0701` when the bytes read are mixed | `E0701` when the bytes read are mixed |
+| LIB-19 | Listed library signed by a key outside the policy | Accepted with a warning. A revoked key is still `L-POLICY` | Accepted with a warning. A revoked key is still `L-POLICY` |
+| LIB-20 | `seglc lock` adds a library for the first time | Version and key identifier are shown once | Version and key identifier are shown once |
+| LIB-21 | `verify` report on dependencies | States what was and was not checked | States what was and was not checked |
 
-`LIB-3` replaces the file after `seglc` has read it and before it verifies the bytes. A replacement during the read itself was not tested. `LIB-2` uses a container with purpose `release` that carries a test signature, because release signatures do not exist.
+`LIB-3` replaces the file after `seglc` has read it and before it verifies the bytes. `LIB-18` changes the file in the middle of the read through a hook in the test code. `LIB-2` uses a container with purpose `release` that carries a test signature, because release signatures do not exist.
 
 The same file packs `examples/text_tools`, signs it with `test-b`, builds `examples/notes` with the stored `segl.lock` and test policy, and starts the result.
 
+## Rebuild check
+
+`tools/segl-compiler/tests/libraries.rs` covers section 16.12.
+
+| ID | Case | Expected | Actual |
+|---|---|---|---|
+| RB-1 | Same source and libraries | `identical`, exit code 0 | `identical`, exit code 0 |
+| RB-2 | One character of the source changed | `different`, exit code 6, naming source and program | `different`, exit code 6, naming source and program |
+| RB-3 | Another library given | `different`, naming the library | `different`, naming the library |
+| RB-4 | One asset changed | `different`, naming the asset | `different`, naming the asset |
+| RB-5 | Program replaced before signing | `different`, naming the program | `different`, naming the program |
+| RB-6 | Another `seglc` version recorded | `can't be compared`, exit code 7, or `identical` when the program is identical | `can't be compared`, exit code 7, or `identical` when the program is identical |
+| RB-7 | Another `ld` recorded or used | `can't be compared`, or `identical` when the program is identical | `can't be compared`, or `identical` when the program is identical |
+| RB-8 | Source folder changed during the build | `can't be compared` | `can't be compared` |
+| RB-9 | Two folders with other user, time and language settings | Same program, record and result | Same program, record and result |
+| RB-10 | Permission added to the manifest, or a refused container | `different`, `can't be compared` | `different`, `can't be compared` |
+| RB-11 | Only some of the `N18` keys, or the keys in a library | `L-MANIFEST` | `L-MANIFEST` |
+
+`RB-6` changes the recorded version. `RB-7` also uses a shell script that wraps the real `ld`. `RB-8` changes a file through a hook in the test code. `RB-9` varies environment variables and file times. It does not use another real user or change the system clock. The check was not run on a second computer.
+
+## Crypto module
+
+`tools/segl-crypto-helper/tests/broker.rs`, the unit tests in `tools/segl-crypto-helper/src/crypto.rs`, `tools/segl-compiler/tests/crypto.rs` and `tools/segl-loader/src/broker_tests.rs` cover section 16.13. The format needs review by a cryptographer.
+
+| ID | Case | Expected | Actual |
+|---|---|---|---|
+| CR-1 | RFC 8439 section 2.8.2 and RFC 9106 section 5.3 | Same output | Same output |
+| CR-2 | HKDF-SHA3-512 and Argon2id compared with a second library | Same output | Same output |
+| CR-3 | Every bit changed, every shorter length, wrong key, password or context, swapped data | `Refused` | `Refused` |
+| CR-4 | The same text sealed twice | Different output | Different output |
+| CR-5 | Weak or very large Argon2id parameters | `Refused` | `Refused` |
+| CR-6 | A call without `crypto.use`, mixed key types, a key made or compared by hand | `E0601`, `E0201` | `E0601`, `E0201` |
+| CR-7 | Damaged requests from a hand-made program | Program ended, exit code 5 | Program ended, exit code 5 |
+| CR-8 | Broker stopped during a request, or too slow | `Unavailable` | `Unavailable` |
+| CR-9 | Search for secrets in messages, memory and files | Not found | Not found |
+| CR-10 | Stand-in in the interpreter and as native code | Same results | Same results |
+| CR-11 | Stand-in output given to the broker, and a built program searched for the stand-in | `Refused`, not found | `Refused`, not found |
+| CR-12 | Random source fails | `Failed` | `Failed` |
+| CR-13 | Bytes written and read through `Storage` | Same bytes, same limits as text | Same bytes, same limits as text |
+
+- `CR-1` runs in `segl-crypto-vectors`, which is built from the broker's code and accepts a chosen nonce (`J80`). Botan's C interface has no secret or associated data input for Argon2, so the RFC 9106 vector calls Botan's C++ code directly.
+- `CR-2`: RFC 5869 has no vectors for HKDF with SHA3-512 and no other official vector was found. The result is compared with the RustCrypto `hkdf` crate. Agreement between two libraries is weaker evidence than an official vector. Argon2id through the broker's own path is compared with the `argon2` crate, and the RustCrypto crates open data sealed by the broker.
+- `CR-8` uses a stand-in broker that closes the connection, a real broker that is paused and then killed while a request waits, and a one-second limit in `segl-crypto-vectors`. The full 20 seconds were not waited for.
+- `CR-9` searches messages, files and the memory of the program. For core dumps it checks that the limit is set. The memory of the broker was not searched.
+- `CR-12` and the limits on requests and Argon2id calls are unit tests.
+- `tests/secret.rs` checks that a normal build of `seglc` does not know `Crypto`. Clippy checks the `unsafe` blocks of the `Crypto` runtimes and the broker.
+
 ## Supported
 
-Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `Secret<T>` and `Console.read_secret`, signed libraries in a test build of `seglc`, `test` blocks and `main`.
+Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `Secret<T>` and `Console.read_secret`, signed libraries, `Crypto` and bytes in `Storage` in a test build of `seglc`, `test` blocks and `main`.
 
 ## Not supported yet
 
@@ -206,7 +262,7 @@ These give `not supported yet` with a position and exit code 1.
 
 - Service calls
 - Protected objects, tasks and channels in a specification file, a library or a service
-- Bridges, dependencies in a normal build of `seglc` or in a service, permissions other than console and storage, and any permission in a service
+- Bridges, dependencies in a normal build of `seglc` or in a service, permissions other than console and storage (and `crypto.use` in a test build), and any permission in a service
 - A `private` type of a used library that is not a record or enum
 - Encrypted disks and `disk.control` (`DK20`)
 - The `embedded` profile
@@ -227,10 +283,10 @@ These give `not supported yet` with a position and exit code 1.
 ## Other limits
 
 - `C6` (`E0404`) is checked only with `seglc check --previous`. It compares `pre` and `post` only.
-- Built programs are unsigned and not sandboxed when started directly. Only `segl-test` packs them. A build record is not signed (`J20`). The only sandbox is the one `segl-test run` applies to test programs without bridges, with no permissions or only console and storage permissions. It has had no independent review and stores no version counter. There is no release loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
+- Built programs are unsigned and not sandboxed when started directly. Only `segl-test` packs them. A build record is not signed (`J20`). The only sandbox is the one `segl-test run` applies to test programs without bridges, with no permissions or only console, storage and `crypto.use` permissions. It has had no independent review and stores no version counter. There is no release loader or supervisor, so `on_fault` in `segl.toml` is read and has no effect.
 - `seglc` has no `--json` and does not run files in a project's `tests/` folder.
 - `seglc test` uses the interpreter. There, and in native test runs, `Console` and `Storage` use an imitation in memory without folders (`T48`).
-- `Console` and `Storage` handle only text. A program started directly gets `Unavailable`. Only programs with tasks, channels or a clock get the runtime with the note for tasks (`J53`).
+- `Console` handles only text. `Storage` handles bytes only in a test build. A program started directly gets `Unavailable`. Only programs with tasks, channels or a clock get the runtime with the note for tasks (`J53`).
 - `seglc build` refuses a function with a stack frame over 16 MiB, more than 200000 instructions or more than 8 MiB of machine code, and a program with more than 256 MiB of machine code (`V101`). The tests reach only the frame and instruction limits.
 - Built programs are position-independent and have no segment that is both writable and executable. They have no stack canaries and no CET. The runtime does not make the relocated table read-only.
 - A second, separate check in `src/recheck.rs` runs after the ownership checker and stops with an internal error. The ownership checker also checks unreachable code. The interpreter counts allocations.

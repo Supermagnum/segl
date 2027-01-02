@@ -17,7 +17,7 @@ Test only code and containers that belong to the project, on a local machine or 
 | Container pack, sign, attach, verify and verify-source | Yes. Use `tools/segl-container` and the published test keys. |
 | Segl lexer, parser, type checker, SIR and machine code | Yes, with `tools/segl-compiler`. Machine code exists for `linux-x86_64` only. |
 | Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks and channels inside one program and `Secret<T>` are supported. Service calls are not. |
-| Test loader and sandbox | Yes, for test programs with no permissions or with console and storage permissions on `linux-x86_64`. Use `tools/segl-loader` and `segl-test run`. |
+| Test loader and sandbox | Yes, for test programs with no permissions or with console, storage and `crypto.use` permissions on `linux-x86_64`. Use `tools/segl-loader` and `segl-test run`. |
 | Simulated key holder | Yes, with `cargo test --features simulated` in `tools/segl-keyholder`. |
 | Fixed cipher set, XMSS state, real key holder | No. Those parts are not built. |
 | Sealed containers, release loaders and bridges | No. Those parts are not built. |
@@ -60,7 +60,7 @@ In the `embedded` profile, the free pool must be the same before and after each 
 3. Search process memory, from outside, for that pattern.
 4. The pattern must be gone. The test must not print the secret (`H6`).
 
-`tools/segl-compiler/tests/secret.rs` does this with a running program.
+`tools/segl-compiler/tests/secret.rs` and `tests/crypto.rs` do this with a running program.
 
 ### Tools for the Rust container tool
 

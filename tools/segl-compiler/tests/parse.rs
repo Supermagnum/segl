@@ -72,6 +72,10 @@ fn every_example_segl_parses() {
     files.sort();
     assert!(!files.is_empty());
     for path in files {
+        // Only a test build knows `crypto.use` (A13).
+        if !cfg!(feature = "test-signing") && path.ends_with("locked_notes/locked_notes.spec.segl") {
+            continue;
+        }
         parse_file(&path);
     }
 }

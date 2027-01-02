@@ -1,0 +1,13 @@
+-- Draft for test builds. Do not use it for real secrets.
+container Locked_Notes version 1.0.0
+   profile server
+   requires console.read
+   requires console.write
+   requires crypto.use
+   requires storage.read(area => "notes")
+   requires storage.write(area => "notes")
+
+   type Note_Error is enum
+      Stopped
+   end
+end

@@ -67,7 +67,7 @@ pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
     }
 
     let mut out = String::from(
-        "accepted\ncontainer rollback check not done\npolicy rollback check not done\n\n",
+        "accepted\ncontainer rollback check not done\npolicy rollback check not done\n",
     );
     out.push_str(DEPS_CHECKED);
     out.push_str(&deps);

@@ -1,6 +1,6 @@
 [package]
 name = "segl-compiler"
-version = "0.15.0"
+version = "0.16.0"
 edition = "2021"
 publish = false
 description = "Segl compiler. It checks Segl, runs an interpreter and builds linux-x86_64 programs."

@@ -17,6 +17,8 @@ Apple platforms are not Segl targets in version 1. Section 13.2 lists `xous-rv32
 | ARC retain and release | One owner, then drop | `M1`, `M5` |
 | Category | No category. Add a function or a trait impl. | Section 4.2 |
 | Swizzling and the runtime | No equivalent | Grammar in section 4 |
+| CommonCrypto encryption | `Crypto.seal` and `Crypto.open`, fixed algorithms, test builds only | `T52`, `K31` |
+| `NSData` read from a file | `Storage.read_bytes` gives a `Vec<u8>`, test builds only | `T51` |
 
 ## Original and port
 
@@ -92,3 +94,4 @@ Swizzling, `performSelector`, and other runtime changes have no equivalent. Name
 - ARC retain cycles as Objective-C writes them.
 - Categories, blocks (`T27`), swizzling and other runtime features.
 - Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.
+- Hashing, signing, public-key encryption and data in other encrypted formats. See [Secrets](README.md#secrets).

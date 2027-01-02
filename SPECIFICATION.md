@@ -1,6 +1,6 @@
 # Segl Language Specification
 
-**Version:** 0.15.0 (draft)
+**Version:** 0.16.0 (draft)
 **Date:** 2 January 2027
 **Name:** "Segl" (Norwegian for "seal") is a working title.
 
@@ -1591,7 +1591,7 @@ bridges/usb_device/
 - **R1.** Each bridge runs as a service in its own process.
 - **R2.** The bridge declaration is the interface. The bridge program implements that interface. The Segl compiler does not generate Rust for a bridge.
 - **R3.** A bridge MUST check every length and value from outside before passing it on.
-- **R4.** `unsafe` is allowed only in bridge crates, in the compiler runtime library and in the loader `tools/segl-loader`. The runtime uses it only for system calls, start-up and memory. The loader uses it only for system calls and process start, including the shared sandbox code for the signature helper (`J33`). Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
+- **R4.** `unsafe` is allowed only in bridge crates, in the compiler runtime library, in the loader `tools/segl-loader` and, in test builds, in `segl-crypto-broker` and `segl-crypto-vectors` (`J74`, `J80`). Those two use it only to call Botan. The runtime uses it only for system calls, start-up and memory. The loader uses it only for system calls and process start, including the shared sandbox code for the signature helper (`J33`). Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
 - **R5.** A bridge that contains `unsafe` is listed in `unsafe_bridges`.
 - **R6.** A bridge that is missing for a target is a compile error.
 - **R7.** The secure boot bridge can't change boot keys or turn off verification.
@@ -1933,7 +1933,7 @@ version = "1.0.0"
 target = "linux-x86_64"
 source_hash = "<128 hex digits>"
 program_sha3_512 = "<128 hex digits>"
-seglc = "0.15.0"
+seglc = "0.16.0"
 cranelift = "0.139.1"
 runtime_sha3_512 = "<128 hex digits>"
 ld = "GNU ld 2.42"
@@ -2141,14 +2141,14 @@ segl-spec/
 - **Z5.** Security problems are reported privately to the maintainers' published OpenPGP key.
 - **Z6.** The specification uses semantic versioning. Before 1.0, any version may break compatibility.
 
-### 15.3 State of the repository in 0.15.0
+### 15.3 State of the repository in 0.16.0
 
-- `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 9 in part. `docs/compiler-results.md` records its tests and limits. A test build accepts signed libraries (section 14.10), and `docs/manual/libraries.md` explains them.
+- `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 9 in part. `docs/compiler-results.md` records its tests and limits. A test build accepts signed libraries (section 14.10), and `docs/manual/libraries.md` explains them. It also has `seglc rebuild` (section 14.11).
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
 - `tools/segl-loader` holds the loader that `segl-test run` uses (section 14.7) and the broker for console and storage permissions (section 14.9). `docs/manual/permissions.md` explains them.
 - `tools/segl-keyholder` holds a test-only simulation of the key holder in section 12.7. `docs/manual/encrypted-disks.md` explains the design.
-- `tools/segl-crypto-helper` verifies signatures and `tools/segl-test-signer` makes test signatures (section 14.8). `tests/containers/` holds stored test containers and signatures.
-- Of the fixed cipher set (sections 11.6 to 11.9) only container signatures and SHA3-512 are built, for test builds. `docs/proposals/cipher-migration.md` gives the order of work.
+- `tools/segl-crypto-helper` verifies signatures, holds the separate crypto broker (section 14.12), which `docs/manual/secrets.md` explains, and `tools/segl-test-signer` makes test signatures (section 14.8). `tests/containers/` holds stored test containers and signatures.
+- Of the fixed cipher set (sections 11.6 to 11.9) container signatures, SHA3-512 and the algorithms of `K31` are built, for test builds. `docs/proposals/cipher-migration.md` gives the order of work.
 - `tools/version.rs` holds the Segl version that `seglc` and the container tool both use.
 - `tools/build_record.rs` holds the build record format, the `segl.lock` format and source tree hash that both tools use.
 - `rust-toolchain.toml` pins the Rust version that builds the tools.

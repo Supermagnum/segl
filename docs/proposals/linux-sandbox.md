@@ -125,7 +125,7 @@ The broker replaces control characters, including the escape character that star
 
 `Q9` asked for a Linux allowlist for programs with permissions. The answer is that the program's allowlist stays the same for every permission: `read` and `write` on one connection. The checks that seccomp cannot do, on paths, addresses and devices, happen in the broker, which reads the whole request and compares it with the verified manifest. A new permission adds operations to the broker and no system calls to the program.
 
-The owner accepted this as the design rule in 0.15.0: each kind of access gets its own broker (`A11`).
+The owner accepted this as the design rule in 0.15.0: each kind of access gets its own broker (`A11`). In 0.16.0 `crypto.use` got the second broker, with one more connection at descriptor 5 (section 14.12).
 
 ### Network and USB later
 
@@ -173,4 +173,4 @@ An omitted argument means "any" (`A2`) and still needs a matching rule. The load
 
 ### What is still open
 
-Only the broker for console and storage is in the specification, as a draft for test builds. Two maintainers should review it before it becomes a rule.
+The brokers for console and storage and for `crypto.use` are in the specification as drafts for test builds. Two maintainers should review them before they become rules.

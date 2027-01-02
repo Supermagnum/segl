@@ -12,11 +12,11 @@ Segl is a draft programming language for programs that must keep working when in
 
 New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
 
-Status: the specification is a draft, version 0.15.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no bridges and no permissions other than console and storage. A separate broker process grants those permissions. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. A test build of `seglc` (`--features test-signing`) accepts signed libraries from test containers (`D10` to `D22`). `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft, version 0.16.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no bridges and no permissions other than console, storage and `crypto.use`. A separate broker process grants console and storage permissions, and another one grants `crypto.use`. `Vec` and `String` work. `Console` and `Storage` give a program text output, text input and text files. Tasks, protected objects and channels work inside one program. A test build of `seglc` (`--features test-signing`) accepts signed libraries from test containers (`D10` to `D22`), compares a container with a new build through `seglc rebuild` (`J64`) and offers the draft `Crypto` module (`T52`). `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
-This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. The examples in `examples/` pass `seglc check`. `examples/notes` uses a library, so it needs the test build of `seglc` and the signed library (`docs/first-program.md`). Their tests run in the interpreter and, in the compiler tests, as machine code.
+This library is in [examples/step_counter/](examples/step_counter/). It shows a range type, a contract and a `Result`. The examples in `examples/` pass `seglc check`. `examples/notes` uses a library, so it needs the test build of `seglc` and the signed library (`docs/first-program.md`). `examples/locked_notes` also needs the test build. Their tests run in the interpreter and, in the compiler tests, as machine code.
 
 ```segl
 type Level is range 0 .. 5
@@ -42,7 +42,7 @@ A value outside `0 .. 5` must not be stored in `Level`. The `pre` contract is ch
 - **No implicit conversions.** A conversion must be written, so a silent change of type cannot hide (`T6`).
 - **Checks stay on in release builds.** Range, bounds, overflow and contract checks are not removed for speed (`H2`).
 - **Tasks without data races.** Tasks share data only through protected objects, channels or immutable values (`P1`).
-- **`Secret<T>`.** Secret data is wiped on drop and can never be shown or written to a file (`M8`, `M21`). Until bridges exist, a program can only compare secrets (`M20`, `M37`).
+- **`Secret<T>`.** Secret data is wiped on drop and can never be shown or written to a file (`M8`, `M21`). A program can compare secrets and, in test builds, hand them to `Crypto` (`M20`, `M37`).
 - **Permissions.** A container can use only the permissions listed in its manifest (`A1`). A program shows text and uses files only with such a permission (`T24`, `T42`).
 - **Signed libraries.** A dependency must be signed by the key the program names and must match `segl.lock` (`D1`, `D2`).
 - **Signed containers.** A loader refuses a container whose signature or file hashes do not match (`L-SIG`, `L-HASH`).
@@ -112,16 +112,18 @@ The specification names ownership from Rust, and range types, contracts and incl
 | GPU-accelerated compiling | Specified | Section 14.4 |
 | Segl compiler | Partly built | Checks, SIR, an interpreter and `linux-x86_64` machine code exist. Programs are unsigned, and not sandboxed unless `segl-test run` starts them. See [docs/compiler-results.md](docs/compiler-results.md) |
 | Tasks, protected objects and channels | Partly built | Inside one program. Containers communicate only through service calls, which are not built. See [examples/two_tasks/](examples/two_tasks/) |
-| Console and file storage | Partly built | Text only, in test programs. See [docs/manual/permissions.md](docs/manual/permissions.md) and [examples/notes/](examples/notes/) |
-| `Secret<T>` | Partly built | Secrets can be held and compared. `Console.read_secret` reads one without echo. See [docs/compiler-results.md](docs/compiler-results.md) |
+| Console and file storage | Partly built | Text, and bytes in files with a test build of `seglc`, in test programs. See [docs/manual/permissions.md](docs/manual/permissions.md) and [examples/notes/](examples/notes/) |
+| `Secret<T>` | Partly built | Secrets can be held, compared and given to `Crypto`. `Console.read_secret` reads one without echo. See [docs/compiler-results.md](docs/compiler-results.md) |
 | Signed libraries | Partly built | Test builds and test containers only. See [docs/manual/libraries.md](docs/manual/libraries.md) |
+| Rebuild check | Partly built | `seglc rebuild` in test builds (section 14.11). See [docs/first-program.md](docs/first-program.md) |
+| `Crypto` module | Draft, test builds only | Encryption with a key or a password (`K31` to `K37`). The format needs review by a cryptographer and must not protect real data. See [docs/manual/secrets.md](docs/manual/secrets.md) |
 | Licence | Chosen | [LICENSE](LICENSE) |
 
 ## The compiler today
 
-`seglc` has five commands: `new`, `check`, `emit-sir`, `test` and `build`. A test build, made with `--features test-signing`, adds `lock`. Build it with `cargo build --release` in `tools/segl-compiler`. `seglc build` needs the linker `ld` and does not need Rust.
+`seglc` has five commands: `new`, `check`, `emit-sir`, `test` and `build`. A test build, made with `--features test-signing`, adds `lock` and `rebuild`. Build it with `cargo build --release` in `tools/segl-compiler`. `seglc build` needs the linker `ld` and does not need Rust.
 
-Supported: Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `Secret<T>` and `Console.read_secret`, signed libraries in a test build of `seglc`, `test` blocks and `main`.
+Supported: Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `Secret<T>` and `Console.read_secret`, signed libraries, `Crypto` and bytes in `Storage` in a test build of `seglc`, `test` blocks and `main`.
 
 Not supported yet: Service calls, bridges, other permissions, dependencies outside a test build, the `embedded` profile, fixed-point types, record layout, generic traits, methods with their own type parameters, targets other than `linux-x86_64`, GPU support and `seglc pack`. `seglc` refuses them with a `not supported yet` message.
 
@@ -129,17 +131,33 @@ Not supported yet: Service calls, bridges, other permissions, dependencies outsi
 
 ## Protection against tampering
 
+Segl has three layers. Each one covers something the one before it leaves open.
+
+### 1. Signature
+
 A Segl container holds a manifest and the files. The manifest lists a hash of every file. A signature covers the manifest. If a file or the manifest is changed after signing, verification fails and the container is refused.
 
-A library ships its source inside a signed container. A program that uses the library writes `use Name version signed_by "<key identifier>"`. That ties the dependency to a key pair. `segl.lock` records the exact version and the hash of the dependency manifest. `source_hash` records the source a program was built from.
+`source_hash` in the manifest records the source a program was built from. `segl verify-source` rechecks an unpacked source folder against a signed container. It first checks the container. It then compares the source tree with the signed `source_hash`. If they differ, the result is `L-SOURCE`. For a library it can name files that were changed, added or removed. For a program or service it can only say that something differs. Files that are not part of the source tree are listed as not checked. The command never changes, repairs or runs anything in the folder. The result is true only for the moment of the check. It shows that the files match what the publisher signed.
 
-If a signed file was changed, the container is refused. If a dependency does not match `segl.lock` or its signer, the build fails with `E0701`. The manifest of a program lists the libraries inside it. `verify` refuses the program when the key of one of them is revoked (`L26`), but it cannot prove that the program was built from them (`J60`).
+**What it does not protect against:** harmful or faulty code that was signed, a stolen signing key, a malicious signer, a program that was swapped before signing, and a verifier that was itself replaced.
 
-`segl verify-source` rechecks an unpacked source folder against a signed container. It first checks the container. It then compares the source tree with the signed `source_hash`. If they differ, the result is `L-SOURCE`. For a library it can name files that were changed, added or removed. For a program or service it can only say that something differs. Files that are not part of the source tree are listed as not checked. The command never changes, repairs or runs anything in the folder. The result is true only for the moment of the check. It shows that the files match what the publisher signed. It does not show that the code is good.
+### 2. Locked libraries
 
-A signature shows who signed and that nothing changed afterwards. It does not show that the code is good. It does not help if the signing key is stolen, if the signer is malicious, or if the verifier itself is replaced.
+A library ships its source inside a signed container. A program that uses the library writes `use Name version signed_by "<key identifier>"`. That ties the dependency to a key pair. `segl.lock` records the exact version and the hash of the dependency manifest. If a dependency does not match `segl.lock` or its signer, the build fails with `E0701`.
 
-Today only test keys work. Release signing waits for a second maintainer. No algorithm is `active`. `verify-source` also works only with test keys today.
+The manifest of a program lists the libraries inside it. `verify` refuses the program when the key of one of them is revoked (`L26`) and warns when that key is not in the trust policy (`L27`).
+
+**What it does not protect against:** harmful code in a library you chose to trust, a wrong library accepted the first time it is locked, and a changed signer or older version after `segl.lock` was deleted. `verify` also cannot prove that the program was built from the listed libraries (`J60`).
+
+### 3. Rebuild check
+
+`seglc rebuild` verifies a container, builds the source again with the same libraries and compares the program byte for byte. It also compares libraries, permissions, assets and tool versions (`J64` to `J71`). The answer is `identical`, `different` or `can't be compared`. This finds a program, asset, permission or library list that was changed before signing. The command never starts the program.
+
+**What it does not protect against:** harmful source or libraries, an old container offered again, and a changed or faulty compiler, runtime, linker or operating system used for both builds, which gives the same wrong result twice (`J72`). The signer records the tool versions and can record others to turn `different` into `can't be compared`. A second person who repeats the check on another computer makes it stronger (`J73`).
+
+### Status
+
+Today only test keys work. Release signing waits for a second maintainer. No algorithm is `active`. `verify-source`, locked libraries and `seglc rebuild` also work only with test keys today.
 
 Each signature in container format 2 has two parts: an OpenPGP signature on brainpoolP512r1 and a post-quantum XMSS signature. Both must be valid for the same key pair. Files are hashed with SHA3-512. This is a draft for test builds. A separate, confined helper program checks the signatures with Botan 3.14.1. The release program `segl` has no helper and refuses every signature.
 
@@ -190,6 +208,8 @@ Read [SPECIFICATION.md](SPECIFICATION.md) section 15. A language or format chang
 - [docs/manual/permissions.md](docs/manual/permissions.md) for a beginner's guide to permissions
 - [examples/text_tools/](examples/text_tools/) for the library that `examples/notes` uses
 - [docs/manual/libraries.md](docs/manual/libraries.md) for a beginner's guide to signed libraries
+- [examples/locked_notes/](examples/locked_notes/) for a program that encrypts a note
+- [docs/manual/secrets.md](docs/manual/secrets.md) for a beginner's guide to secrets and encryption
 - [docs/porting/README.md](docs/porting/README.md) for porting guides
 - [AGENTS.md](AGENTS.md) for instructions to AI tools
 - [docs/ai-testing.md](docs/ai-testing.md) for leak tests, illegal operations and fuzzing plans

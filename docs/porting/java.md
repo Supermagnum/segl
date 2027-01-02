@@ -12,6 +12,9 @@ This guide uses the example in `examples/porting/java/`. `seglc` checks Segl, ru
 | Thread and lock | Task and protected object | `P1`, `P2`, `P9` |
 | Garbage collection | Drop when the owner ends | `M5` |
 | Inheritance | Not defined | Grammar in section 4 |
+| A `char[]` password cleared by hand | `Secret<String>` | `M38`, `T50` |
+| `Cipher` or `SecretKeyFactory` | `Crypto.seal` and `Crypto.key_from_password`, fixed algorithms, test builds only | `T52`, `K31` |
+| `Files.readAllBytes` | `Storage.read_bytes`, test builds only | `T51` |
 
 ## Original and port
 
@@ -59,3 +62,4 @@ The Java field can be `null`. The Segl form uses `Option<i32>` and `Result`. A l
 - Inheritance.
 - Garbage collection.
 - `synchronized` as a Java keyword. The defined form is a protected object.
+- Hashing, signing, public-key encryption and data in other encrypted formats. See [Secrets](README.md#secrets).

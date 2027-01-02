@@ -14,6 +14,9 @@ This guide uses the example in `examples/porting/cpp/`. `seglc` checks Segl, run
 | Move | Assignment moves a value that is not `Copy` | `M1` |
 | `shared_ptr` | No shared owner. One owner, or a reference. | `M1`, `M2` |
 | Inheritance | Not defined | Grammar in section 4 |
+| A destructor that wipes a key | `Secret<T>`, overwritten on drop | `M8`, `M38` |
+| A crypto library such as Botan or Crypto++ | `Crypto.seal` and `Crypto.open`, fixed algorithms, test builds only | `T52`, `K31` |
+| `std::ios::binary` streams | `Storage.read_bytes` and `create_bytes`, whole files, test builds only | `T51` |
 
 ## Original and port
 
@@ -67,3 +70,4 @@ The Segl form does not keep hidden fields. The caller passes the current level a
 - Inheritance and `shared_ptr`.
 - Exceptions as a control path.
 - Templates that need features the grammar does not list.
+- Hashing, signing, public-key encryption and data in other encrypted formats. See [Secrets](README.md#secrets).

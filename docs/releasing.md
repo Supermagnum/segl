@@ -19,11 +19,40 @@ The file names in step 6 are examples. The release layout is not decided.
 
 ## The container tool
 
-In 0.15.0 the release program `segl` cannot sign, has no signature helper and refuses every signature (`K28`). `segl-test`, `segl-crypto-helper`, `segl-test-signer` and a `seglc` built with `--features test-signing` are for tests only and must not be shipped as a release. A release that checks format 2 signatures needs:
+In 0.16.0 the release program `segl` cannot sign, has no signature helper and refuses every signature (`K28`). `segl-test`, `segl-crypto-helper`, `segl-crypto-broker`, `segl-crypto-vectors`, `segl-test-signer` and a `seglc` built with `--features test-signing` are for tests only and must not be shipped as a release. A release that checks format 2 signatures needs:
 
 - algorithms set to `active` by two maintainers (`K1` to `K3`),
 - an independent review of the OpenPGP parser by a person (`K29`),
 - official test vectors, an audit of the Botan version in use, XMSS storage that can't be rolled back, a token for both signatures, and a helper whose pinned hash covers all its code (`K30`).
+- a review of the `Crypto` format by a cryptographer before that module leaves test builds (`K31`).
+
+## Checking a released program
+
+The steps above compare two builds of the compiler. `seglc rebuild` does a similar check for one Segl program in a container (section 14.11). Today only a test build of `seglc` has it.
+
+```sh
+seglc rebuild <folder> --container <file> --policy <p> --root-key <k> [--library <file>]...
+```
+
+1. It verifies the container as `verify` does.
+2. It reads the source once into memory, as `verify-source` does.
+3. It verifies the libraries and builds in a private temporary folder.
+4. It compares the program byte for byte, and also the source hash, libraries, permissions, assets, tool versions and the rest of the manifest.
+5. It reads the source again to see whether it changed meanwhile.
+
+The command never starts the program. The result is `identical` (exit code 0), `different` (6) with one `differs:` line for each part, or `can't be compared` (7).
+
+The build record and the manifest hold the versions of `seglc` and Cranelift, the hash of the runtime, and the version and SHA3-512 of `ld` (`N18`). Whoever publishes a program should name those tools so that others can get the same ones. If the tools differ and the program differs, the result is `can't be compared`. If the program is identical anyway, the result is `identical`. Differences in source, libraries, permissions or assets do not depend on the tools and stay `different` (`J69`). The folder, user name, time and language settings do not affect the result (`J71`).
+
+`identical` proves that this `seglc`, runtime and `ld` make exactly this content from this source and these libraries. It finds content that was changed before signing. It does not prove that the source or the libraries are harmless. It does not find a changed or faulty compiler, runtime, linker or operating system used for both builds, because a changed compiler gives the same wrong result twice. It does not find an old container offered again. The signer writes the tool versions, so a signer can turn `different` into `can't be compared` by recording other tools (`J72`). Treat that answer as unchecked.
+
+To make the check stronger, a second person repeats it on another computer (`J73`):
+
+1. That person gets the source of `seglc` and builds it there, and gets `ld` separately.
+2. That person gets the program source and the libraries by another route.
+3. Both run `seglc rebuild` and compare the SHA3-512 of the program that it prints.
+
+Agreement rules out a change that exists on only one of the two computers. A fault present in both, such as one in the shared compiler source, remains.
 
 ## Licences
 

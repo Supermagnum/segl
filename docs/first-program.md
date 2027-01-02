@@ -18,7 +18,7 @@ segltest=$PWD/tools/segl-container/target/debug/segl-test
 signer=$PWD/tools/segl-container/target/debug/segl-test-signer
 ```
 
-The option `--features test-signing` makes a test build of `seglc`, which the library example near the end needs. Building `segl-test` also builds two programs next to it. `segl-crypto-helper` checks signatures and `segl-test-signer` makes them. The first build compiles Botan from source and takes a few minutes.
+The option `--features test-signing` makes a test build of `seglc`, which the rebuild check and the later examples need. Building `segl-test` also builds three programs next to it. `segl-crypto-helper` checks signatures, `segl-crypto-broker` does encryption for programs and `segl-test-signer` makes signatures. The first build compiles Botan from source and takes a few minutes.
 
 ## 2. Copy the example
 
@@ -48,7 +48,7 @@ cat "$dir/first_program.build"
 `check` notes that `C6` was not checked. `test` runs both tests in the interpreter. `build` writes two files:
 
 - `first_program` is the program. It is unsigned and not sandboxed.
-- `first_program.build` is the build record. It holds the name, version, target, the SHA3-512 hash of the source, the SHA3-512 hash of the program, and the versions of `seglc` and Cranelift.
+- `first_program.build` is the build record. It holds the name, version, target, the SHA3-512 hash of the source, the SHA3-512 hash of the program, the versions of `seglc`, Cranelift and `ld`, and the SHA3-512 hashes of the runtime and of `ld`.
 
 ## 4. Pack
 
@@ -80,7 +80,7 @@ The identifier belongs to `test-a`. Run `init` only the first time. It creates t
   --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
 ```
 
-`verify` sends both parts of each signature to the helper, which runs confined in its own process. The answer starts with `accepted`. The lines after it name the checks that were not done. The stored test policy allows `test-a` to sign only `First_Program`, `Two_Tasks` and `Notes`, and `test-b` to sign only the library `Text_Tools`.
+`verify` sends both parts of each signature to the helper, which runs confined in its own process. The answer starts with `accepted`. The lines after it name the checks that were not done. The stored test policy allows `test-a` to sign only `First_Program`, `Two_Tasks`, `Notes` and `Locked_Notes`, and `test-b` to sign only the library `Text_Tools`.
 
 ## 7. Check the source
 
@@ -90,6 +90,28 @@ The identifier belongs to `test-a`. Run `init` only the first time. It creates t
 ```
 
 This compares the source files with the hash in the signed manifest. The output files are listed as not checked, because they are not part of the source tree (`N8`).
+
+### Check that the program comes from the source
+
+A matching source hash does not show that the program inside the container was built from that source. `seglc rebuild` checks that.
+
+```sh
+"$seglc" rebuild "$dir" --container "$dir/first_program.sbx" \
+  --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
+echo $?
+```
+
+The command verifies the container, reads the source, builds it again and compares the result with the container. It compares the program byte for byte, and also the libraries, permissions, assets and tool versions. It never starts the program and writes nothing in the source folder.
+
+| Result | Exit code | Meaning |
+|---|---|---|
+| `identical` | 0 | This source gives exactly the content of the container. |
+| `different` | 6 | Something differs. Each `differs:` line names one part. |
+| `can't be compared` | 7 | The check could not decide, for example because the container was refused or the source changed during the build. |
+
+Another `seglc`, runtime or `ld` can give other bytes from the same source. When the tools differ from the recorded ones and the program differs, the answer is `can't be compared`. When the program is identical anyway, the answer is `identical`.
+
+`identical` shows that these tools make this content from this source. It does not show that the source is harmless. A changed compiler used for both builds gives the same wrong result twice. The check is stronger when a second person repeats it on another computer, with tools and source obtained separately, and both compare the hash of the program that the command prints (`J72`, `J73`). [The release notes](releasing.md#checking-a-released-program) say more.
 
 ## 8. Start it in a sandbox
 
@@ -109,9 +131,12 @@ The program runs in its own namespaces with an empty file system, Landlock and a
 echo '-- changed' >> "$dir/first_program.segl"
 "$segltest" verify-source "$dir" --container "$dir/first_program.sbx" \
   --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
+"$seglc" rebuild "$dir" --container "$dir/first_program.sbx" \
+  --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
+echo $?
 ```
 
-The result is `L-SOURCE` and exit code 3. The release program `segl` refuses this test container with `L-SIG`.
+The result of `verify-source` is `L-SOURCE` and exit code 3. `seglc rebuild` answers `different` and exit code 6. The release program `segl` refuses this test container with `L-SIG`.
 
 A container in the older format 1 is refused with `L-HEADER` and a message that says the format is no longer supported. Build, pack and sign again.
 
@@ -146,7 +171,7 @@ libkey=BBE36FA8D8009AAEA80804946612113610E99D56B37FA0083EDAD5BACA4B7BB1C17268671
 
 The container holds the source of the library. Run `init` only the first time here too.
 
-The specification file of `Notes` names the library and that key. The file `segl.lock` in `examples/notes` already records the exact version and hash. `seglc lock` writes the same file again.
+The specification file of `Notes` names the library and that key. The file `segl.lock` in `examples/notes` already records the exact version and hash. `seglc lock` writes the same file again. If `segl.lock` were missing, `lock` would show the version and key identifier of each new library so that you can compare them.
 
 ```sh
 cp -r examples/notes "$work/"
@@ -192,7 +217,13 @@ cat "$notes/notes.build"
   --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
 ```
 
-`verify` shows a `dependency:` line for `Text_Tools`. It also says that it cannot prove that the program was built from that library. Above that line it says what it checked about dependencies and what it did not. To check the list, build again from the same source and library with the same tools and compare the manifests (`J62`).
+`verify` shows a `dependency:` line for `Text_Tools`. It also says that it cannot prove that the program was built from that library. Above that line it says what it checked about dependencies and what it did not. `seglc rebuild` checks the list by building again (`J62`):
+
+```sh
+"$seglc" rebuild "$notes" --container "$notes/notes.sbx" \
+  --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair \
+  --library "$lib/text_tools.sbx"
+```
 
 Make one folder for each area and put a text file in the first.
 
@@ -253,9 +284,44 @@ echo $?
 
 This time the signature is valid. `build` still refuses with `E0701`, because the manifest hash differs from the one in `segl.lock`. `lock` refuses too, since one version number must stand for one content (`J57`). The author of the library has to raise the version.
 
+## A program that locks a note
+
+`examples/locked_notes` asks for a note and a password, encrypts the note into the file `note.locked`, asks for the password again and shows the note. **This is a draft for test builds. Do not use a real password or real secrets.** [The guide to secrets](manual/secrets.md) explains the ideas.
+
+```sh
+cp -r examples/locked_notes "$work/"
+locked=$work/locked_notes
+"$seglc" check "$locked"
+"$seglc" test "$locked"
+"$seglc" build "$locked"
+"$segltest" pack "$locked"
+"$segltest" sign "$locked/locked_notes.sbx" --key "$key"
+"$segltest" attach "$locked/locked_notes.sbx" "$locked/locked_notes.sbx.sig"
+mkdir "$work/locked"
+```
+
+`seglc test` uses a stand-in that encrypts nothing (`T56`). The built program uses the real crypto broker. The next command gives it a note and the same made-up password twice:
+
+```sh
+printf 'meet at noon\nexample\nexample\n' | "$segltest" run "$locked/locked_notes.sbx" \
+  --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair \
+  --area notes="$work/locked"
+head -c 8 "$work/locked/note.locked"; echo
+```
+
+The last line from the program is `| meet at noon`. The file starts with `SEGLCRY1` and does not show the note. Now give another password the second time:
+
+```sh
+printf 'meet at noon\nexample\nother\n' | "$segltest" run "$locked/locked_notes.sbx" \
+  --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair \
+  --area notes="$work/locked"
+```
+
+The program says that the note could not be opened and exits with 1. To type the answers yourself, leave out `printf` and the `|`. The terminal then hides the password.
+
 ## What this does not do
 
-- Only `segl-test run` starts a program, and only a test program without bridges. The only permissions it grants are `console.write`, `console.read`, `storage.read` and `storage.write`. The release program `segl` has no `run`. Nobody independent has reviewed the sandbox or the broker. [The sandbox description](proposals/linux-sandbox.md) lists its limits.
-- The build record is not signed. It catches mistakes between building and packing. It does not prove that the program came from that source (`J20`).
+- Only `segl-test run` starts a program, and only a test program without bridges. The only permissions it grants are `console.write`, `console.read`, `storage.read`, `storage.write` and `crypto.use`. The release program `segl` has no `run`. Nobody independent has reviewed the sandbox or the broker. [The sandbox description](proposals/linux-sandbox.md) lists its limits.
+- The build record is not signed. It catches mistakes between building and packing. It does not prove that the program came from that source (`J20`). `seglc rebuild` checks that, within the limits of `J72`.
 - Only test containers can hold a program, and only a test build of `seglc` accepts libraries. Services cannot be packed.
 - The signatures are a draft for test builds. [The test signing results](test-signing-results.md) describe the helper and the limits of the XMSS state.

@@ -17,6 +17,9 @@ This guide uses the example in `examples/porting/csharp/`. `seglc` checks Segl, 
 | LINQ | Ordinary loops | Section 4.4 |
 | Reflection | Not part of version 1 | `T27` |
 | `unsafe` | Segl source has no `unsafe` | `M6` |
+| `SecureString` | `Secret<String>` | `M35`, `T50` |
+| `AesGcm` or `Rfc2898DeriveBytes` | `Crypto.seal` and `Crypto.key_from_password`, fixed algorithms, test builds only | `T52`, `K31` |
+| `File.ReadAllBytes` | `Storage.read_bytes`, test builds only | `T51` |
 
 ## Original and port
 
@@ -101,3 +104,4 @@ C# ignores integer overflow by default. Segl overflow is a fault in every build 
 - `async` and `await`.
 - LINQ, reflection and C# `unsafe`.
 - Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.
+- Hashing, signing, public-key encryption and data in other encrypted formats. See [Secrets](README.md#secrets).

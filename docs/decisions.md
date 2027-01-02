@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the decisions used up to specification 0.15.0 and the questions that still wait for the owner.
+This file records the decisions used up to specification 0.16.0 and the questions that still wait for the owner.
 
 Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
@@ -204,6 +204,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B94 | `verify` says what it checked about dependencies, an unknown library signer gives a warning, and `seglc lock` shows new libraries. | `L23`, `L27`, `J57` | Used in the draft |
 | B95 | `seglc rebuild` builds a program again and compares it with a container. The build record and manifest hold the version and hash of `ld`. | `N18`, `J16`, `J19`, `J64` to `J73` | Used in the draft |
 | B96 | Test builds have a `Crypto` module with its own broker. The format needs review by a cryptographer. | `A13`, `T51` to `T56`, `K31` to `K37`, `J74` to `J81` | Used in the draft |
+| B97 | The specification and the tools are 0.16.0 (draft). | 15.2 `Z6` | Used |
 
 ## Open questions
 
@@ -259,7 +260,7 @@ Questions answered in 0.16.0: Q67 and Q68 (`B91`, `B92`).
 - Section 12 changes in this draft still need approval from two maintainers (`Z3`).
 - The container tool now requires `--target` on an unknown host, as `L22` says.
 - No language gap from the last session conflicted with an existing rule.
-- The Linux sandbox for permissions other than console and storage, the bridge proposal, Xous format and Xous storage stay open.
+- The Linux sandbox for permissions other than console, storage and `crypto.use`, the bridge proposal, Xous format and Xous storage stay open.
 - Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
 - Programs can be packed into test containers (`B33`). Services still wait (`B11`).
 - Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8`, `N15`, `N17` and `N18` are in section 9 and `L23`, `L26` and `L27` are in section 10.
@@ -591,6 +592,8 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V287 | Test vectors run in the separate program `segl-crypto-vectors`, which calls Botan's C++ code for RFC 9106 (`J80`). | Provisional |
 | V288 | `Storage.read_bytes`, `create_bytes` and `replace_bytes` with operations 16 to 18, in test builds only (`T51`, `J42`). | Provisional |
 | V289 | Libraries may use `Crypto` under the same rules as `Console` (`A13`). | Provisional |
+| V290 | `segl-crypto-broker` and `segl-crypto-vectors` may use `unsafe` to call Botan, because the safe wrapper keeps an unwiped copy of the password and refuses zero bytes in it (`R4`). | Provisional |
+| V291 | The stored test policy allows `test-a` to sign `Locked_Notes`. `tests/containers/base.sbx` and `examples/notes/segl.lock` were made again. | Provisional |
 
 ## Crates used by the compiler
 

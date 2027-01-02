@@ -17,6 +17,10 @@ This guide uses the example in `examples/porting/python/`. `seglc` checks Segl, 
 | `open` for text files | `Storage.read`, `Storage.create`, `Storage.replace` in a named area | `T42` |
 | `str(n)` | `String.from(n)` | `T40` |
 | Interactive mode | Not defined | Version 1 |
+| `getpass` | `Console.read_secret` | `T50` |
+| Fernet or `hashlib.scrypt` | `Crypto.seal` and `Crypto.key_from_password`, fixed algorithms, test builds only | `T52`, `K31` |
+| `secrets.token_bytes` for a salt | `Crypto.random_bytes(16)` | `T52` |
+| `open(name, "rb")` | `Storage.read_bytes`, whole files, test builds only | `T51` |
 
 ## Original and port
 
@@ -70,4 +74,5 @@ A Python `dict` has no Segl type (`T25`). `find` walks a `Vec<Entry>` with `get`
 - Unlimited integers.
 - An interactive mode.
 - Format strings and f-strings. Build the text with `push` (`T40`).
-- Binary files, and reading a file piece by piece (`T42`).
+- Reading a file piece by piece (`T42`). Binary files work only in test builds (`T51`).
+- Hashing, signing, public-key encryption and data in other encrypted formats. See [Secrets](README.md#secrets).

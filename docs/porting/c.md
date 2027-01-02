@@ -21,6 +21,9 @@ This guide uses the example in `examples/porting/c/`. `seglc` checks Segl, runs 
 | Function pointer | No function type. A trait can stand for a callback. | `T27` |
 | `goto` for clean-up | Drop at the end of the block | `M5`, `T27` |
 | `volatile` hardware access | No `volatile`. Hardware is a bridge. | `M6`, `T27`, section 13.1 |
+| `memset` or `explicit_bzero` on a key | `Secret<T>`, overwritten on drop | `M8`, `M38` |
+| OpenSSL or libsodium encryption | `Crypto.seal` and `Crypto.open`, fixed algorithms, test builds only | `T52`, `K31` |
+| `fread` and `fwrite` on binary files | `Storage.read_bytes` and `create_bytes`, whole files, test builds only | `T51` |
 
 ## Original and port
 
@@ -96,3 +99,4 @@ C `volatile` access to a hardware register has no Segl keyword. Version 1 reache
 - Function pointers, `goto` and `volatile` as C writes them.
 - Hardware access, until a bridge interface is accepted.
 - Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.
+- Hashing, signing, public-key encryption and data in other encrypted formats. See [Secrets](README.md#secrets).

@@ -23,6 +23,8 @@ Apple platforms are not Segl targets in version 1. Section 13.2 lists `xous-rv32
 | C++ RAII owner | One Segl owner | `M1`, `M5` |
 | Objective-C retain count | One Segl owner | `M1`, `M5` |
 | Mixed `.mm` file | One container. No mixed language form. | Section 8.1 |
+| CommonCrypto or a C++ crypto library | `Crypto.seal` and `Crypto.open`, fixed algorithms, test builds only | `T52`, `K31` |
+| `NSData` read from a file | `Storage.read_bytes` gives a `Vec<u8>`, test builds only | `T51` |
 
 ## Two ownership models
 
@@ -106,3 +108,4 @@ The C++ add, the C bridge and the Objective-C wrapper became one function. Overf
 - A mixed C++, Objective-C and Segl build.
 - C++ or Objective-C exceptions as a control path.
 - Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.
+- Hashing, signing, public-key encryption and data in other encrypted formats. See [Secrets](README.md#secrets).

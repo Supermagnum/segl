@@ -280,8 +280,8 @@ fn child_run() {
         })
         .collect();
     let mut areas = vec![];
-    if gs.iter().any(|g| !g.args.is_empty()) {
-        areas.push(("data".to_string(), top.join("data")));
+    if let Some((_, Some(a))) = gs.iter().find_map(|g| g.args.first()) {
+        areas.push((a.clone(), top.join("data")));
     }
     let a = segl_loader::Admitted {
         purpose: "test".into(),
@@ -747,4 +747,59 @@ let _ := Console.write("gone", 20s)"#,
     assert_eq!((scan(c.id(), SECRET), scan(c.id(), &key)), (0, 0));
     answer(&mut io, b"SGR1", b"");
     assert!(c.wait().unwrap().success());
+}
+
+#[test]
+fn locked_notes_example() {
+    let t = Tmp::new("", "");
+    let d = t.0.join("locked_notes");
+    fs::create_dir(&d).unwrap();
+    for e in fs::read_dir(fixtures::repo().join("examples/locked_notes")).unwrap() {
+        let e = e.unwrap();
+        fs::copy(e.path(), d.join(e.file_name())).unwrap();
+    }
+    let p = lower_path(&d).unwrap_or_else(|e| panic!("{e:?}"));
+    let r = run_sir(&p).unwrap();
+    assert_eq!(r.len(), 2);
+    assert!(r.iter().all(|r| r.ok), "{r:?}");
+    let es: Vec<Entry> = (0..p.functions.len()).filter(|&i| p.functions[i].kind == FnKind::Test).map(Entry).collect();
+    let exe = t.0.join("tests");
+    link_tests(&p, &es, &exe).unwrap();
+    for i in 0..es.len() {
+        assert!(common::start(Command::new(&exe).arg(i.to_string())).unwrap().status.success());
+    }
+    let built = segl_compiler::native::build(&segl_compiler::compile(&d).unwrap()).unwrap();
+    segl_container::pack::pack_project(&d, segl_container::BuildKind::Test).unwrap();
+    fs::copy(built, t.exe()).unwrap();
+    let g = "crypto.use,console.write,console.read,storage.read=notes,storage.write=notes";
+    if let Some((c, out)) = t.run(g, b"meet at noon\nexample\nexample\n") {
+        assert_eq!(c, 0, "{out}");
+        assert!(out.contains("meet at noon"), "{out}");
+        assert!(fs::read(t.0.join("data/note.locked")).unwrap().starts_with(b"SEGLCRY1"));
+    }
+    if let Some((c, out)) = t.run(g, b"meet at noon\nexample\nother\n") {
+        assert_eq!(c, 1, "{out}");
+        assert!(out.contains("could not be opened") && !out.contains("meet at noon"), "{out}");
+    }
+}
+
+#[test]
+fn crypto_code_follows_the_unsafe_rule() {
+    let t = Tmp::new("", "");
+    let run = |dir: &str, cfg: &str, out: PathBuf| {
+        let mut c = Command::new("cargo");
+        c.env("CARGO_TARGET_DIR", out)
+            .current_dir(fixtures::repo().join("tools").join(dir))
+            .args(["clippy", "--offline", "--", "-D", "clippy::undocumented_unsafe_blocks", "-D", "clippy::missing_safety_doc"]);
+        if !cfg.is_empty() {
+            c.env("RUSTFLAGS", cfg);
+        }
+        let o = c.output().unwrap();
+        assert!(o.status.success(), "{dir} {cfg}: {}", String::from_utf8_lossy(&o.stderr));
+    };
+    for cfg in ["", " --cfg count", " --cfg tasks", " --cfg tasks --cfg count"] {
+        run("segl-rt", &format!("--cfg secret --cfg io --cfg crypt{cfg}"), t.0.join("clippy"));
+    }
+    let exe = std::env::current_exe().unwrap();
+    run("segl-crypto-helper", "", exe.parent().unwrap().join("helper-clippy"));
 }

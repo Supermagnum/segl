@@ -65,6 +65,7 @@ A program reaches the console and files only with permissions listed in its spec
 | Read a whole file | `Storage.read("data", name, limit, 5s)` | `storage.read(area => "data")` |
 | Write a new file | `Storage.create("data", name, text, 5s)` | `storage.write(area => "data")` |
 | Replace a file | `Storage.replace("data", name, text, 5s)` | `storage.write(area => "data")` |
+| Read or write bytes (test builds) | `Storage.read_bytes`, `create_bytes`, `replace_bytes` with `Vec<u8>` | The same as for text (`T51`) |
 | Turn a number into text | `String.from(n)`, `s.push(n)` | None |
 | Look at one byte of text | `text.byte(i)` | None |
 
@@ -76,6 +77,7 @@ Code shared between programs goes into a library container. A program names it w
 
 - `seglc` has no search path and downloads nothing. Give each library with `--library` (`J56`).
 - `seglc lock` writes `segl.lock` (`J57`).
+- `seglc rebuild` checks that a container holds the program built from given source and libraries (`J64`).
 - A library has no tasks, channels or protected objects, and traits do not cross between containers (`D20`).
 - This works only in a test build of `seglc` (`D10`).
 
@@ -83,7 +85,27 @@ Code shared between programs goes into a library container. A program names it w
 
 ## Secrets
 
-`Secret<T>` holds a value that is overwritten when it is dropped (`M8`, `M38`). It replaces wiping a buffer by hand. A secret can only be moved, held and compared for equality, because only bridges may read the content and bridges are not built (`M20`, `M37`). Code that computes with a key or sends a password cannot be ported yet.
+`Secret<T>` holds a value that is overwritten when it is dropped (`M8`, `M38`). It replaces wiping a buffer by hand. A secret can be moved, held and compared for equality. The program cannot read the content (`M20`, `M37`).
+
+In test builds the `Crypto` module uses secrets. It needs `requires crypto.use` (`A13`, `T52`).
+
+| Need | Segl |
+|---|---|
+| Random key | `Crypto.new_key()` gives a `Seal_Key` |
+| Key from a password | `Crypto.key_from_password(&password, &salt)` gives a `Password_Key` |
+| Salt or other public random bytes | `Crypto.random_bytes(16)` |
+| Encrypt and decrypt | `Crypto.seal` and `Crypto.open` or `Crypto.open_bytes` |
+| Store a secret or a key | `Crypto.seal_secret`, `Crypto.seal_key` and their `open` calls |
+
+- Algorithms, nonces and settings are fixed (`K31`). Drop code that chooses them.
+- Existing encrypted data in another format cannot be read. Decrypt it outside Segl and encrypt it again.
+- Give each use its own context text (`K36`).
+- Every fault in the data is the single error `Refused` (`T55`).
+- There is no hashing, signing or public-key encryption for programs, and code that sends a password elsewhere cannot be ported.
+- `seglc test` uses a stand-in that encrypts nothing (`T56`).
+- The format is a draft that needs review by a cryptographer.
+
+[examples/locked_notes/](../../examples/locked_notes/) shows the calls, and [the guide to secrets](../manual/secrets.md) explains them.
 
 ## Ranges and empty loops
 
@@ -121,9 +143,13 @@ Closed in specification 0.15.0:
 - `Console` and `Storage` in libraries (`A12`, `D17`).
 - Using signed libraries from a program, in test builds (`D10` to `D22`).
 
+Closed in specification 0.16.0:
+
+- Using a secret for encryption, in test builds (`M20`, `T52`).
+- Reading and writing bytes in files, in test builds (`T51`).
+
 Still open:
 
-- Using a secret for anything other than comparison (`M20`).
-
+- Hashing, signing and public-key encryption in programs.
 - The bridge proposal is still waiting, so a CUDA kernel or a camera cannot be called from Segl.
 - A camera permission is not in section 8.3.

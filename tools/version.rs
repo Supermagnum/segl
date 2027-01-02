@@ -1,2 +1,2 @@
 // The Segl version. `seglc` and the container tool both include this file.
-pub const VERSION: &str = "0.15.0";
+pub const VERSION: &str = "0.16.0";
