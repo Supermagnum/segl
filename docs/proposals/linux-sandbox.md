@@ -12,7 +12,7 @@ The rules are `J22` to `J30` in section 14.7 of the specification. `tools/segl-l
 
 ### What is started
 
-Only a test container of kind `program` with profile `server`, no permissions, no dependencies, no `unsafe_bridges` and nothing in `hardening_off`. The build must be a static, position-independent `linux-x86_64` ELF file with no segment that is writable and executable.
+Only a test container of kind `program` with profile `server`, no permissions other than console and storage, at most 16 listed dependencies, no `unsafe_bridges` and nothing in `hardening_off`. The build must be a static, position-independent `linux-x86_64` ELF file with no segment that is writable and executable.
 
 ### Layers
 

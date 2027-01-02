@@ -1,6 +1,6 @@
 [package]
 name = "segl-crypto-helper"
-version = "0.14.0"
+version = "0.15.0"
 edition = "2021"
 publish = false
 description = "Verifies one signature per process with Botan, inside a sandbox. Never sees a private key."

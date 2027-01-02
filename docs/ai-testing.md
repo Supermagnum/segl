@@ -2,7 +2,7 @@
 
 This page tells AI tools such as Cursor and Claude how to plan, write and judge leak tests, tests of illegal operations, and fuzzing. It is text only. It is not a fuzzer.
 
-`seglc` exists in part. Tests that need services, `Secret<T>` or other unsupported features cannot run yet. The container tool can be tested today.
+`seglc` exists in part. Tests that need services or other unsupported features cannot run yet. The container tool can be tested today.
 
 ## 1. Status and permission
 
@@ -16,7 +16,7 @@ Test only code and containers that belong to the project, on a local machine or 
 |---|---|
 | Container pack, sign, attach, verify and verify-source | Yes. Use `tools/segl-container` and the published test keys. |
 | Segl lexer, parser, type checker, SIR and machine code | Yes, with `tools/segl-compiler`. Machine code exists for `linux-x86_64` only. |
-| Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks and channels inside one program are supported. `Secret<T>` and service calls are not. |
+| Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks and channels inside one program and `Secret<T>` are supported. Service calls are not. |
 | Test loader and sandbox | Yes, for test programs with no permissions or with console and storage permissions on `linux-x86_64`. Use `tools/segl-loader` and `segl-test run`. |
 | Simulated key holder | Yes, with `cargo test --features simulated` in `tools/segl-keyholder`. |
 | Fixed cipher set, XMSS state, real key holder | No. Those parts are not built. |
@@ -59,6 +59,8 @@ In the `embedded` profile, the free pool must be the same before and after each 
 2. Drop the value.
 3. Search process memory, from outside, for that pattern.
 4. The pattern must be gone. The test must not print the secret (`H6`).
+
+`tools/segl-compiler/tests/secret.rs` does this with a running program.
 
 ### Tools for the Rust container tool
 

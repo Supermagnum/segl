@@ -13,7 +13,7 @@ CMake is a build system. This guide ports the project structure, not CMake langu
 | `find_package` | No equivalent. A dependency is a signed container. | `D1`, `D2` |
 | `add_test` | `test` blocks | `W8` |
 | Build options | `profile` and `targets` | `T22`, section 8.5, 13.2 |
-| Installed package config | `segl.lock` records version, hash and signer | `D2`, `D5` |
+| Installed package config | `segl.lock` records version, hash and signer. `seglc lock` writes it | `D2`, `D5`, `J57` |
 
 ## Original and port
 
@@ -31,13 +31,13 @@ kind = "library"
 targets = ["linux-x86_64"]
 ```
 
-The Segl library is in `examples/porting/cmake/clamp/`. It has `clamp.spec.segl`, `clamp.segl` and `segl.toml`. The folder name matches the container, as `T17` requires. Tests live in `test` blocks in the body. There is no `find_package`. A later program would write `use Clamp 1.0 signed_by "<key identifier>"` after a signed container exists.
+The Segl library is in `examples/porting/cmake/clamp/`. It has `clamp.spec.segl`, `clamp.segl` and `segl.toml`. The folder name matches the container, as `T17` requires. Tests live in `test` blocks in the body. There is no `find_package`. A program writes `use Clamp 1.0 signed_by "<key identifier>"` once the library is packed and signed. [The guide to libraries](../manual/libraries.md) explains how.
 
 ## Gradual move
 
 A project can keep CMake for its C or C++ part while one library is rewritten as Segl. The Segl side is a separate container. The CMake side stays a CMake project. Version 1 does not define a mixed CMake and Segl build file. Do not invent one.
 
-`seglc check` and `seglc test` work on the Segl library.
+`seglc check` and `seglc test` work on the Segl library. `segl-test pack` puts it into a test container (`J58`).
 
 ## What changed and why
 
@@ -54,5 +54,6 @@ A project can keep CMake for its C or C++ part while one library is rewritten as
 ## What cannot be ported yet
 
 - `find_package`, generator expressions and custom commands.
+- Two versions of one library in one program (`D13`).
 - A mixed CMake and Segl build.
 - Any claim that the example is a finished or signed program. `seglc` checks it and runs its tests.

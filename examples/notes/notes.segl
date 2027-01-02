@@ -1,35 +1,12 @@
 container body Notes
 
-   -- Counts lines and words. A last line without a new line counts too.
+   -- The library `Text_Tools` does the counting.
    fn count(text: str) -> String is
-      let mut lines: usize := 0
-      let mut words: usize := 0
-      let mut in_word := false
-      let mut open := false
-      let mut i: usize := 0
-      while i < text.len() loop
-         match text.byte(i) is
-            when Some(b) =>
-               open := b != 10
-               if b == 10 then
-                  lines += 1
-               end
-               let space := b == 32 or b == 9 or b == 10 or b == 13
-               if not space and not in_word then
-                  words += 1
-               end
-               in_word := not space
-            when None => ()
-         end
-         i += 1
-      end
-      if open then
-         lines += 1
-      end
+      let c: Text_Tools.Counts := Text_Tools.count(text)
       let mut r := String.from("lines: ")
-      r.push(lines)
+      r.push(c.lines)
       r.push("\nwords: ")
-      r.push(words)
+      r.push(c.words)
       r.push("\n")
       return r
    end

@@ -11,14 +11,14 @@ You need an x86-64 Linux computer, the Rust version in `rust-toolchain.toml`, th
 Start in the top folder of the repository.
 
 ```sh
-(cd tools/segl-compiler && cargo build --locked)
+(cd tools/segl-compiler && cargo build --locked --features test-signing)
 (cd tools/segl-container && cargo build --locked --features test-signing)
 seglc=$PWD/tools/segl-compiler/target/debug/seglc
 segltest=$PWD/tools/segl-container/target/debug/segl-test
 signer=$PWD/tools/segl-container/target/debug/segl-test-signer
 ```
 
-Building `segl-test` also builds two programs next to it. `segl-crypto-helper` checks signatures and `segl-test-signer` makes them. The first build compiles Botan from source and takes a few minutes.
+The option `--features test-signing` makes a test build of `seglc`, which the library example near the end needs. Building `segl-test` also builds two programs next to it. `segl-crypto-helper` checks signatures and `segl-test-signer` makes them. The first build compiles Botan from source and takes a few minutes.
 
 ## 2. Copy the example
 
@@ -80,7 +80,7 @@ The identifier belongs to `test-a`. Run `init` only the first time. It creates t
   --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
 ```
 
-`verify` sends both parts of each signature to the helper, which runs confined in its own process. The answer starts with `accepted`. The lines after it name the checks that were not done. The stored test policy allows only the container names `First_Program`, `Two_Tasks` and `Notes`.
+`verify` sends both parts of each signature to the helper, which runs confined in its own process. The answer starts with `accepted`. The lines after it name the checks that were not done. The stored test policy allows `test-a` to sign only `First_Program`, `Two_Tasks` and `Notes`, and `test-b` to sign only the library `Text_Tools`.
 
 ## 7. Check the source
 
@@ -127,6 +127,40 @@ Each `test` block runs in the place of `main`, with both tasks started again (`P
 
 You can also build, pack, sign and start a copy of this folder as in steps 2 to 8. Use `two_tasks` in place of `first_program` and skip `init`. The stored test policy allows this container too.
 
+## A program that uses a signed library
+
+`examples/notes` leaves the counting to the library in `examples/text_tools`. [The guide to libraries](manual/libraries.md) explains the idea. These commands use the variables from steps 1 to 5.
+
+Pack a copy of the library and sign it with the second test key, `test-b`.
+
+```sh
+cp -r examples/text_tools "$work/"
+lib=$work/text_tools
+libkey=BBE36FA8D8009AAEA80804946612113610E99D56B37FA0083EDAD5BACA4B7BB1C17268671C2045E149E9063376CE997567C330DFDC87E9E4893545414C421094
+"$seglc" test "$lib"
+"$segltest" pack "$lib"
+"$signer" init "$libkey"
+"$segltest" sign "$lib/text_tools.sbx" --key "$libkey"
+"$segltest" attach "$lib/text_tools.sbx" "$lib/text_tools.sbx.sig"
+```
+
+The container holds the source of the library. Run `init` only the first time here too.
+
+The specification file of `Notes` names the library and that key. The file `segl.lock` in `examples/notes` already records the exact version and hash. `seglc lock` writes the same file again.
+
+```sh
+cp -r examples/notes "$work/"
+notes=$work/notes
+with() {
+  "$seglc" "$1" "$notes" --policy tests/keys/test-policy.cbor \
+    --root-key tests/keys/test-a.pair --library "${2:-$lib/text_tools.sbx}"
+}
+with lock
+cat "$notes/segl.lock"
+```
+
+`with` is a small shell function that saves typing. `seglc` has no search path, so every command needs the policy, the root key and the library file.
+
 ## A program that reads and writes files
 
 `examples/notes` reads `notes.txt` from the area `input`, counts its lines and words, shows the result and writes it to `report.txt` in the area `output`. Its specification file asks for three permissions:
@@ -139,20 +173,26 @@ requires storage.write(area => "output")
 
 An area is only a name. You choose the folder for each area when you start the program. [The guide to permissions](manual/permissions.md) explains the idea.
 
-Build, pack and sign a copy. These commands use the variables from steps 1 to 5.
+Build, pack and sign the copy. `pack` needs no library, because the library is compiled into the program.
 
 ```sh
-cp -r examples/notes "$work/"
-notes=$work/notes
-"$seglc" check "$notes"
-"$seglc" test "$notes"
-"$seglc" build "$notes"
+with check
+with test
+with build
+cat "$notes/notes.build"
 "$segltest" pack "$notes"
 "$segltest" sign "$notes/notes.sbx" --key "$key"
 "$segltest" attach "$notes/notes.sbx" "$notes/notes.sbx.sig"
 ```
 
-`seglc test` touches no real files. It imitates the console and the areas in memory (`T48`). `pack` copies the three permissions into the manifest, so the signature covers them.
+`seglc test` touches no real files. It imitates the console and the areas in memory (`T48`). `pack` copies the three permissions and the list of libraries into the manifest, so the signature covers them.
+
+```sh
+"$segltest" verify "$notes/notes.sbx" \
+  --policy tests/keys/test-policy.cbor --root-key tests/keys/test-a.pair
+```
+
+`verify` shows a `dependency:` line for `Text_Tools`. It also says that it cannot prove that the program was built from that library. The older line `dependencies not done` is still printed. To check the list, build again from the same source and library with the same tools and compare the manifests (`J62`).
 
 Make one folder for each area and put a text file in the first.
 
@@ -179,13 +219,43 @@ echo $?
 cat "$work/out/report.txt"
 ```
 
-The program shows `| lines: 2` and `| words: 7` and exits with 0. Every line that comes from the program starts with `| `. The file `report.txt` holds the same two lines without that mark.
+`run` shows the same `dependency:` line. The program shows `| lines: 2` and `| words: 7` and exits with 0. Every line that comes from the program starts with `| `. The file `report.txt` holds the same two lines without that mark.
 
 The loader started a second process, the broker. The program cannot open files itself. It asks the broker, which checks each request against the signed manifest (section 14.9). If you start `notes/notes` directly, there is no broker, the first call fails with `Unavailable` and the exit code is 1.
 
+## See a changed library refused
+
+Change one byte inside the signed library. The command replaces the first `is_space` in the file.
+
+```sh
+sed '0,/is_space/s//is_spacz/' "$lib/text_tools.sbx" > "$work/changed.sbx"
+with build "$work/changed.sbx"
+echo $?
+```
+
+`seglc` refuses with `E0701` and `L-HASH`, and the exit code is 1. The content no longer matches the signed hash.
+
+Now change the source and sign it again with the right key, keeping version 1.0.0.
+
+```sh
+mkdir "$work/other"
+cp -r examples/text_tools "$work/other/"
+other=$work/other/text_tools
+echo '-- changed' >> "$other/text_tools.segl"
+"$segltest" pack "$other"
+"$segltest" sign "$other/text_tools.sbx" --key "$libkey"
+"$segltest" attach "$other/text_tools.sbx" "$other/text_tools.sbx.sig"
+with build "$other/text_tools.sbx"
+echo $?
+with lock "$other/text_tools.sbx"
+echo $?
+```
+
+This time the signature is valid. `build` still refuses with `E0701`, because the manifest hash differs from the one in `segl.lock`. `lock` refuses too, since one version number must stand for one content (`J57`). The author of the library has to raise the version.
+
 ## What this does not do
 
-- Only `segl-test run` starts a program, and only a test program without dependencies or bridges. The only permissions it grants are `console.write`, `console.read`, `storage.read` and `storage.write`. The release program `segl` has no `run`. Nobody independent has reviewed the sandbox or the broker. [The sandbox description](proposals/linux-sandbox.md) lists its limits.
+- Only `segl-test run` starts a program, and only a test program without bridges. The only permissions it grants are `console.write`, `console.read`, `storage.read` and `storage.write`. The release program `segl` has no `run`. Nobody independent has reviewed the sandbox or the broker. [The sandbox description](proposals/linux-sandbox.md) lists its limits.
 - The build record is not signed. It catches mistakes between building and packing. It does not prove that the program came from that source (`J20`).
-- Only test containers can hold a program. Services cannot be packed.
+- Only test containers can hold a program, and only a test build of `seglc` accepts libraries. Services cannot be packed.
 - The signatures are a draft for test builds. [The test signing results](test-signing-results.md) describe the helper and the limits of the XMSS state.

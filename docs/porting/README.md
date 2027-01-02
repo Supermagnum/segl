@@ -61,13 +61,29 @@ A program reaches the console and files only with permissions listed in its spec
 |---|---|---|
 | Show text | `Console.write(text, 5s)` | `console.write` |
 | Read a line | `Console.read_line(limit, 5s)` | `console.read` |
+| Read a password | `Console.read_secret(limit, 5s)` | `console.read` |
 | Read a whole file | `Storage.read("data", name, limit, 5s)` | `storage.read(area => "data")` |
 | Write a new file | `Storage.create("data", name, text, 5s)` | `storage.write(area => "data")` |
 | Replace a file | `Storage.replace("data", name, text, 5s)` | `storage.write(area => "data")` |
 | Turn a number into text | `String.from(n)`, `s.push(n)` | None |
 | Look at one byte of text | `text.byte(i)` | None |
 
-Replace fixed paths with an area name. The person who starts the program chooses the folder. Keep these calls in the program, because libraries cannot use them yet (`A12`). Tests imitate files in memory (`T48`). [examples/notes/](../../examples/notes/) shows the calls, and [the guide to permissions](../manual/permissions.md) explains them.
+Replace fixed paths with an area name. The person who starts the program chooses the folder. A library may use these calls when it and the program that uses it list the same permission (`A12`, `D17`). Tests imitate files in memory (`T48`). [examples/notes/](../../examples/notes/) shows the calls, and [the guide to permissions](../manual/permissions.md) explains them.
+
+## Libraries
+
+Code shared between programs goes into a library container. A program names it with `use Name 1.0 signed_by "<key identifier>"` and writes each name in full, as in `Name.function()` (`D1`, `T18`, `D15`). Only the specification file is public (`T16`).
+
+- `seglc` has no search path and downloads nothing. Give each library with `--library` (`J56`).
+- `seglc lock` writes `segl.lock` (`J57`).
+- A library has no tasks, channels or protected objects, and traits do not cross between containers (`D20`).
+- This works only in a test build of `seglc` (`D10`).
+
+[examples/text_tools/](../../examples/text_tools/) is a small library and [the guide to libraries](../manual/libraries.md) explains the steps.
+
+## Secrets
+
+`Secret<T>` holds a value that is overwritten when it is dropped (`M8`, `M38`). It replaces wiping a buffer by hand. A secret can only be moved, held and compared for equality, because only bridges may read the content and bridges are not built (`M20`, `M37`). Code that computes with a key or sends a password cannot be ported yet.
 
 ## Ranges and empty loops
 
@@ -100,7 +116,14 @@ Closed in specification 0.14.0:
 - Text output, text input and text files through permissions (`T24`, `T42`).
 - Turning integers and `bool` into text (`T40`).
 
+Closed in specification 0.15.0:
+
+- `Console` and `Storage` in libraries (`A12`, `D17`).
+- Using signed libraries from a program, in test builds (`D10` to `D22`).
+
 Still open:
+
+- Using a secret for anything other than comparison (`M20`).
 
 - The bridge proposal is still waiting, so a CUDA kernel or a camera cannot be called from Segl.
 - A camera permission is not in section 8.3.

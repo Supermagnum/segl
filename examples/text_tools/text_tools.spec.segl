@@ -1,0 +1,14 @@
+container Text_Tools version 1.0.0
+   profile server
+
+   -- How many lines and words a text has.
+   type Counts is record
+      lines: usize
+      words: usize
+      invariant lines > 0 or words == 0
+   end
+
+   -- Counts lines and words. A last line without a new line counts too.
+   fn count(text: str) -> Counts
+      post result.words <= text.len()
+end

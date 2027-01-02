@@ -123,6 +123,10 @@ fn with_libraries(cmd: &str, path: &str, rest: &[String]) -> ExitCode {
         };
     }
     match deps::compile(Path::new(path), &given) {
+        Ok(_) if cmd == "check" => {
+            eprintln!("note: C6 was not checked; --previous cannot be used with libraries");
+            ExitCode::SUCCESS
+        }
         Ok(c) => run(cmd, path, None, c, rest),
         Err(e) => print_errs(&e),
     }

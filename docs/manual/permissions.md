@@ -96,7 +96,7 @@ Every line from a program started by `segl-test run`, including its fault report
 - Read or write binary data. Files hold UTF-8 text and are read and written whole.
 - Use unlimited space in one run. A file has at most 1 MiB. One run may make 1,000,000 requests, including refused ones, write 1,000 files and move 256 MiB in total. The next run starts counting again.
 - Use the network, USB or other hardware. Those permissions are refused in this version.
-- Show or store a `Secret<T>`. The specification forbids it (`M21`), and the compiler does not support `Secret<T>` yet.
+- Show or store a `Secret<T>`. The compiler refuses it (`M21`, `M39`).
 
 If the broker stops, later calls fail with `Unavailable`. The program gets no other way out.
 
@@ -124,4 +124,4 @@ If the broker stops, later calls fail with `Unavailable`. The program gets no ot
 
 ## Limits today
 
-Only programs can use these permissions. Libraries and services cannot yet. The rules are `A8` to `A12`, `T40` to `T49` and section 14.9 of the [specification](../../SPECIFICATION.md). [The sandbox description](../proposals/linux-sandbox.md) explains the design and its weaknesses.
+Programs can use these permissions. A library can use them when the program that uses the library lists the same ones ([guide to libraries](libraries.md)). Services cannot yet. The rules are `A8` to `A12`, `T40` to `T49` and section 14.9 of the [specification](../../SPECIFICATION.md). [The sandbox description](../proposals/linux-sandbox.md) explains the design and its weaknesses.

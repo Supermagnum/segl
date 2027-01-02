@@ -1,12 +1,12 @@
 # Ownership review
 
-This document is for a person who reviews how `seglc` 0.12.0 enforces `M1` to `M32` of the specification. An AI tool wrote it from reading the code. It is not an independent review, and nobody has proved the checker correct.
+This document is for a person who reviews how `seglc` 0.15.0 enforces `M1` to `M32` of the specification. An AI tool wrote it from reading the code. It is not an independent review, and nobody has proved the checker correct.
 
 ## Where to look
 
 Source files are in `tools/segl-compiler/src`. Test files named after a rule are in `tests/compile-pass`, `tests/compile-fail` and `tests/run`. `tools/segl-compiler/tests/suite.rs` runs all of them, and `tools/segl-compiler/tests/own.rs` runs the ownership ones.
 
-`compile` in `lib.rs` runs four steps. `check.rs` and `lower.rs` check types and produce SIR. `sircheck.rs` checks that the SIR is well formed. `own.rs` checks ownership on the SIR. `recheck.rs` then checks the finished SIR again.
+`compile` in `lib.rs` runs four steps, and `deps::compile` does the same for a build with libraries. `check.rs` and `lower.rs` check types and produce SIR. `sircheck.rs` checks that the SIR is well formed. `own.rs` checks ownership on the SIR. `recheck.rs` then checks the finished SIR again.
 
 ## Second check
 

@@ -1,6 +1,6 @@
 # Segl Language Specification
 
-**Version:** 0.14.0 (draft)
+**Version:** 0.15.0 (draft)
 **Date:** 2 January 2027
 **Name:** "Segl" (Norwegian for "seal") is a working title.
 
@@ -1881,7 +1881,7 @@ version = "1.0.0"
 target = "linux-x86_64"
 source_hash = "<128 hex digits>"
 program_sha3_512 = "<128 hex digits>"
-seglc = "0.14.0"
+seglc = "0.15.0"
 cranelift = "0.139.1"
 ```
 
@@ -2044,16 +2044,16 @@ segl-spec/
 - **Z5.** Security problems are reported privately to the maintainers' published OpenPGP key.
 - **Z6.** The specification uses semantic versioning. Before 1.0, any version may break compatibility.
 
-### 15.3 State of the repository in 0.14.0
+### 15.3 State of the repository in 0.15.0
 
-- `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 9 in part. `docs/compiler-results.md` records its tests and limits.
+- `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 9 in part. `docs/compiler-results.md` records its tests and limits. A test build accepts signed libraries (section 14.10), and `docs/manual/libraries.md` explains them.
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
 - `tools/segl-loader` holds the loader that `segl-test run` uses (section 14.7) and the broker for console and storage permissions (section 14.9). `docs/manual/permissions.md` explains them.
 - `tools/segl-keyholder` holds a test-only simulation of the key holder in section 12.7. `docs/manual/encrypted-disks.md` explains the design.
 - `tools/segl-crypto-helper` verifies signatures and `tools/segl-test-signer` makes test signatures (section 14.8). `tests/containers/` holds stored test containers and signatures.
 - Of the fixed cipher set (sections 11.6 to 11.9) only container signatures and SHA3-512 are built, for test builds. `docs/proposals/cipher-migration.md` gives the order of work.
 - `tools/version.rs` holds the Segl version that `seglc` and the container tool both use.
-- `tools/build_record.rs` holds the build record format and source tree hash that both tools use.
+- `tools/build_record.rs` holds the build record format, the `segl.lock` format and source tree hash that both tools use.
 - `rust-toolchain.toml` pins the Rust version that builds the tools.
 - `docs/decisions.md` records provisional choices. They are not specification text.
 - `docs/ownership-review.md` maps `M1` to `M32` to the compiler code for a human reviewer.

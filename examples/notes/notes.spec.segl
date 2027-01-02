@@ -3,4 +3,5 @@ container Notes version 1.0.0
    requires console.write
    requires storage.read(area => "input")
    requires storage.write(area => "output")
+   use Text_Tools 1.0 signed_by "BBE36FA8D8009AAEA80804946612113610E99D56B37FA0083EDAD5BACA4B7BB1C17268671C2045E149E9063376CE997567C330DFDC87E9E4893545414C421094"
 end

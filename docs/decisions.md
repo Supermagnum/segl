@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the decisions used up to specification 0.14.0 and the questions that still wait for the owner.
+This file records the decisions used up to specification 0.15.0 and the questions that still wait for the owner.
 
 Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
@@ -68,7 +68,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | ID | Decision | Sections | Status |
 |---|---|---|---|
 | A1 | `segl verify-source` checks the container, then compares an unpacked source tree with `source_hash`. A difference is `L-SOURCE`. | 8, 9 `N14`, 10.4 `L24`, 14.5, 16.4 | Used in the draft. Tested with test keys. |
-| A2 | `segl build` compiles library source from the verified container, never from an unpacked copy. | 8.2 `D9` | Specified. `seglc` does not support dependencies. |
+| A2 | `segl build` compiles library source from the verified container, never from an unpacked copy. | 8.2 `D9` | Built for test builds (`B89`) |
 | C1 | `for` bounds and the loop variable share one type. | 4.4 `G15` | Used in the draft |
 | C2 | `for x in v` over an array, slice or `Vec` gives a shared reference. | 4.4 `G16` | Used in the draft |
 | C3 | A `&self` method may be called through `&mut`. | 6.1 `M22` | Used in the draft |
@@ -192,6 +192,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B87 | Three runtimes chosen by what the program uses. A replaced file keeps its access bits. Refused requests count. | `J45`, `J46`, `J49`, `J53` | Used in the draft |
 | B88 | `Secret<T>` and `Console.read_secret` are built. | `M35` to `M41`, `F5`, `T50`, `J55` | Used in the draft |
 | B89 | A program can use signed libraries in a test build of `seglc`. `seglc lock` writes `segl.lock`, and the build record and manifest list every library. | `D10` to `D22`, `N17`, `L26`, `J56` to `J63` | Used in the draft |
+| B90 | The specification and the tools are 0.15.0 (draft). | 15.2 `Z6` | Used |
 
 ## Open questions
 
@@ -539,6 +540,7 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V252 | Dependencies are sorted by name and at most 16. The build record may have 16384 bytes with them. `use` clauses stand alone on one line (`N17`, `J16`, `J59`). | Provisional |
 | V253 | A revoked signer of a listed library is `L-POLICY`. `verify` and `segl-test run` list the libraries (`L26`, `J60`, `J61`). | Provisional |
 | V254 | Both ownership checks also guard calls, private types and permissions across the border (`J63`). | Provisional |
+| V255 | The stored test policy allows `test-b` to sign `Text_Tools`. `examples/notes/segl.lock` holds the hash of that library packed by the current tool, so it changes with the tool version. `tests/containers/base.sbx` was made again. | Provisional |
 
 ## Crates used by the compiler
 

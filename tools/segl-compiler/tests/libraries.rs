@@ -896,3 +896,63 @@ fn command_line() {
     let o = Command::new(env!("CARGO_BIN_EXE_seglc")).arg("lock").arg(&c.dir).output().unwrap();
     assert_eq!(o.status.code(), Some(2));
 }
+
+#[test]
+fn notes_example_uses_text_tools() {
+    let t = Tmp::new();
+    let copy = |n: &str| {
+        let d = t.0.join(n);
+        fs::create_dir(&d).unwrap();
+        for e in fs::read_dir(fixtures::repo().join("examples").join(n)).unwrap() {
+            let e = e.unwrap();
+            fs::copy(e.path(), d.join(e.file_name())).unwrap();
+        }
+        d
+    };
+    let lib = signed_file(&pack_project(&copy("text_tools"), BuildKind::Test).unwrap(), "test-b");
+    let p = (fixtures::key_file("test-policy.cbor"), fixtures::key_file("test-policy.cbor.sig"));
+    let c = Case { dir: copy("notes"), libs: vec![t.file("lib.sbx", &lib)], t };
+    let g = given_with(&p, &c.libs);
+    let before = c.lock();
+    deps::lock(&c.dir, &g, &Relock::default()).unwrap();
+    assert_eq!(c.lock(), before);
+    let got = deps::compile(&c.dir, &g).unwrap();
+    let r = run_sir(&got.program).unwrap();
+    assert_eq!(r.len(), 2);
+    assert!(r.iter().all(|r| r.ok), "{r:?}");
+    let es: Vec<Entry> = (0..got.program.functions.len()).filter(|&i| got.program.functions[i].kind == FnKind::Test).map(Entry).collect();
+    let exe = c.t.0.join("exe");
+    link_tests(&got.program, &es, &exe).unwrap();
+    for i in 0..es.len() {
+        assert!(common::start(Command::new(&exe).arg(i.to_string())).unwrap().status.success());
+    }
+    segl_compiler::native::build(&got).unwrap();
+    let app = signed_file(&pack_project(&c.dir, BuildKind::Test).unwrap(), "test-a");
+    assert!(check(&app, &p).unwrap().contains("dependency: Text_Tools 1.0.0"));
+    let (i, o) = (c.t.0.join("in"), c.t.0.join("out"));
+    fs::create_dir(&i).unwrap();
+    fs::create_dir(&o).unwrap();
+    fs::write(i.join("notes.txt"), "one two\nthree\n").unwrap();
+    let r = segl_container::load::load_bytes_with(
+        VerifyInput {
+            container: &app,
+            policy: &p.0,
+            policy_sig: &p.1,
+            root_key: &fixtures::key_file("test-a.pair"),
+            target: None,
+            kind: BuildKind::Test,
+            registry: &Registry::embedded().unwrap(),
+        },
+        &[("input".into(), i), ("output".into(), o.clone())],
+        &|| (),
+    );
+    match r {
+        Err(segl_loader::Refusal::Sandbox(w)) => {
+            let _ = writeln!(std::io::stderr(), "NOT RUN: notes ({w})");
+        }
+        r => {
+            assert_eq!(r, Ok(segl_loader::Outcome::Exit(0)));
+            assert_eq!(fs::read_to_string(o.join("report.txt")).unwrap(), "lines: 2\nwords: 3\n");
+        }
+    }
+}

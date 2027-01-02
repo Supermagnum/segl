@@ -19,7 +19,7 @@ The file names in step 6 are examples. The release layout is not decided.
 
 ## The container tool
 
-In 0.14.0 the release program `segl` cannot sign, has no signature helper and refuses every signature (`K28`). `segl-test`, `segl-crypto-helper` and `segl-test-signer` are for tests only and must not be shipped as a release. A release that checks format 2 signatures needs:
+In 0.15.0 the release program `segl` cannot sign, has no signature helper and refuses every signature (`K28`). `segl-test`, `segl-crypto-helper`, `segl-test-signer` and a `seglc` built with `--features test-signing` are for tests only and must not be shipped as a release. A release that checks format 2 signatures needs:
 
 - algorithms set to `active` by two maintainers (`K1` to `K3`),
 - an independent review of the OpenPGP parser by a person (`K29`),

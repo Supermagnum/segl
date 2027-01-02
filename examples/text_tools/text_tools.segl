@@ -1,0 +1,47 @@
+container body Text_Tools
+
+   -- Only this library can call `is_space`.
+   fn is_space(b: u8) -> bool is
+      return b == 32 or b == 9 or b == 10 or b == 13
+   end
+
+   fn count(text: str) -> Counts
+      post result.words <= text.len()
+   is
+      let mut lines: usize := 0
+      let mut words: usize := 0
+      let mut in_word := false
+      let mut open := false
+      let mut i: usize := 0
+      while i < text.len() loop
+         match text.byte(i) is
+            when Some(b) =>
+               open := b != 10
+               if b == 10 then
+                  lines += 1
+               end
+               let space := is_space(b)
+               if not space and not in_word then
+                  words += 1
+               end
+               in_word := not space
+            when None => ()
+         end
+         i += 1
+      end
+      if open then
+         lines += 1
+      end
+      return Counts { lines: lines, words: words }
+   end
+
+   test "counts lines and words" is
+      let c := count("one two\nthree")
+      assert(c.lines == 2 and c.words == 3)
+   end
+
+   test "empty text has no lines" is
+      let c := count("")
+      assert(c.lines == 0 and c.words == 0)
+   end
+end

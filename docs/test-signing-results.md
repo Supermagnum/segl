@@ -1,6 +1,6 @@
 # Test signing results
 
-Date: 2 January 2027. Specification and tools 0.14.0 (draft).
+Date: 2 January 2027. Specification and tools 0.15.0 (draft).
 
 This report records one run of the tests for container format 2. It does not approve any algorithm. Every algorithm used is still `proposed`. No entry is `active`. Format 2 signatures are built for test builds only (`K28`).
 
@@ -22,13 +22,13 @@ AI tools were used to write the tools, the tests and this report (`Z4`).
 
 | Folder under `tools/` | Command | Passed |
 |---|---|---|
-| `segl-container` | `cargo test --offline --locked --features test-signing` | 106 |
+| `segl-container` | `cargo test --offline --locked --features test-signing` | 107 |
 | `segl-container` | `cargo test --offline --locked` | 10 |
 | `segl-crypto-helper` | `cargo test --offline --locked` | 3 |
 | `segl-test-signer` | `cargo test --offline --locked` | 9 |
-| `segl-loader` | `cargo test --offline --locked` | 28 |
+| `segl-loader` | `cargo test --offline --locked` | 37 |
 
-No test failed. The 106 tests are 7 unit tests, `container` 34, `format2` 17, `gpg` 2, `parsers` 11, `release` 10, `signing` 10 and `source` 15. The packing and `segl-test run` tests, including the three example programs, are in `docs/compiler-results.md`.
+No test failed. The 107 tests are 7 unit tests, `container` 34, `format2` 17, `gpg` 2, `parsers` 12, `release` 10, `signing` 10 and `source` 15. The packing and `segl-test run` tests, including the three example programs, are in `docs/compiler-results.md`.
 
 GnuPG always used a new temporary `GNUPGHOME`, which was deleted afterwards.
 
@@ -162,6 +162,13 @@ The root key and the policy signature are now checked before the policy is read 
 
 `N-6` moved to `verify-source` and expects `L-SOURCE`. `verify` now prints `source_hash not checked`. No tool hashed a whole container file before `N16`.
 
+## Changes in 0.15.0
+
+- `dependencies` in a manifest must have the form of `N17`. Other content is `L-MANIFEST`.
+- A revoked signer of a listed dependency is `L-POLICY` (`L26`). `verify` lists the dependencies (`J60`).
+- `segl-test pack` packs libraries strictly (`J58`). The test of `N4` now packs its tree through the release path and marks it as a test.
+- `segl-test sign` checks the form of the signature it made.
+
 ### GnuPG versions
 
 The form of `S6` was tested only with GnuPG 2.4.4. No other version was available on the test computer without root, and `gpg2` there is a link to the same program. A signature of another form is refused with a line that explains this (`S8`).
@@ -172,7 +179,7 @@ The form of `S6` was tested only with GnuPG 2.4.4. No other version was availabl
 
 - Every shorter length of the OpenPGP packet and of the container was refused.
 - Each of the 512 bits of the container header was refused.
-- Each bit of the OpenPGP packet was changed and given to the parser. The parser alone accepted 96 bits of the issuer fingerprint, 32 of the creation time, 16 of the digest prefix and 1020 of `r` and `s`. The last count depends on the stored signature. These fields hold values that differ between valid signatures. The digest prefix check refused the first three groups. All 1020 others went through the helper and were refused.
+- Each bit of the OpenPGP packet was changed and given to the parser. The parser alone accepted 96 bits of the issuer fingerprint, 32 of the creation time, 16 of the digest prefix and 1019 of `r` and `s`. The last count depends on the stored signature. These fields hold values that differ between valid signatures. The digest prefix check refused the first three groups. All 1019 others went through the helper and were refused.
 - Each length field of the header, the signature section and the packet was set to 0, 1, its largest value and one more than allowed. All were refused except the valid count of 1. This ran with 256 MiB of address space.
 
 ## The signature helper
@@ -209,7 +216,6 @@ This is acceptable only for published test keys. Real keys need state that canno
 | ID | Reason |
 |---|---|
 | R-1 | No version counter is stored (`J24`) |
-| D-1 | `seglc` does not support dependencies |
 | L-4 | There is no release loader and no software test token |
 | L-6 | There is no Xous support |
 | FZ-1 and other fuzzing | No fuzzer was written or run |
@@ -224,8 +230,9 @@ Covered only indirectly:
 | L-5 | `segl-test run` printed that rollback protection is unavailable when the guide was followed by hand |
 | L-8 | `VS-13` covers the same lookup for `verify-source` |
 | F-1 | The compiler tests refuse an unknown key in `segl.toml` through the library |
+| D-1 | Run by `tools/segl-compiler/tests/libraries.rs` |
 
-`verify` reports that it did not check container rollback, policy rollback or dependencies.
+`verify` reports that it did not check container rollback, policy rollback or dependencies. For listed dependencies it checks only revocation.
 
 ## What this does not approve
 

@@ -1,12 +1,12 @@
 # Compiler test results
 
-Results for `seglc` and specification 0.14.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
+Results for `seglc` and specification 0.15.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
 
 ## Versions
 
 | Part | Version |
 |---|---|
-| `seglc` | 0.14.0 |
+| `seglc` | 0.15.0 |
 | `rustc` and `cargo` | 1.101.0, pinned in `rust-toolchain.toml` |
 | Machine-code generator | Cranelift 0.139.1 |
 | Linker for Segl programs | GNU ld 2.42, found as `ld` in `PATH` |
@@ -34,7 +34,7 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tests/projects` folders, with 78 `.segl` files | 34 | 34 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
-| `tools/segl-compiler/tests/io.rs` | 18 | 18 |
+| `tools/segl-compiler/tests/io.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/loader.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/native.rs` | 16 | 16 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
@@ -45,7 +45,7 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/secret.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/suite.rs` | 19 | 19 |
 | `tools/segl-compiler/tests/tasks.rs` | 11 | 11 |
-| `tools/segl-compiler/tests/libraries.rs` | 16 | 16 |
+| `tools/segl-compiler/tests/libraries.rs` | 17 | 17 |
 
 All 158 Rust tests passed. None was ignored. One test in `io.rs` only serves as a child process for the others.
 
@@ -62,6 +62,7 @@ All 158 Rust tests passed. None was ignored. One test in `io.rs` only serves as 
 | `examples/first_program` | 2 passed | 2 passed |
 | `examples/notes` | 2 passed | 2 passed |
 | `examples/step_counter` | 3 passed | 3 passed |
+| `examples/text_tools` | 2 passed | 2 passed |
 | `examples/two_tasks` | 2 passed | 2 passed |
 | `examples/porting/c/sum_list` | 1 passed | 1 passed |
 | `examples/porting/cmake/clamp` | 1 passed | 1 passed |
@@ -75,7 +76,7 @@ All 158 Rust tests passed. None was ignored. One test in `io.rs` only serves as 
 | `examples/porting/opencv/grey_image` | 1 passed | 1 passed |
 | `examples/porting/python/clamp` | 1 passed | 1 passed |
 
-No example needs an unsupported feature. `examples/first_program`, `examples/notes` and `examples/two_tasks` are programs. The others are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
+No example needs an unsupported feature. `examples/notes` needs the test build of `seglc` and the signed `Text_Tools` library, so `tests/libraries.rs` runs it. `examples/first_program`, `examples/notes` and `examples/two_tasks` are programs. The others are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
 
 ## Programs in test containers
 
@@ -155,7 +156,6 @@ On a computer that does not allow the sandbox, these tests check only the refusa
 - Four tasks use the broker at the same time (`T46-1`).
 - Without a broker, and when a stand-in broker stops or answers wrongly, calls give `Unavailable`.
 - The same tests pass in the interpreter and as native code (`T48-1`).
-- `examples/notes` runs with the stored test policy and writes its report.
 
 ## Secrets
 
@@ -193,6 +193,8 @@ On a computer that does not allow the sandbox, these tests check only the refusa
 | LIB-17 | `use` in a normal build of `seglc` | Refused with a message about release signatures | Refused with a message about release signatures |
 
 `LIB-3` replaces the file after `seglc` has read it and before it verifies the bytes. A replacement during the read itself was not tested. `LIB-2` uses a container with purpose `release` that carries a test signature, because release signatures do not exist.
+
+The same file packs `examples/text_tools`, signs it with `test-b`, builds `examples/notes` with the stored `segl.lock` and test policy, and starts the result.
 
 ## Supported
 
