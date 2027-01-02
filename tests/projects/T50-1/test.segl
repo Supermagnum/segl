@@ -1,0 +1,46 @@
+container body Test
+
+   channel C: Secret<String> capacity 2
+
+   fn got(r: Result<Secret<String>, Io_Error>) -> Secret<String> is
+      match r is
+         when Ok(s) => return s
+         when Err(_) =>
+            assert(false)
+            return Secret.new(String.new())
+      end
+   end
+   fn code(r: Result<Secret<String>, Io_Error>) -> Io_Error is
+      match r is
+         when Ok(_) =>
+            assert(false)
+            return Failed
+         when Err(e) => return e
+      end
+   end
+
+   fn main() -> Result<(), Io_Error> is
+      match Console.read_secret(10, 1s) is
+         when Ok(_) => return Err(Failed)
+         when Err(_) => ()
+      end
+      let _ := C.send(Secret.new(String.from("left")), 1s)
+      return Ok(())
+   end
+
+   test "a secret line" is
+      assert(Console.test_input("hunter2\nlonger line\n\nlast").is_ok())
+      let s := got(Console.read_secret(20, 1s))
+      assert(s == Secret.new(String.from("hunter2")))
+      assert(C.send(s, 1s).is_ok())
+      match C.receive(1s) is
+         when Ok(t) => assert(t == Secret.new(String.from("hunter2")))
+         when Err(_) => assert(false)
+      end
+      assert(code(Console.read_secret(3, 1s)) == Too_Large)
+      assert(got(Console.read_secret(3, 1s)) == Secret.new(String.new()))
+      assert(got(Console.read_secret(9, 1s)) == Secret.new(String.from("last")))
+      assert(code(Console.read_secret(9, 1s)) == End_Of_Input)
+      assert(code(Console.read_secret(65537, 1s)) == Too_Large)
+   end
+end

@@ -1,0 +1,7 @@
+container body Test
+
+   fn main() is
+      let s := Secret.new(String.from("x"))
+      let _ := Console.write(s, 1s)
+   end
+end

@@ -18,6 +18,10 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
     if !permissions_ok(ps) || (!ps.is_empty() && prog.kind != Kind::Program) {
         bad("malformed permissions", Pos { line: 1, column: 1 });
     }
+    if let Some(p) = prog.secrets_ok() {
+        bad("malformed secret type", p);
+    }
+    let secrets = prog.needs_secret();
     for o in &prog.shared.objects {
         let ok = ty_ok(prog, &o.ty)
             && !o.ty.tracks()
@@ -100,6 +104,11 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
         }
         for b in &f.blocks {
             for (n, i) in b.insts.iter().enumerate() {
+                if secrets {
+                    if let Err(m) = prog.keeps_secrets(f, &i.kind) {
+                        c.errs.push((m, i.pos));
+                    }
+                }
                 match &i.kind {
                     InstKind::CheckBounds { idx, place } => {
                         if let Some(Inst {
@@ -509,7 +518,7 @@ impl C<'_> {
                                 )?;
                                 ts == op.params()
                                     && matches!(&d, Ty::Result(a, e)
-                                        if **a == op.result() && self.prog.is_io_error(e))
+                                        if self.prog.io_result(*op, a) && self.prog.is_io_error(e))
                             }
                             Sys::Tick => ts == [i.clone(), du] && d == i,
                             Sys::Send(c) => {

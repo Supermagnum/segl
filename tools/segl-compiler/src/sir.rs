@@ -452,10 +452,11 @@ pub enum IoOp {
     TestInput,
     TestOutput,
     TestFile,
+    ReadSecret,
 }
 
 impl IoOp {
-    pub const ALL: [IoOp; 8] = [
+    pub const ALL: [IoOp; 9] = [
         IoOp::Write,
         IoOp::ReadLine,
         IoOp::Read,
@@ -464,6 +465,7 @@ impl IoOp {
         IoOp::TestInput,
         IoOp::TestOutput,
         IoOp::TestFile,
+        IoOp::ReadSecret,
     ];
     /// Module and function.
     pub fn name(self) -> (&'static str, &'static str) {
@@ -476,17 +478,22 @@ impl IoOp {
             ("Console", "test_input"),
             ("Console", "test_output"),
             ("Storage", "test_file"),
+            ("Console", "read_secret"),
         ][self as usize]
     }
-    /// The operation number of `J42`. Test calls follow after 5.
+    /// The operation number of `J42`. Test calls follow after 6.
     pub fn code(self) -> u8 {
-        self as u8 + 1
+        match self {
+            IoOp::ReadSecret => 6,
+            IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => self as u8 + 2,
+            _ => self as u8 + 1,
+        }
     }
     /// The permission needed, or `None` for a test call.
     pub fn permission(self) -> Option<&'static str> {
         match self {
             IoOp::Write => Some("console.write"),
-            IoOp::ReadLine => Some("console.read"),
+            IoOp::ReadLine | IoOp::ReadSecret => Some("console.read"),
             IoOp::Read => Some("storage.read"),
             IoOp::Create | IoOp::Replace => Some("storage.write"),
             _ => None,
@@ -500,7 +507,7 @@ impl IoOp {
         let (t, n, d) = (Ty::Str, Ty::Int(IntK::Usize), Ty::Int(IntK::Dur));
         match self {
             IoOp::Write => vec![t, d],
-            IoOp::ReadLine => vec![n, d],
+            IoOp::ReadLine | IoOp::ReadSecret => vec![n, d],
             IoOp::Read => vec![t, n, d],
             IoOp::Create | IoOp::Replace => vec![t.clone(), t, d],
             IoOp::TestInput => vec![t],
@@ -509,8 +516,9 @@ impl IoOp {
         }
     }
     pub fn gives_text(self) -> bool {
-        matches!(self, IoOp::ReadLine | IoOp::Read | IoOp::TestOutput)
+        matches!(self, IoOp::ReadLine | IoOp::ReadSecret | IoOp::Read | IoOp::TestOutput)
     }
+    /// The result as the runtime gives it. `Program::io_result` wraps a secret.
     pub fn result(self) -> Ty {
         if self.gives_text() {
             Ty::String
@@ -520,7 +528,85 @@ impl IoOp {
     }
 }
 
+/// Name of the one field of a `Secret<T>` in SIR. Source code cannot write it.
+pub const SECRET: &str = "<secret>";
+
 impl Program {
+    /// The content type when `t` is a `Secret<T>`.
+    pub fn secret(&self, t: &Ty) -> Option<&Ty> {
+        let Ty::Def(d) = t else { return None };
+        let d = self.defs.get(*d)?;
+        match &d.kind {
+            DefKind::Record { fields, .. }
+                if fields.len() == 1 && fields[0].0 == SECRET && d.name.starts_with("Secret<") =>
+            {
+                Some(&fields[0].1)
+            }
+            _ => None,
+        }
+    }
+    /// Whether a value of this type is, holds or points to a secret.
+    pub fn holds_secret(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Def(d) => {
+                self.secret(t).is_some()
+                    || match self.defs.get(*d).map(|d| &d.kind) {
+                        Some(DefKind::Record { fields, .. }) => {
+                            fields.iter().any(|f| self.holds_secret(&f.1))
+                        }
+                        Some(DefKind::Enum { variants }) => {
+                            variants.iter().any(|v| v.1.iter().any(|f| self.holds_secret(f)))
+                        }
+                        _ => false,
+                    }
+            }
+            Ty::Vec(e) | Ty::Ref(_, e) | Ty::Slice(e) | Ty::SliceMut(e) => self.holds_secret(e),
+            _ => t.parts().iter().any(|p| self.holds_secret(p)),
+        }
+    }
+    /// Whether `t` may be the content of a secret (`M35`).
+    pub fn secret_ok(&self, t: &Ty) -> bool {
+        let plain = |t: &Ty| *t == Ty::Bool || self.number(t).is_some();
+        match t {
+            Ty::String => true,
+            Ty::Array(e, _) | Ty::Vec(e) => plain(e),
+            _ => plain(t),
+        }
+    }
+    /// Whether the definition follows `M16` and `M35`.
+    pub fn secrets_ok(&self) -> Option<Pos> {
+        (0..self.defs.len()).find_map(|i| {
+            let d = &self.defs[i];
+            let t = Ty::Def(i);
+            let bad = match self.secret(&t) {
+                Some(x) => {
+                    d.copy
+                        || !self.secret_ok(x)
+                        || matches!(d.kind, DefKind::Record { invariant: Some(_), .. })
+                }
+                None => d.copy && self.holds_secret(&t),
+            };
+            bad.then_some(d.pos)
+        })
+    }
+    /// Whether the place reaches into a secret.
+    pub fn opens_secret(&self, f: &Function, p: &Place) -> bool {
+        (0..p.proj.len()).any(|i| {
+            let q = Place { slot: p.slot, proj: p.proj[..i].to_vec() };
+            self.place_ty(f, &q).is_some_and(|t| self.secret(&t).is_some())
+        })
+    }
+    pub fn needs_secret(&self) -> bool {
+        (0..self.defs.len()).any(|i| self.secret(&Ty::Def(i)).is_some())
+    }
+    /// Whether `t` is the right result for `op`.
+    pub fn io_result(&self, op: IoOp, t: &Ty) -> bool {
+        if op == IoOp::ReadSecret {
+            self.secret(t) == Some(&Ty::String)
+        } else {
+            *t == op.result()
+        }
+    }
     /// Whether `Io_Error` is this type.
     pub fn is_io_error(&self, t: &Ty) -> bool {
         matches!(t, Ty::Def(d) if self.defs.get(*d).is_some_and(|d| d.name == "Io_Error" && d.copy))
@@ -552,6 +638,74 @@ impl Program {
             .flat_map(|f| &f.blocks)
             .flat_map(|b| &b.insts)
             .any(|i| matches!(&i.kind, InstKind::Call { callee, .. } if want(callee)))
+    }
+    /// Whether `k` keeps to the rules for secrets (`M16`, `M20`, `M21`, `M37`).
+    pub fn keeps_secrets(&self, f: &Function, k: &InstKind) -> Result<(), &'static str> {
+        let ty = |o: &Op| o.place().and_then(|p| self.place_ty(f, p));
+        let places = k.ops().into_iter().filter_map(|o| o.place());
+        if places.chain(k.dst()).chain(k.inspected()).any(|p| self.opens_secret(f, p)) {
+            return Err("access to the content of a secret");
+        }
+        let taken: Vec<&Op> = match k {
+            InstKind::Assign { src, .. } | InstKind::Return(src) => vec![src],
+            InstKind::Make { fields, .. } => fields.iter().collect(),
+            InstKind::Call { args, .. } => args.iter().collect(),
+            InstKind::Cmp { .. } => vec![],
+            _ => {
+                if k.ops().into_iter().any(|o| ty(o).is_some_and(|t| self.owns_secret(&t))) {
+                    return Err("bad use of a secret");
+                }
+                vec![]
+            }
+        };
+        if taken.iter().any(|o| matches!(o, Op::Load(_)) && ty(o).is_some_and(|t| self.owns_secret(&t))) {
+            return Err("copy of a secret");
+        }
+        match k {
+            InstKind::Make { dst, fields, .. } => {
+                if let Some(x) = self.place_ty(f, dst).as_ref().and_then(|t| self.secret(t)) {
+                    let named = |o: &Op| o.place().is_some_and(|p| !f.slots[p.slot].temp);
+                    if self.is_copy(x) && fields.iter().any(named) {
+                        return Err("secret made from a named Copy variable");
+                    }
+                }
+            }
+            InstKind::Cmp { op, a, b, .. } => {
+                let (x, y) = (ty(a), ty(b));
+                let any = [&x, &y].iter().any(|t| t.as_ref().is_some_and(|t| self.holds_secret(t)));
+                let ok = x == y
+                    && x.as_ref().is_some_and(|t| self.secret(t).is_some())
+                    && matches!(op, Cmp::Eq | Cmp::Ne);
+                if any && !ok {
+                    return Err("bad comparison of a secret");
+                }
+            }
+            InstKind::Call { dst, callee, args } => {
+                let shown = match callee {
+                    Callee::Sys(Sys::Io(..)) => &args[..],
+                    Callee::Builtin(Builtin::StrPush | Builtin::StrPushInt | Builtin::StrByte) => &args[..],
+                    _ => &[][..],
+                };
+                if shown.iter().any(|o| ty(o).is_some_and(|t| self.holds_secret(&t))) {
+                    return Err("secret passed to output");
+                }
+                if let Callee::Sys(Sys::Io(op, _)) = callee {
+                    let ok = matches!(self.place_ty(f, dst), Some(Ty::Result(a, _)) if self.io_result(*op, &a));
+                    if !ok {
+                        return Err("bad result of an io call");
+                    }
+                }
+            }
+            InstKind::Convert { a, .. } if ty(a).is_some_and(|t| self.holds_secret(&t)) => {
+                return Err("conversion of a secret");
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    /// Whether a value of this type owns a secret.
+    pub fn owns_secret(&self, t: &Ty) -> bool {
+        !matches!(t, Ty::Ref(..) | Ty::Slice(_) | Ty::SliceMut(_)) && self.holds_secret(t)
     }
     /// Whether the program uses `Console` or `Storage`.
     pub fn needs_io(&self) -> bool {
@@ -718,13 +872,14 @@ impl Program {
             | Ty::Float(_)
             | Ty::Ref(false, _)
             | Ty::Slice(_) => true,
-            Ty::Def(d) => self.defs.get(*d).is_some_and(|d| d.copy),
+            Ty::Def(d) => self.defs.get(*d).is_some_and(|d| d.copy) && self.secret(t).is_none(),
             _ => false,
         }
     }
     pub fn needs_drop(&self, t: &Ty) -> bool {
         match t {
             Ty::Vec(_) | Ty::String => true,
+            Ty::Def(_) if self.secret(t).is_some() => true,
             Ty::Def(d) => match self.defs.get(*d).map(|d| &d.kind) {
                 Some(DefKind::Record { fields, .. }) => {
                     fields.iter().any(|f| self.needs_drop(&f.1))

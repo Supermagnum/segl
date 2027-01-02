@@ -68,4 +68,11 @@ fn main() {
     build("segl_rt_broker_count.o", &["io", "count"]);
     build("segl_rt_io.o", &["tasks", "io"]);
     build("segl_rt_io_count.o", &["tasks", "io", "count"]);
+    // The same three versions for programs with secrets (`M38`).
+    build("segl_rt_secret.o", &["secret", "text"]);
+    build("segl_rt_secret_count.o", &["secret", "text", "count"]);
+    build("segl_rt_secret_broker.o", &["secret", "io"]);
+    build("segl_rt_secret_broker_count.o", &["secret", "io", "count"]);
+    build("segl_rt_secret_io.o", &["secret", "tasks", "io"]);
+    build("segl_rt_secret_io_count.o", &["secret", "tasks", "io", "count"]);
 }

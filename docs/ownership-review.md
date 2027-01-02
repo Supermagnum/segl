@@ -102,9 +102,9 @@ Array and slice access is always checked.
 
 `Secret<T>` is wiped when dropped, doesn't implement `Copy` or any printing trait, and compares in constant time.
 
-- Enforced by: None. `Cx::named` in `check.rs` and `L::static_call` in `lower.rs` refuse `Secret` as not supported yet.
-- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused. `M8-1` and `M8-2` are not stored.
-- Known weakness: Not implemented. `E0304` is never produced.
+- Enforced by: `Cx::secret_of` in `check.rs` makes a type that is never `Copy`. `L::can_eq` in `lower.rs` allows only `==` and `!=`. `C::drop_body`, `C::carry` and `C::eq_call` in `codegen.rs` call `segl_rt_wipe`, `segl_rt_move` and `segl_rt_same` in `tools/segl-rt/src/sys.rs`. `M::free` and `same_secret` in `interp.rs` do the same in the interpreter.
+- Tests: `M8-1`, `M8-2`, `M37-1`, `M37-2`, `M38-1` and `tests/secret.rs`.
+- Known weakness: The comparison is a fixed assembly loop, but its timing was not measured. Unequal lengths answer at once (`M37`). Copies can remain in registers and spill slots (`M41`). The interpreter gives no promise about timing or about every copy.
 
 ### M9
 
@@ -166,9 +166,9 @@ A record or enum may be compared with `==` or `!=` when every field can be compa
 
 `Secret<T>` is never `Copy`. Rule `M8` still applies.
 
-- Enforced by: None. `Cx::named` in `check.rs` and `L::static_call` in `lower.rs` refuse `Secret` as not supported yet.
-- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused. `M16-1` is not stored.
-- Known weakness: Not implemented. `E0304` is never produced.
+- Enforced by: `Program::is_copy` in `sir.rs` and the refusal of `impl` in `check.rs`. `Program::keeps_secrets` is used by `sircheck.rs` and `own.rs`. `secret_types` and `V::guard` in `recheck.rs` check it again.
+- Tests: `M16-1`, `all_checks_guard_secrets` and `m35_to_m39_misuse_is_refused` in `tests/secret.rs`.
+- Known weakness: `sircheck.rs` and `own.rs` share one helper. Only `recheck.rs` is separate.
 
 ### M17
 
@@ -198,17 +198,17 @@ A task `stack` value is a size in bytes.
 
 `Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` can use it.
 
-- Enforced by: None. `Cx::named` in `check.rs` and `L::static_call` in `lower.rs` refuse `Secret` as not supported yet.
-- Tests: `unsupported_features_say_so_with_a_position` in `tests/suite.rs`, which only shows that the feature is refused. `M20-1` is not stored.
-- Known weakness: Not implemented. `E0304` is never produced.
+- Enforced by: `L::secret_new` and `L::reads_var` in `lower.rs`. The content has a field name that source code cannot write. `Program::keeps_secrets` and `V::guard` refuse any access to it in SIR.
+- Tests: `M20-1`, `M35-1`, `M35-2`, `M36-1`, `Y2-1` and `tests/secret.rs`.
+- Known weakness: A call such as `Secret.new(same(x))` is allowed, and plain copies made before the call can remain. Both SIR checks only see a named variable that is passed directly.
 
 ### M21
 
-`Secret<T>` can never be shown, written to storage or turned into text (`E0305`).
+`Secret<T>`, and any value that holds one, can never be shown on the console, written to storage or turned into text (`E0305`).
 
-- Enforced by: None. `Secret` is refused as not supported yet. `L::push_text` in `lower.rs` accepts only integers, `bool` and `str`, and the calls of `Console` and `Storage` accept only `str`.
-- Tests: `M21-1` shows that there is no `Display` trait. `M8-1` is not stored.
-- Known weakness: `E0305` is never produced.
+- Enforced by: `L::no_secret` and `L::not_secret` in `lower.rs`. `Program::keeps_secrets` and `V::guard` refuse such arguments in SIR.
+- Tests: `M8-1`, `M21-1`, `M39-1` and `tests/secret.rs`.
+- Known weakness: `L::no_secret` needs to find the type of the argument. Where it cannot, the argument is still refused, but with another code.
 
 ### M22
 
@@ -303,3 +303,5 @@ If the compiler cannot prove that a use is safe under `M1` to `M31`, it refuses 
 `M33` (`str` as a shared reference) is enforced through `Ty::tracks` in `sir.rs`. `M34` (`self` by value) is enforced in `Cx::signature` and `L::method`, with tests `M34-1` to `M34-15`.
 
 `P3`, `P16`, `P20` and `P23` keep shared data apart. `Cx::add_object` and `Cx::add_channel` in `conc.rs` refuse references in shared values and references returned from a protected object. `Cx::check_effects` refuses waits under a lock. `send` takes its value like any call argument, so `own.rs` records the move. `shared` and `V::inst` in `recheck.rs` check the same points again, and `tests/tasks.rs` holds faulty SIR for them. Known weakness: the locks and channels in `tools/segl-rt/src/sync.rs` and `sys.rs` are outside both checks, and native programs with tasks do not count leaks.
+
+`M35` to `M41` and `F5` add detail for `Secret<T>`. `seglc` overwrites memory through a call into the runtime, which is compiled separately, so Cranelift cannot see into it or remove the call. Inside the runtime the overwriting is an assembly instruction that the Rust compiler must keep. `tests/secret.rs` searches the memory of a running program for leftovers. Known weakness: the overwriting at the end of the process (`F5`) is only run, and its result is not inspected. Another running task can write again during it.

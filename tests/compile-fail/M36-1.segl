@@ -1,0 +1,9 @@
+-- test: M36-1
+-- expect: compile-fail
+-- error: E0304 at 7:29
+container body Test
+
+   fn f(x: i32) is
+      let s := Secret.new(x + 1)
+   end
+end

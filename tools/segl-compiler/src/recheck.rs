@@ -13,6 +13,67 @@ const STALE: &str = "a reference is used after its value ended";
 const COPY: &str = "an owned value is copied";
 const ORDER: &str = "an operation has no check before it";
 const BAD: &str = "malformed SIR";
+const LEAKS: &str = "a secret is exposed or misused";
+
+/// The content type of a secret. Found here without the helpers of the first check.
+fn inner<'a>(prog: &'a Program, t: &Ty) -> Option<&'a Ty> {
+    let Ty::Def(d) = t else { return None };
+    let Def { name, kind, .. } = prog.defs.get(*d)?;
+    let DefKind::Record { fields, .. } = kind else { return None };
+    let f = fields.first()?;
+    (name.starts_with("Secret<") && f.0 == SECRET).then_some(&f.1)
+}
+
+/// Whether a secret lies inside `t`. `through` follows references.
+fn sealed(prog: &Program, t: &Ty, through: bool) -> bool {
+    let go = |t: &Ty| sealed(prog, t, through);
+    match t {
+        Ty::Def(d) => {
+            inner(prog, t).is_some()
+                || match prog.defs.get(*d).map(|d| &d.kind) {
+                    Some(DefKind::Record { fields, .. }) => fields.iter().any(|f| go(&f.1)),
+                    Some(DefKind::Enum { variants }) => variants.iter().any(|v| v.1.iter().any(go)),
+                    Some(DefKind::Range { .. } | DefKind::New { .. }) | None => false,
+                }
+        }
+        Ty::Tuple(ts) => ts.iter().any(go),
+        Ty::Array(e, _) | Ty::Option(e) | Ty::Vec(e) => go(e),
+        Ty::Result(a, b) => go(a) || go(b),
+        Ty::Ref(_, e) | Ty::Slice(e) | Ty::SliceMut(e) => through && go(e),
+        Ty::Unit | Ty::Bool | Ty::Int(_) | Ty::Float(_) | Ty::Str | Ty::String | Ty::RangeError | Ty::Unknown => false,
+    }
+}
+
+fn secret_types(prog: &Program) -> Result<(), (&'static str, Pos)> {
+    let plain = |t: &Ty| match t {
+        Ty::Bool => true,
+        Ty::Int(k) => !matches!(k, IntK::Dur | IntK::Inst),
+        Ty::Def(d) => matches!(
+            prog.defs.get(*d).map(|d| &d.kind),
+            Some(DefKind::Range { .. } | DefKind::New { .. })
+        ),
+        Ty::Unit | Ty::Float(_) | Ty::Tuple(_) | Ty::Array(..) | Ty::Slice(_) | Ty::SliceMut(_)
+        | Ty::Option(_) | Ty::Result(..) | Ty::Ref(..) | Ty::Vec(_) | Ty::Str | Ty::String
+        | Ty::RangeError | Ty::Unknown => false,
+    };
+    for (i, d) in prog.defs.iter().enumerate() {
+        let t = Ty::Def(i);
+        let ok = match inner(prog, &t) {
+            Some(x) => {
+                !d.copy
+                    && matches!(&d.kind, DefKind::Record { fields, invariant: None } if fields.len() == 1)
+                    && match x {
+                        Ty::String => true,
+                        Ty::Array(e, _) | Ty::Vec(e) => plain(e),
+                        x => plain(x),
+                    }
+            }
+            None => !(d.copy && sealed(prog, &t, false)),
+        };
+        must(ok, LEAKS).map_err(|m| (m, d.pos))?;
+    }
+    Ok(())
+}
 
 type R<T> = Result<T, &'static str>;
 
@@ -50,6 +111,7 @@ pub fn recheck(prog: &Program) -> Result<(), Vec<Error>> {
 
 /// Each shared value has one owner, and nothing waits while a lock is held.
 fn shared(prog: &Program) -> Result<(), (&'static str, Pos)> {
+    secret_types(prog)?;
     let mut seen = BTreeSet::new();
     let mut todo = Vec::new();
     for o in &prog.shared.objects {
@@ -244,12 +306,18 @@ fn function(prog: &Program, f: &Function) -> Result<(), (&'static str, Pos)> {
     if f.blocks.is_empty() || f.params > f.slots.len() {
         return Err(at(BAD));
     }
+    let secrets = (0..prog.defs.len()).any(|i| inner(prog, &Ty::Def(i)).is_some());
     let mut v = V {
         prog,
         f,
         owns: f.slots.iter().map(|s| prog.needs_drop(&s.ty)).collect(),
         strict: false,
     };
+    if secrets {
+        for i in f.blocks.iter().flat_map(|b| &b.insts) {
+            v.guard(&i.kind).map_err(|m| (m, i.pos))?;
+        }
+    }
     let mut st = St {
         slot: vec![GONE; f.slots.len()],
         parts: BTreeMap::new(),
@@ -308,6 +376,66 @@ fn function(prog: &Program, f: &Function) -> Result<(), (&'static str, Pos)> {
 }
 
 impl V<'_> {
+    /// Rules for secrets that hold whatever path is taken.
+    fn guard(&self, k: &InstKind) -> R<()> {
+        let prog = self.prog;
+        let closed = |p: &Place| -> R<()> {
+            let mut q = Place::new(p.slot);
+            for x in &p.proj {
+                must(inner(prog, &self.ty(&q)?).is_none(), LEAKS)?;
+                q.proj.push(*x);
+            }
+            Ok(())
+        };
+        for p in k.dst().into_iter().chain(k.inspected()).chain(k.ops().into_iter().filter_map(Op::place)) {
+            closed(p)?;
+        }
+        let moved = |o: &Op| -> R<()> {
+            must(!(matches!(o, Op::Load(_)) && sealed(prog, &self.op_ty(o)?, false)), COPY)
+        };
+        match k {
+            InstKind::Assign { src, .. } | InstKind::Return(src) => moved(src),
+            InstKind::Make { dst, fields, .. } => {
+                fields.iter().try_for_each(moved)?;
+                if let Some(x) = inner(prog, &self.ty(dst)?) {
+                    for o in fields {
+                        if let Some(p) = o.place() {
+                            let copied = !matches!(x, Ty::String | Ty::Vec(_) | Ty::Array(..));
+                            must(!copied || self.f.slots[p.slot].temp, LEAKS)?;
+                        }
+                    }
+                }
+                Ok(())
+            }
+            InstKind::Cmp { op, a, b, .. } => {
+                let (x, y) = (self.op_ty(a)?, self.op_ty(b)?);
+                if sealed(prog, &x, true) || sealed(prog, &y, true) {
+                    must(x == y && inner(prog, &x).is_some(), LEAKS)?;
+                    must(matches!(op, Cmp::Eq | Cmp::Ne), LEAKS)?;
+                }
+                Ok(())
+            }
+            InstKind::Convert { a, .. } => must(!sealed(prog, &self.op_ty(a)?, true), LEAKS),
+            InstKind::Call { callee, args, .. } => {
+                args.iter().try_for_each(moved)?;
+                let out = matches!(
+                    callee,
+                    Callee::Sys(Sys::Io(..))
+                        | Callee::Builtin(Builtin::StrPush | Builtin::StrPushInt | Builtin::StrByte)
+                );
+                for o in args {
+                    must(!(out && sealed(prog, &self.op_ty(o)?, true)), LEAKS)?;
+                }
+                Ok(())
+            }
+            InstKind::Borrow { .. } | InstKind::Slice { .. } | InstKind::Len { .. } | InstKind::IsVariant { .. } | InstKind::Arith { .. } | InstKind::Float { .. } | InstKind::Not { .. } | InstKind::Drop { .. } | InstKind::End { .. } | InstKind::CheckRange { .. } | InstKind::CheckOverflow { .. } | InstKind::CheckDivZero { .. } | InstKind::CheckBounds { .. } | InstKind::Check { .. } | InstKind::Branch { .. } | InstKind::Jump(_) | InstKind::Fault(_) => {
+                for o in k.ops() {
+                    must(!sealed(prog, &self.op_ty(o)?, false), LEAKS)?;
+                }
+                Ok(())
+            }
+        }
+    }
     fn need(&self, ok: bool, m: &'static str) -> R<()> {
         must(ok || !self.strict, m)
     }
@@ -726,7 +854,7 @@ impl V<'_> {
                     Callee::Sys(Sys::Io(op, area)) => {
                         let want = match op {
                             IoOp::Write => "console.write",
-                            IoOp::ReadLine => "console.read",
+                            IoOp::ReadLine | IoOp::ReadSecret => "console.read",
                             IoOp::Read => "storage.read",
                             IoOp::Create | IoOp::Replace => "storage.write",
                             IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => "",
@@ -747,7 +875,11 @@ impl V<'_> {
                             return Err(BAD);
                         };
                         let text = matches!(op, IoOp::ReadLine | IoOp::Read | IoOp::TestOutput);
-                        must(*a == if text { Ty::String } else { Ty::Unit }, BAD)?;
+                        if *op == IoOp::ReadSecret {
+                            must(inner(self.prog, &a) == Some(&Ty::String), LEAKS)?;
+                        } else {
+                            must(*a == if text { Ty::String } else { Ty::Unit }, BAD)?;
+                        }
                         None
                     }
                     Callee::Sys(Sys::Now) => {

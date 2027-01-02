@@ -1,0 +1,10 @@
+-- test: M35-2
+-- expect: compile-fail
+-- error: E0101 at 8:16
+container body Test
+
+   fn f(s: Secret<String>) is
+
+      let n := s.len()
+   end
+end

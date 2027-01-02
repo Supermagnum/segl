@@ -439,7 +439,7 @@ fn br8_damaged_requests() {
     for (at, v) in [
         (0, b'X'),
         (4, 0),
-        (4, 6),
+        (4, 7),
         (5, 1),
         (8, 65),
         (11, 5),
@@ -873,4 +873,122 @@ fn br16_refused_requests_count() {
     assert_eq!(d.b.used.requests, MAX_REQUESTS);
     assert_eq!(d.st(&show(b"x")), LIMIT);
     assert_eq!(d.st(&line(5)), LIMIT);
+}
+
+fn secret(limit: u32, wait: u64) -> Vec<u8> {
+    let mut r = req(6, "", b"", b"", limit);
+    r[24..32].copy_from_slice(&wait.to_le_bytes());
+    r
+}
+
+fn echo(fd: i32) -> bool {
+    sys::terminal(fd).unwrap().echo()
+}
+
+fn until_hidden(fd: i32) {
+    for _ in 0..5000 {
+        if !echo(fd) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    panic!("echo stayed on");
+}
+
+fn on(fd: i32) -> sys::Opts {
+    sys::Opts { console: Some((fd, fd)), ..Default::default() }
+}
+
+#[test]
+fn br17_secret_line_is_not_shown() {
+    use std::os::fd::AsRawFd;
+    let _one = one();
+    let g = [grant("console.read", None)];
+    let mut d = Direct::new(&[grant("console.write", None)], b"x\n");
+    assert_eq!(d.st(&secret(10, SEC)), DENIED);
+    let mut d = Direct::new(&g, b"one\r\ntoo long\n\xff\nlast");
+    assert_eq!(d.ask(&secret(10, SEC)), (OK, b"one".to_vec()));
+    assert_eq!(d.st(&secret(3, SEC)), TOO_LARGE);
+    assert_eq!(d.st(&secret(10, SEC)), INVALID_TEXT);
+    assert_eq!(d.ask(&secret(10, SEC)), (OK, b"last".to_vec()));
+    assert_eq!(d.st(&secret(10, SEC)), END_OF_INPUT);
+    assert!(d.b.kept().is_empty());
+    for bad in [secret(MAX_LINE as u32 + 1, SEC), req(6, "a", b"", b"", 1), req(6, "", b"", b"x", 1)] {
+        assert!(Head::parse(bad[..32].try_into().unwrap()).is_none());
+    }
+    sandbox("br17", || {
+        let (m, s) = sys::pty().unwrap();
+        let (m, s) = (m.as_raw_fd(), s.as_raw_fd());
+        let before = sys::terminal(s).unwrap();
+        assert!(before.echo());
+        let typist = std::thread::spawn(move || {
+            until_hidden(s);
+            sys::write_some(m, b"hidden\n").unwrap();
+        });
+        let r = go(&asker(&secret(20, 10 * SEC)), &g, None, on(s));
+        typist.join().unwrap();
+        assert_eq!(r, Ok(Outcome::Exit(0)));
+        assert_eq!(sys::terminal(s).unwrap(), before);
+        let soon = std::time::Instant::now() + std::time::Duration::from_millis(50);
+        assert!(!sys::ready(m, false, soon), "the terminal echoed");
+    });
+}
+
+#[test]
+fn br18_terminal_is_restored() {
+    use std::os::fd::AsRawFd;
+    let _one = one();
+    let g = [grant("console.read", None)];
+    // A timeout drops what was typed.
+    let (m, s) = sys::pty().unwrap();
+    let plan = connect(&g, &[]).unwrap().unwrap();
+    let mut b = Broker::new(plan, s.try_clone().unwrap().into(), m.try_clone().unwrap().into());
+    let r = secret(20, SEC / 5);
+    let h = Head::parse(r[..32].try_into().unwrap()).unwrap();
+    let fd = s.as_raw_fd();
+    let typist = std::thread::spawn(move || {
+        until_hidden(fd);
+        sys::write_some(m.as_raw_fd(), b"half").unwrap();
+        m
+    });
+    assert_eq!(b.answer(&h, &[]).0, TIMEOUT);
+    let _m = typist.join().unwrap();
+    assert!(echo(fd) && b.kept().is_empty());
+
+    sandbox("br18", || {
+        let (_m, s) = sys::pty().unwrap();
+        let s = s.as_raw_fd();
+        let before = sys::terminal(s).unwrap();
+        let r = go(&asker(&secret(20, SEC / 10)), &g, None, on(s));
+        assert_eq!(r, Ok(Outcome::Exit(TIMEOUT as u8)));
+        assert_eq!(sys::terminal(s).unwrap(), before);
+
+        // The program ends while the broker waits.
+        let mut p = asker(&secret(20, 60 * SEC));
+        let at = p.windows(3).position(|w| w == [0x48, 0x81, 0xec]).unwrap();
+        // A pause, then exit.
+        let quit = [&[0xb9, 0, 0, 0, 0x20, 0xff, 0xc9, 0x75, 0xfc][..], &[0x31, 0xff, 0xb8, 231, 0, 0, 0, 0x0f, 0x05]].concat();
+        p[at..at + quit.len()].copy_from_slice(&quit);
+        let t = std::time::Instant::now();
+        assert_eq!(go(&p, &g, None, on(s)), Ok(Outcome::Exit(0)));
+        assert!(t.elapsed().as_secs() < 20);
+        assert_eq!(sys::terminal(s).unwrap(), before);
+
+        // The broker dies while echo is off.
+        let o = sys::Opts { crash: true, ..on(s) };
+        assert_eq!(go(&asker(&secret(20, 10 * SEC)), &g, None, o), Ok(Outcome::Exit(99)));
+        assert_eq!(sys::terminal(s).unwrap(), before);
+    });
+}
+
+#[test]
+fn br19_only_terminal_settings() {
+    let _one = one();
+    sandbox("br19", || {
+        assert_eq!(sys::broker_try(16, [200, 0x5401, 0, 0]) & 0x7f, 31);
+        assert_eq!(sys::broker_try_tty(200, [200, 0x5401, 0, 0]) & 0x7f, 0);
+        assert_eq!(sys::broker_try_tty(200, [200, 0x5402, 0, 0]) & 0x7f, 0);
+        assert_eq!(sys::broker_try_tty(200, [200, 0x5412, 0, 0]) & 0x7f, 31);
+        assert_eq!(sys::broker_try_tty(200, [201, 0x5401, 0, 0]) & 0x7f, 31);
+    });
 }

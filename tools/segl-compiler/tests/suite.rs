@@ -211,8 +211,6 @@ fn unsupported_features_say_so_with_a_position() {
             3,
         ),
         (spec("profile embedded"), "embedded profile", 2),
-        (func("let s := Secret.new(1)"), "Secret", 3),
-        (body("fn f(s: Secret<i32>) is\nend"), "Secret", 2),
         (body("type T is delta 0.5 range 0 .. 10"), "fixed-point", 2),
         (
             body("type T is record layout u8\na: u8 at 0 .. 7\nend"),

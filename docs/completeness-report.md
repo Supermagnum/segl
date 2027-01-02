@@ -127,6 +127,8 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | minor | `J28`, `J50` | Programs without permissions could write any bytes to their output. | Owner decision. | closed | `B82` |
 | minor | `A4`, `A12` | Libraries cannot use `Console` and `Storage`. | Owner decision. | partly closed | `B84` allows it. Not built yet |
 | minor | `T40`, `T42` | No binary files, no listing or deleting, no reading of part of a file, and no way to read a number from text. | Define them when needed. | open | 5.5 |
+| minor | `M20`, `M37` | Without bridges a program can only compare a secret. | Owner decision. | waiting for a decision | `Q67` |
+| minor | `M8`, `M41` | The timing of secret comparison was not measured, and copies can remain in registers and spill slots. | Measurement and human review. | open | `docs/ownership-review.md` |
 
 ## Rules without a test
 
@@ -136,7 +138,8 @@ Section 16.3 tests that are not stored:
 
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
 - `T43-2`: kept inside `tools/segl-compiler/tests/io.rs`, which also covers the other calls of `T43-1`.
-- `M8-1`, `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
+- `M38-2`, `M40-1`: kept inside `tools/segl-compiler/tests/secret.rs`.
+- `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
 - `P13-1`, `P14-1`, `P15-1`, `P34-2`: need services.
 - `A2-1`, `A3-1`, `A4-1`, `D4-1`: need other permissions, bridges or dependencies.
 

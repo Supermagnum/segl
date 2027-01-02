@@ -206,6 +206,8 @@ struct Shared {
     bad: AtomicU32,
     /// Result of a check that only tests make.
     probe: AtomicU32,
+    /// 1 while the broker has changed the terminal (`J55`).
+    hidden: AtomicU32,
 }
 
 struct Plan<'a> {
@@ -235,6 +237,7 @@ pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
         from,
         broker: None,
         gone: Default::default(),
+        tty: None,
     };
     run_linked(program, skip, &w)
 }
@@ -1123,6 +1126,60 @@ pub fn ready(fd: i32, write: bool, end: std::time::Instant) -> bool {
     }
 }
 
+/// The modes of a terminal, as the kernel's `struct termios` of 36 bytes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Terminal([u32; 9]);
+
+const ISIG: u32 = 1;
+const ECHO: u32 = 0x8 | 0x40; // ECHO and ECHONL
+
+impl Terminal {
+    pub fn hidden(&self) -> Terminal {
+        let mut t = *self;
+        t.0[3] &= !(ISIG | ECHO);
+        t
+    }
+    #[cfg(test)]
+    pub fn echo(&self) -> bool {
+        self.0[3] & 0x8 != 0
+    }
+}
+
+/// `None` when `fd` is no terminal.
+pub fn terminal(fd: i32) -> Option<Terminal> {
+    let mut t = Terminal([0; 9]);
+    // SAFETY: TCGETS writes 36 bytes into `t`.
+    (unsafe { sc(16, fd as usize, 0x5401, t.0.as_mut_ptr() as usize, 0, 0) } == 0).then_some(t)
+}
+
+pub fn set_terminal(fd: i32, t: &Terminal) -> bool {
+    // SAFETY: TCSETS reads 36 bytes from `t`.
+    unsafe { sc(16, fd as usize, 0x5402, t.0.as_ptr() as usize, 0, 0) == 0 }
+}
+
+/// Overwrites `b` in a way the compiler keeps.
+pub fn wipe(b: &mut [u8]) {
+    for x in b.iter_mut() {
+        // SAFETY: `x` is a valid, exclusive reference to one byte.
+        unsafe { std::ptr::write_volatile(x, 0) };
+    }
+    std::sync::atomic::compiler_fence(Ordering::SeqCst);
+}
+
+/// Both ends of a new pseudo terminal.
+#[cfg(test)]
+pub fn pty() -> Option<(OwnedFd, OwnedFd)> {
+    let m = owned(open(c"/dev/ptmx", 2 | O_NOCTTY as usize)).ok()?;
+    let (mut off, mut n) = (0i32, 0u32);
+    // SAFETY: TIOCSPTLCK reads and TIOCGPTN writes one 32-bit integer.
+    unsafe {
+        res(sc(16, raw(&m), 0x4004_5431, &mut off as *mut i32 as usize, 0, 0)).ok()?;
+        res(sc(16, raw(&m), 0x8004_5430, &mut n as *mut u32 as usize, 0, 0)).ok()?;
+    }
+    let name = CString::new(format!("/dev/pts/{n}")).ok()?;
+    Some((m, owned(open(&name, 2 | O_NOCTTY as usize)).ok()?))
+}
+
 fn ignore_pipe() -> bool {
     let act = [1usize, 0, 0, 0]; // SIG_IGN
                                  // SAFETY: `act` is a kernel `sigaction` that ignores SIGPIPE.
@@ -1136,6 +1193,8 @@ pub struct Opts {
     pub skip: Option<Layer>,
     #[cfg(test)]
     pub die: bool,
+    #[cfg(test)]
+    pub crash: bool,
     #[cfg(test)]
     pub probe: bool,
     #[cfg(test)]
@@ -1181,6 +1240,7 @@ struct Watch<'a> {
     from: OwnedFd,
     broker: Option<(usize, &'a Shared)>,
     gone: std::cell::Cell<bool>,
+    tty: Option<(i32, Terminal)>,
 }
 
 /// Collects direct output within the limits of `J50`.
@@ -1223,6 +1283,15 @@ impl Direct {
 }
 
 impl Watch<'_> {
+    /// Gives the terminal its modes back when the broker could not (`J55`).
+    fn restore(&self) {
+        if let (Some((_, sh)), Some((fd, t))) = (self.broker, &self.tty) {
+            if sh.hidden.swap(0, Ordering::SeqCst) == 1 {
+                set_terminal(*fd, t);
+            }
+        }
+    }
+
     /// Waits for the program and passes its direct output on, cleaned (`J50`).
     fn wait(&self, pid: usize) -> u32 {
         self.give.borrow_mut().clear();
@@ -1255,6 +1324,7 @@ impl Watch<'_> {
             if let Some((broker, sh)) = self.broker {
                 if !self.gone.get() && wait4(broker, 1).is_some() {
                     self.gone.set(true);
+                    self.restore();
                 }
                 if !killed && sh.bad.load(Ordering::SeqCst) == 1 {
                     call(62, pid, 9, 0);
@@ -1423,7 +1493,12 @@ pub fn run_brokered(
             )
         })
         .collect();
-    let f = filter::broker();
+    let tty = if plan.line { terminal(input.as_raw_fd()) } else { None };
+    let guard = match tty {
+        Some(t) => Some((high(input.as_raw_fd()).ok_or_else(d)?, t)),
+        None => None,
+    };
+    let f = filter::broker(tty.map(|_| input.as_raw_fd() as u32));
     let mut b = crate::broker::Broker::new(plan, input.into(), output.into());
     b.own = None;
     let parent = call(39, 0, 0, 0);
@@ -1474,6 +1549,9 @@ pub fn run_brokered(
             Ok(own) => b.own = Some(Fd(own as i32)),
             Err(l) => fail(l),
         }
+        if let Some(t) = tty {
+            b.share(t, &sh.hidden);
+        }
         sh.state.store(1, Ordering::SeqCst);
         while sh.state.load(Ordering::SeqCst) == 1 {
             std::hint::spin_loop();
@@ -1488,6 +1566,12 @@ pub fn run_brokered(
                 let r = open_below(rights[0].0 as i32, c"probe", NEW, 0o600);
                 sh.probe
                     .store(if matches!(r, Err(13)) { 1 } else { 2 }, Ordering::SeqCst);
+            }
+            if o.crash {
+                let mut h = [0u8; 32];
+                let _ = read_some(ours.as_raw_fd(), &mut h);
+                b.hide();
+                end(0);
             }
             if o.die {
                 let mut h = [0u8; 32];
@@ -1552,6 +1636,7 @@ pub fn run_brokered(
             from,
             broker: Some((pid, sh)),
             gone: Default::default(),
+            tty: guard.as_ref().map(|(g, t)| (g.as_raw_fd(), *t)),
         };
         let r = run_linked(program, None, &w);
         if !w.gone.get() {
@@ -1570,6 +1655,7 @@ pub fn run_brokered(
                 wait4(pid, 0);
             }
         }
+        w.restore();
         match r {
             Ok(_) if sh.bad.load(Ordering::SeqCst) == 1 => Ok(Outcome::BadRequest),
             r => r,
@@ -1610,7 +1696,16 @@ pub fn on_small_disk(dir: &Path, f: impl FnOnce() -> bool) -> bool {
 /// Makes one call under the broker's filter.
 #[cfg(test)]
 pub fn broker_try(n: usize, a: [usize; 4]) -> u32 {
-    let f = filter::broker();
+    try_under(filter::broker(None), n, a)
+}
+
+#[cfg(test)]
+pub fn broker_try_tty(fd: u32, a: [usize; 4]) -> u32 {
+    try_under(filter::broker(Some(fd)), 16, a)
+}
+
+#[cfg(test)]
+fn try_under(f: Vec<Insn>, n: usize, a: [usize; 4]) -> u32 {
     // SAFETY: a fork. The child ends here.
     let pid = unsafe { sc(57, 0, 0, 0, 0, 0) };
     if pid == 0 {

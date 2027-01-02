@@ -149,8 +149,31 @@ pub fn brokered(tasks: bool) -> Vec<Insn> {
     compile(LINK_RULES.iter().chain(&RULES[1..]).chain(more))
 }
 
-pub fn broker() -> Vec<Insn> {
+pub fn broker(tty: Option<u32>) -> Vec<Insn> {
     let mut f = compile(BROKER_RULES.iter());
+    if let Some(fd) = tty {
+        f.pop();
+        // ioctl: only reading and setting the modes of the input terminal (`J55`).
+        f.extend([
+            op(LOAD, 0),
+            jeq(16, 0, 14),
+            op(LOAD, 20),
+            jeq(0, 1, 0),
+            op(RET, KILL),
+            op(LOAD, 16),
+            jeq(fd, 1, 0),
+            op(RET, KILL),
+            op(LOAD, 28),
+            jeq(0, 1, 0),
+            op(RET, KILL),
+            op(LOAD, 24),
+            jeq(0x5401, 2, 0),
+            jeq(0x5402, 1, 0),
+            op(RET, KILL),
+            op(RET, ALLOW),
+            op(RET, KILL),
+        ]);
+    }
     f.pop();
     // fchmod: only read, write and execute bits (`J49`).
     f.extend([

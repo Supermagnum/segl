@@ -1,0 +1,7 @@
+-- test: M8-1
+-- expect: compile-fail
+-- error: E0305 at 5:30
+container Test version 1.0.0
+   profile server
+   requires console.write
+end

@@ -51,6 +51,8 @@ pub struct Sched {
     /// The running task sleeps until then.
     sleep: Option<u64>,
     queues: Vec<VecDeque<Val>>,
+    /// What the other tasks held when one faulted.
+    left_over: Vec<Val>,
     /// Arguments of a channel call that waits.
     pub held: Option<Vec<Val>>,
     /// When the waiting call gives up.
@@ -99,6 +101,13 @@ impl Sched {
         }
     }
 
+    /// Every value that the scheduler still holds.
+    pub fn rest(&mut self) -> Vec<Val> {
+        let mut all = std::mem::take(&mut self.left_over);
+        all.extend(self.held.take().unwrap_or_default());
+        all.extend(self.queues.drain(..).flatten());
+        all
+    }
     pub fn sleeps(&self) -> bool {
         self.sleep.is_some()
     }
@@ -177,22 +186,29 @@ impl M<'_> {
                 Order::Mixed(_) => 50 + (self.sched.seed % 400) as u32,
                 _ => 200,
             };
-            match self.exec()? {
+            let out = self.exec();
+            if out.is_err() {
+                for p in std::mem::take(&mut all) {
+                    self.sched.left_over.extend(p.waiting.map(|w| w.1).unwrap_or_default());
+                    self.sched.left_over.extend(p.frames.into_iter().flat_map(|f| f.slots));
+                }
+            }
+            match out? {
                 Out::Done(v) if i == n - 1 => {
                     // The other tasks are stopped here (`W5`).
-                    for q in std::mem::take(&mut self.sched.queues) {
-                        for x in &q {
+                    for mut q in std::mem::take(&mut self.sched.queues) {
+                        for x in &mut q {
                             self.free(x)?;
                         }
                     }
-                    for p in &all {
-                        if let Some((_, vs)) = &p.waiting {
+                    for p in &mut all {
+                        if let Some((_, vs)) = &mut p.waiting {
                             for x in vs {
                                 self.free(x)?;
                             }
                         }
-                        for f in &p.frames {
-                            for x in &f.slots {
+                        for f in &mut p.frames {
+                            for x in &mut f.slots {
                                 self.free(x)?;
                             }
                         }
@@ -224,7 +240,7 @@ impl M<'_> {
         };
         match op {
             IoOp::Write | IoOp::TestInput => r.data = text(&vs[0])?,
-            IoOp::ReadLine => r.limit = int(&vs[0])? as u64,
+            IoOp::ReadLine | IoOp::ReadSecret => r.limit = int(&vs[0])? as u64,
             IoOp::Read => {
                 r.name = text(&vs[0])?;
                 r.limit = int(&vs[1])? as u64;
@@ -245,7 +261,12 @@ impl M<'_> {
         }
         let v = if op.gives_text() {
             let id = if got.is_empty() { 0 } else { self.alloc() };
-            Val::Str(Buf { items: got, id })
+            let s = Val::Str(Buf { items: got, id });
+            if op == IoOp::ReadSecret {
+                Val::Secret(Box::new(s))
+            } else {
+                s
+            }
         } else {
             Val::Unit
         };
@@ -289,7 +310,7 @@ impl M<'_> {
                         Val::Enum(0, vec![Val::Unit])
                     }
                     Sys::Send(_) => {
-                        self.free(&vs[0])?;
+                        self.free(&mut vs[0])?;
                         timeout()
                     }
                     Sys::Receive(c) => match self.sched.queues[*c].pop_front() {

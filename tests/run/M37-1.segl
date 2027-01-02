@@ -1,0 +1,56 @@
+-- test: M37-1
+-- expect: run-pass
+container body Test
+
+   type Percent is range 0 .. 100
+   type Meters is new i32
+   const K: i32 := 9
+
+   fn same(a: &Secret<String>, b: &Secret<String>) -> bool
+      post result == (*a == *b)
+   is
+      return *a == *b
+   end
+
+   fn bytes(last: u8) -> Secret<Vec<u8>> is
+      let mut v: Vec<u8> := Vec.new()
+      v.push(1)
+      v.push(2)
+      v.push(last)
+      return Secret.new(v)
+   end
+
+   test "equal and unequal" is
+      let a := Secret.new(41 + 1)
+      assert(a == Secret.new(42))
+      assert(a != Secret.new(43))
+      assert(Secret.new(K) == Secret.new(9))
+      assert(Secret.new(true) != Secret.new(false))
+      let w: Secret<u128> := Secret.new(340282366920938463463374607431768211455)
+      assert(w == Secret.new(340282366920938463463374607431768211455))
+      assert(w != Secret.new(340282366920938463463374607431768211454))
+      let p: Secret<Percent> := Secret.new(50)
+      assert(p == Secret.new(50))
+      let m: Secret<Meters> := Secret.new(7)
+      assert(m != Secret.new(8))
+      let x: Secret<[u8; 3]> := Secret.new([1, 2, 3])
+      assert(x == Secret.new([1, 2, 3]))
+      assert(x != Secret.new([9, 2, 3]))
+      assert(bytes(3) == bytes(3))
+      assert(bytes(3) != bytes(4))
+      let e: Secret<Vec<u8>> := Secret.new(Vec.new())
+      assert(e == Secret.new(Vec.new()))
+      assert(e != bytes(1))
+   end
+
+   test "text" is
+      let a := Secret.new(String.from("abcd"))
+      let b := Secret.new(String.from("abcd"))
+      let c := Secret.new(String.from("xbcd"))
+      let d := Secret.new(String.from("abc"))
+      assert(same(&a, &b))
+      assert(not same(&a, &c))
+      assert(not same(&a, &d))
+      assert(Secret.new(String.new()) == Secret.new(String.from("")))
+   end
+end

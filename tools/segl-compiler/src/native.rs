@@ -72,6 +72,11 @@ static COUNTING: &[u8] = rt!("_count");
 /// answer `Console` and `Storage` from an imitation in memory (`T48`).
 fn runtime_for(prog: &Program, count: bool) -> &'static [u8] {
     let pair = match (prog.needs_tasks(), prog.needs_io(), prog.needs_text()) {
+        (true, ..) if prog.needs_secret() => [rt!("_secret_io"), rt!("_secret_io_count")],
+        (false, true, _) if prog.needs_secret() => {
+            [rt!("_secret_broker"), rt!("_secret_broker_count")]
+        }
+        _ if prog.needs_secret() => [rt!("_secret"), rt!("_secret_count")],
         (false, false, false) => [RUNTIME, COUNTING],
         (false, false, true) => [rt!("_text"), rt!("_text_count")],
         (false, true, _) => [rt!("_broker"), rt!("_broker_count")],

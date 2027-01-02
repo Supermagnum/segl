@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::ffi::CString;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::sys;
@@ -36,6 +37,7 @@ const LINE: u8 = 2;
 const READ: u8 = 3;
 const CREATE: u8 = 4;
 const REPLACE: u8 = 5;
+const SECRET: u8 = 6;
 
 /// One permission of a verified manifest. An argument that is not text is `None`.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -167,7 +169,7 @@ impl Head {
             && h.name <= MAX_NAME
             && match h.op {
                 SHOW => !named && h.data <= MAX_LINE && h.limit == 0,
-                LINE => !named && h.data == 0 && h.limit <= MAX_LINE,
+                LINE | SECRET => !named && h.data == 0 && h.limit <= MAX_LINE,
                 READ => h.data == 0 && h.limit <= MAX_FILE,
                 CREATE | REPLACE => h.data <= MAX_FILE && h.limit == 0,
                 _ => false,
@@ -247,6 +249,8 @@ pub struct Broker {
     skipping: bool,
     ended: bool,
     serial: u64,
+    /// The modes of the input terminal, and a flag that the loader sees.
+    tty: Option<(sys::Terminal, &'static AtomicU32)>,
     #[cfg(test)]
     pub between: Option<Box<dyn FnMut()>>,
 }
@@ -259,7 +263,10 @@ fn deadline(ns: u64) -> Instant {
 
 impl Broker {
     pub fn new(plan: Plan, input: sys::Fd, output: sys::Fd) -> Broker {
+        static ALONE: AtomicU32 = AtomicU32::new(0);
+        let tty = if plan.line { sys::terminal(input.as_raw_fd()) } else { None };
         Broker {
+            tty: tty.map(|t| (t, &ALONE)),
             plan,
             input,
             output,
@@ -272,6 +279,33 @@ impl Broker {
             #[cfg(test)]
             between: None,
         }
+    }
+
+    /// Uses the modes that the loader saw, and tells it about changes.
+    pub fn share(&mut self, t: sys::Terminal, flag: &'static AtomicU32) {
+        self.tty = Some((t, flag));
+    }
+
+    /// Turns echo off (`J55`).
+    pub fn hide(&self) -> bool {
+        let Some((t, flag)) = &self.tty else {
+            return true;
+        };
+        flag.store(1, Ordering::SeqCst);
+        sys::set_terminal(self.input.as_raw_fd(), &t.hidden())
+    }
+
+    fn reveal(&self) {
+        if let Some((t, flag)) = &self.tty {
+            if sys::set_terminal(self.input.as_raw_fd(), t) {
+                flag.store(0, Ordering::SeqCst);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn kept(&self) -> &[u8] {
+        &self.pending
     }
 
     fn charge(&mut self, n: usize) -> Result<(), u32> {
@@ -303,7 +337,7 @@ impl Broker {
             .position(|a| a.name.as_bytes() == area);
         let allowed = match h.op {
             SHOW => self.plan.show,
-            LINE => self.plan.line,
+            LINE | SECRET => self.plan.line,
             READ => at.is_some_and(|i| self.plan.areas[i].read),
             _ => at.is_some_and(|i| self.plan.areas[i].write),
         };
@@ -319,7 +353,7 @@ impl Broker {
             return Err(LIMIT);
         }
         self.charge(data.len())?;
-        if h.op >= READ && !name_ok(name) {
+        if matches!(h.op, READ | CREATE | REPLACE) && !name_ok(name) {
             return Err(INVALID_NAME);
         }
         if std::str::from_utf8(data).is_err() {
@@ -330,6 +364,7 @@ impl Broker {
         match h.op {
             SHOW => self.show(data, deadline(h.timeout)),
             LINE => self.line(h.limit, deadline(h.timeout)),
+            SECRET => self.secret(h.limit, deadline(h.timeout)),
             READ => self.read(dir, name, h.limit),
             _ => {
                 self.used.writes += 1;
@@ -378,6 +413,81 @@ impl Broker {
             let n = sys::read_some(fd, &mut b).map_err(|_| FAILED)?;
             self.ended = n == 0;
             self.pending.extend_from_slice(&b[..n]);
+        }
+    }
+
+    fn secret(&mut self, limit: usize, end: Instant) -> Answer {
+        if !self.hide() {
+            self.reveal();
+            return Err(FAILED);
+        }
+        // Room for one byte more than the limit and a carriage return, so it never grows.
+        let mut l = Vec::with_capacity(limit + 2);
+        let r = self.secret_line(&mut l, limit, end);
+        self.reveal();
+        let r = r.and_then(|()| {
+            if std::mem::take(&mut self.skipping) {
+                return Err(TOO_LARGE);
+            }
+            if l.last() == Some(&b'\r') {
+                let n = l.len();
+                sys::wipe(&mut l[n - 1..]);
+                l.pop();
+            }
+            if l.len() > limit {
+                return Err(TOO_LARGE);
+            }
+            self.charge(l.len())?;
+            if std::str::from_utf8(&l).is_err() {
+                return Err(INVALID_TEXT);
+            }
+            Ok(())
+        });
+        match r {
+            Ok(()) => Ok(l),
+            Err(e) => {
+                sys::wipe(&mut l);
+                Err(e)
+            }
+        }
+    }
+
+    /// Reads one byte at a time, so that nothing after the line is taken.
+    fn secret_line(&mut self, l: &mut Vec<u8>, limit: usize, end: Instant) -> Result<(), u32> {
+        let fd = self.input.as_raw_fd();
+        loop {
+            let mut one = [0u8; 1];
+            if !self.pending.is_empty() {
+                one[0] = self.pending[0];
+                self.pending.copy_within(1.., 0);
+                let n = self.pending.len();
+                sys::wipe(&mut self.pending[n - 1..]);
+                self.pending.pop();
+            } else {
+                if !self.ended {
+                    if !sys::ready(fd, false, end) {
+                        self.skipping = false;
+                        return Err(TIMEOUT);
+                    }
+                    self.ended = sys::read_some(fd, &mut one).map_err(|_| FAILED)? == 0;
+                }
+                if self.ended {
+                    let empty = l.is_empty() && !self.skipping;
+                    return if empty { Err(END_OF_INPUT) } else { Ok(()) };
+                }
+            }
+            if one[0] == b'\n' {
+                return Ok(());
+            }
+            if !self.skipping {
+                l.push(one[0]);
+                if l.len() > limit + 1 {
+                    self.skipping = true;
+                    sys::wipe(l);
+                    l.clear();
+                }
+            }
+            sys::wipe(&mut one);
         }
     }
 
@@ -520,17 +630,29 @@ pub fn serve(b: &mut Broker, fd: i32) -> bool {
             Ok(_) => return false,
             Err(()) => return true,
         }
-        let (s, v) = b.answer(&h, &body);
-        let mut out = b"SGR1".to_vec();
+        let (s, mut v) = b.answer(&h, &body);
+        let mut out = Vec::with_capacity(12 + v.len());
+        out.extend(b"SGR1");
         out.extend(s.to_le_bytes());
         out.extend((v.len() as u32).to_le_bytes());
-        out.extend(v);
+        out.extend(&v);
         let mut rest = &out[..];
+        let mut sent = true;
         while !rest.is_empty() {
             match sys::write_some(fd, rest) {
                 Ok(n) => rest = &rest[n..],
-                Err(_) => return true,
+                Err(_) => {
+                    sent = false;
+                    break;
+                }
             }
+        }
+        if h.op == SECRET {
+            sys::wipe(&mut v);
+            sys::wipe(&mut out);
+        }
+        if !sent {
+            return true;
         }
     }
 }

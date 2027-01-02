@@ -1,0 +1,9 @@
+-- test: M39-1
+-- expect: compile-fail
+-- error: E0305 at 7:28
+container body Test
+
+   fn f(s: Secret<i32>) is
+      let t := String.from(s)
+   end
+end

@@ -359,6 +359,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T47.** A call of `Console` or `Storage` counts as a call that waits. `P25` applies: `E0503` in a protected object and `E0401` in a contract.
 - **T48.** `test` blocks, and every run in the interpreter, use an imitation in memory in place of the broker. Each run starts with empty areas, no input and no output. `Console.write` keeps the cleaned text (`J50`). `Console.read_line` reads the input given so far and gives `End_Of_Input` when none is left. Areas have no folders, so a name with `/` that passes `J47` gives `Not_Found`. The imitation holds at most 256 files and 16 MiB of files, input and output each, and gives `Limit` beyond that. It never waits. The interpreter and native code behave the same.
 - **T49.** Three calls exist only for tests: `Console.test_input(text)` adds input, `Console.test_output()` returns and clears the kept output, and `Storage.test_file(area, name, text)` puts a file into an area. They need no permission. A call outside a `test` block is `E0201`.
+- **T50.** `Console.read_secret(limit, timeout)` reads one line as `Console.read_line` does and returns it as `Secret<String>` (`R8`). It needs `console.read`. `T45` to `T48` apply as for `Console.read_line`. `J55` describes the broker.
 
 ### 5.3 Small library example
 
@@ -534,6 +535,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `byte` | `fn byte(&self, index: I) -> Option<u8>` on `str` and `String` | One byte | `None` outside the text | `T41` |
 | `Console.write` | `fn write(text: str, timeout: Duration) -> Result<(), Io_Error>` | Shows text. Needs `console.write` | `Io_Error` | `T42`, `J50` |
 | `Console.read_line` | `fn read_line(limit: usize, timeout: Duration) -> Result<String, Io_Error>` | Reads one line. Needs `console.read` | `Io_Error` | `T42`, `J51` |
+| `Console.read_secret` | `fn read_secret(limit: usize, timeout: Duration) -> Result<Secret<String>, Io_Error>` | Reads one line without showing it. Needs `console.read` | `Io_Error` | `T50`, `J55` |
 | `Storage.read` | `fn read(area: str, name: str, limit: usize, timeout: Duration) -> Result<String, Io_Error>` | Reads a whole file. Needs `storage.read` | `Io_Error` | `T42`, `J48` |
 | `Storage.create` | `fn create(area: str, name: str, text: str, timeout: Duration) -> Result<(), Io_Error>` | Writes a new file. Needs `storage.write` | `Exists` when the name is taken | `T42`, `J49` |
 | `Storage.replace` | `fn replace(area: str, name: str, text: str, timeout: Duration) -> Result<(), Io_Error>` | Replaces a file in one step or creates it. Needs `storage.write` | `Io_Error` | `T42`, `J49` |
@@ -592,6 +594,13 @@ In the `embedded` profile:
 - **M32.** If the compiler cannot prove that a use is safe under `M1` to `M31`, it refuses the program. It MUST NOT accept a program whose safety it cannot prove.
 - **M33.** A `str` counts as a shared reference in every ownership rule. A string literal is valid for the whole program, so a function may always return one.
 - **M34.** A method that takes `self` by value receives the value as an ordinary parameter. The call moves it, or copies it when its type is `Copy` (`M1`), before the other arguments are evaluated (`G4`). Inside the method `self` cannot be changed. A contract cannot make such a call on a value that is not `Copy` (`E0301`). A method like this has no borrowed `self`, so it cannot return a borrowed `str` or reference (`E0303`, `M4`, `M17`). It may return a string literal (`M33`).
+- **M35.** `T` in `Secret<T>` is an integer type, a range type, a `new` type, `bool`, `String`, or an array or `Vec` of an integer type, a range type, a `new` type or `bool`. Any other `T`, also a type parameter, is `E0201`. A `Secret<T>` may be held in a record, enum, tuple, array, `Vec`, `Option`, `Result` or channel, and may be a type argument. It has no fields and no methods (`E0101`, or `E0201` for `.0` and indexing), and no `impl` (`E0201`).
+- **M36.** `Secret.new(x)` takes the type of `x` from the expected `Secret<T>` when there is one. When `x` is of a `Copy` type and reads a variable, a field, an element or a value behind a reference anywhere outside a nested call, the call is `E0304`. This extends `M20` to parts of a variable and to expressions such as `x + 1`. A constant and the result of a call are allowed.
+- **M37.** Two values of the same `Secret<T>` type may be compared with `==` and `!=`. The comparison looks at every byte and does not stop at the first difference. When the lengths differ the answer is unequal and no content is compared. The time taken therefore shows whether the lengths are equal and, when they are, how long the content is. Other comparisons are `E0201`. A record or enum that holds a `Secret<T>` cannot be compared (`E0201`), because its comparison may stop early.
+- **M38.** The memory of a `Secret<T>` is overwritten with zeros when the value is dropped or replaced. After a move the old place is overwritten. This includes the places used to pass arguments and to return results. When a `Vec` that holds secrets grows, its old buffer is overwritten before it is freed. The content of a `Secret<T>` itself never grows (`M20`). In a program that uses `Secret<T>`, a `String` or `Vec` that grows also overwrites its old buffer. A compiler must make sure that optimisation does not remove the overwriting. `seglc` does this with a call into the runtime, which is compiled separately and overwrites memory with an assembly instruction that neither compiler may remove.
+- **M39.** `E0305` applies to every argument of a call of `Console` or `Storage`, and to `push_str`, also when the value is a reference to a secret or holds one.
+- **M40.** Compiler errors name the type of a secret and never its value. `emit-sir` and the program itself hold the literals written in the source.
+- **M41.** Overwriting has limits. Copies can remain in processor registers, in spill slots and other stack memory that the compiler or the runtime used, in plain variables from which the secret was made, in the kernel, in swap space and in memory after a sudden power loss. The interpreter overwrites its own copies as far as safe Rust allows and gives no promise about timing. A program that branches on the result of a comparison can reveal that result.
 
 ### 6.2 Contracts
 
@@ -609,6 +618,7 @@ In the `embedded` profile:
 - **F2.** A fault ends the whole process and can't be caught inside it. Destructors for `Secret<T>` run where possible, and the operating system reclaims the rest.
 - **F3.** The report holds the fault code, container name, version and source position. It MUST NOT contain variable values.
 - **F4.** The supervisor applies the policy `restart`, `stop` or `reboot`. The default is to restart up to three times within 60 seconds, then stop.
+- **F5.** For `F2`, the runtime of a program that uses `Secret<T>` overwrites all heap memory and the used part of every stack before the process ends after a fault, and also when `main` returns while tasks still run. Secrets in protected objects and channels are overwritten in the same cases. When another task still runs during this, it can write again or end the process early.
 
 | Fault code | Cause |
 |---|---|
@@ -1903,16 +1913,16 @@ This section is a draft for test builds only. It changes nothing in sections 9 t
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 4 | `SGB1` |
-| 4 | 1 | Operation: 1 write text, 2 read line, 3 read file, 4 write new file, 5 replace file |
+| 4 | 1 | Operation: 1 write text, 2 read line, 3 read file, 4 write new file, 5 replace file, 6 read secret line |
 | 5 | 3 | Zero |
 | 8 | 2 | Length of the area, at most 64 |
 | 10 | 2 | Length of the name, at most 1024 |
 | 12 | 4 | Length of the data, at most 65,536 for operation 1 and 1,048,576 for 4 and 5 |
-| 16 | 4 | Limit for the answer, at most 65,536 for operation 2 and 1,048,576 for 3 |
+| 16 | 4 | Limit for the answer, at most 65,536 for operations 2 and 6 and 1,048,576 for 3 |
 | 20 | 4 | Zero |
 | 24 | 8 | Timeout in nanoseconds |
 
-- **J43.** Fields that an operation does not use are zero. Operations 1 and 2 have no area and no name. An answer is `SGR1`, a 4-byte status and a 4-byte length, followed by that many bytes of data. Only status 0 of operations 2 and 3 carries data. The statuses are 0 success, 1 `Denied`, 2 `Timeout`, 3 `Too_Large`, 4 `Invalid_Text`, 5 `Invalid_Name`, 6 `Not_Found`, 7 `Exists`, 8 `Not_A_File`, 9 `No_Space`, 10 `Limit`, 11 `End_Of_Input`, 12 `Unavailable` and 13 `Failed`. The broker never sends 12. A runtime uses it when the connection is closed or the answer is malformed.
+- **J43.** Fields that an operation does not use are zero. Operations 1, 2 and 6 have no area and no name. An answer is `SGR1`, a 4-byte status and a 4-byte length, followed by that many bytes of data. Only status 0 of operations 2, 3 and 6 carries data. The statuses are 0 success, 1 `Denied`, 2 `Timeout`, 3 `Too_Large`, 4 `Invalid_Text`, 5 `Invalid_Name`, 6 `Not_Found`, 7 `Exists`, 8 `Not_A_File`, 9 `No_Space`, 10 `Limit`, 11 `End_Of_Input`, 12 `Unavailable` and 13 `Failed`. The broker never sends 12. A runtime uses it when the connection is closed or the answer is malformed.
 - **J44.** A wrong mark, an unknown operation, a nonzero reserved field, a field that the operation does not use, a length or limit above `J42`, or a request cut off in the middle ends the program. The loader reports this on standard error and exits with 5. The broker checks the header before it reads the rest.
 - **J45.** The broker serves one request at a time and keeps no queue of its own. It holds one descriptor for each area and at most four more during a request. One run may carry at most 256 MiB of data in both directions together, 1,000,000 requests and 1,000 written files. A request beyond one of these limits gets `Limit`. Every request with a valid header counts toward the limit of requests, also one that is refused.
 - **J46.** The broker checks in this order: the limit of requests (`Limit`), permission (`Denied`), the other limits of `J45`, file name (`Invalid_Name`), whether the data is UTF-8 (`Invalid_Text`), and then does the operation. A file that is longer than the limit of the request gives `Too_Large`, and content that is not UTF-8 gives `Invalid_Text`. A full disk or quota gives `No_Space`.
@@ -1924,6 +1934,7 @@ This section is a draft for test builds only. It changes nothing in sections 9 t
 - **J52.** The timeout bounds the wait for console input and output. A timeout of 0 tries once. A file operation that has started runs to its end. If the broker stops, the program gets no further access. The loader ends the broker when the program ends.
 - **J53.** `seglc` chooses one of three runtimes from what the program uses. The basic runtime serves programs without `Console`, `Storage`, tasks, channels or a clock, also when they turn integers into text. It has the calls of `J28`. The broker runtime serves programs with `Console` or `Storage` and without tasks, channels or a clock. It adds only `read` and `write` on descriptor 4, passes the whole timeout to the broker and takes no lock. The task runtime serves programs with tasks, channels or a clock. Only it carries the note of `J30`. `segl-test pack` refuses a library whose specification file has a `requires` clause for one of the permissions of `A8` and `A9` (`E1104`).
 - **J54.** The loader starts a program that has a broker with the fixed program name `segl-broker` as its only argument. Without that argument the runtime does not touch descriptor 4 and every call gives `Unavailable`. The argument grants nothing by itself.
+- **J55.** Operation 6 reads a line like operation 2 and needs `console.read`. When standard input is a terminal, the broker turns off echo and the interrupt, quit and suspend keys before it reads, and restores the earlier settings before it answers, also after an error or `Timeout`. The loader remembers the settings and restores them when the broker or the program stops during the read. For this the broker's allowlist adds `ioctl` with only `TCGETS` and `TCSETS`, and only on the input descriptor when that is a terminal. The broker reads one byte at a time into a buffer that does not grow and overwrites its copies of the line. After `Timeout` the bytes already read are overwritten and dropped. Other input, such as a pipe or a file, is read unchanged. If the loader itself is killed, the terminal can stay changed.
 
 ---
 
@@ -2254,6 +2265,16 @@ end
 | M34-1 | Call methods that take `self` by value | `run-pass` |
 | M34-4 | Use a value after a method took it as `self` | `E0301` |
 | M34-9 | Return a borrowed reference from a method that takes `self` by value | `E0303` |
+| M35-1 | `Secret<f64>` | `E0201` |
+| M35-2 | `len` on a `Secret<String>` | `E0101` |
+| M36-1 | `Secret.new(x + 1)` where `x` is a variable | `E0304` |
+| M37-1 | Compare secrets of each kind | `run-pass` |
+| M37-2 | `<` on two secrets | `E0201` |
+| M38-1 | Move, pass, return and drop secrets in collections | `run-pass` |
+| M38-2 | Search the memory of a built program after a secret was dropped | The pattern is gone |
+| M39-1 | `String.from` of a secret | `E0305` |
+| M40-1 | Fault and compiler error with a secret | The output does not hold the value |
+| T50-1 | `Console.read_secret` in a test | The line equals the expected secret |
 
 ### 16.4 Container tests to write first
 
@@ -2491,6 +2512,9 @@ These tests use the rules in section 14.9.
 | BR-14 | Limits of `J45` passed | `Limit` |
 | BR-15 | Replace a file with mode `07755` | Mode `0755`. A new file gets `0600` |
 | BR-16 | Refused requests | Counted. Beyond the limit `Limit` |
+| BR-17 | Operation 6 on a terminal | No echo while reading. Settings restored afterwards |
+| BR-18 | Operation 6 with a timeout, a stopped program or a stopped broker | Settings restored |
+| BR-19 | `ioctl` other than `TCGETS` and `TCSETS` in the broker | Ended by the sandbox |
 
 ---
 

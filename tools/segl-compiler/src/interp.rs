@@ -34,6 +34,7 @@ enum Val {
     Str(Buf<u8>),
     List(Buf<Val>),
     Enum(usize, Vec<Val>),
+    Secret(Box<Val>),
     Ref(Addr),
     Slice(Addr, usize, usize),
 }
@@ -78,6 +79,8 @@ pub struct Trace {
     pub live: usize,
     /// Missed starts of `loop every` (`P8`).
     pub missed: u64,
+    /// Secrets that were overwritten (`M38`).
+    pub wiped: usize,
 }
 
 impl PartialEq for Val {
@@ -89,11 +92,50 @@ impl PartialEq for Val {
             (Val::Float(a, k), Val::Float(b, _)) => k.get(*a) == k.get(*b),
             (Val::Str(a), Val::Str(b)) => a == b,
             (Val::List(a), Val::List(b)) => a == b,
+            (Val::Secret(a), Val::Secret(b)) => same_secret(a, b),
             (Val::Enum(s, a), Val::Enum(t, b)) => s == t && a == b,
             (Val::Ref(a), Val::Ref(b)) => a == b,
             (Val::Slice(a, b, c), Val::Slice(x, y, z)) => (a, b, c) == (x, y, z),
             _ => false,
         }
+    }
+}
+
+/// Overwrites a value as far as safe Rust allows (`M41`).
+fn wipe(v: &mut Val) {
+    match v {
+        Val::Str(s) => {
+            s.items.fill(0);
+            std::hint::black_box(&s.items);
+        }
+        Val::List(l) => l.items.iter_mut().for_each(wipe),
+        Val::Enum(_, l) => l.iter_mut().for_each(wipe),
+        Val::Secret(x) => wipe(x),
+        _ => {}
+    }
+    *v = Val::Gone;
+    std::hint::black_box(v);
+}
+
+/// Looks at every part of two secrets of equal length (`M37`).
+fn same_secret(a: &Val, b: &Val) -> bool {
+    fn diff(a: &Val, b: &Val) -> u128 {
+        match (a, b) {
+            (Val::Int(x), Val::Int(y)) => (*x ^ *y) as u128,
+            (Val::Bool(x), Val::Bool(y)) => (*x ^ *y) as u128,
+            (Val::List(x), Val::List(y)) => {
+                x.iter().zip(y.iter()).fold(0, |d, (x, y)| d | std::hint::black_box(diff(x, y)))
+            }
+            _ => 1,
+        }
+    }
+    match (a, b) {
+        (Val::Str(x), Val::Str(y)) => {
+            x.len() == y.len()
+                && x.iter().zip(y.iter()).fold(0u8, |d, (x, y)| d | std::hint::black_box(x ^ y)) == 0
+        }
+        (Val::List(x), Val::List(y)) => x.len() == y.len() && diff(a, b) == 0,
+        _ => diff(a, b) == 0,
     }
 }
 
@@ -130,6 +172,7 @@ struct M<'a> {
     live: std::collections::HashSet<usize>,
     objects: Vec<Val>,
     sched: Sched,
+    secrets: bool,
 }
 
 pub fn run_sir(prog: &Program) -> Result<Vec<TestResult>, Vec<Error>> {
@@ -243,11 +286,12 @@ fn run_ordered(prog: &Program, i: usize, record: bool, order: Order) -> Result<R
         live: Default::default(),
         objects: vec![],
         sched: Sched::new(order),
+        secrets: prog.needs_secret(),
     };
     let end = match m.start(i) {
-        Ok(v) => m.free(&v).and_then(|()| {
-            for o in std::mem::take(&mut m.objects) {
-                m.free(&o)?;
+        Ok(mut v) => m.free(&mut v).and_then(|()| {
+            for mut o in std::mem::take(&mut m.objects) {
+                m.free(&mut o)?;
             }
             if m.live.is_empty() {
                 Ok(v)
@@ -255,6 +299,11 @@ fn run_ordered(prog: &Program, i: usize, record: bool, order: Order) -> Result<R
                 bug("memory was not freed")
             }
         }),
+        e @ Err(Stop::Fault(..)) => {
+            // `F2` and `F5`.
+            m.wipe_all();
+            e
+        }
         e @ Err(_) => e,
     };
     m.trace.live = m.live.len();
@@ -284,6 +333,7 @@ fn owns(v: &Val) -> bool {
         Val::Str(s) => s.id != 0,
         Val::List(l) => l.id != 0 || l.iter().any(owns),
         Val::Enum(_, l) => l.iter().any(owns),
+        Val::Secret(_) => true,
         _ => false,
     }
 }
@@ -412,14 +462,14 @@ impl M<'_> {
     /// Writes a new value and refuses to lose heap memory that was there.
     fn overwrite(&mut self, p: &Place, v: Val) -> R<()> {
         let a = self.addr(p)?;
-        let old = std::mem::replace(self.get_mut(&a)?, v);
+        let mut old = std::mem::replace(self.get_mut(&a)?, v);
         if p.proj.is_empty() {
             if owns(&old) {
                 return bug("memory was overwritten without drop");
             }
             return Ok(());
         }
-        self.free(&old)
+        self.free(&mut old)
     }
     fn alloc(&mut self) -> usize {
         self.trace.allocations += 1;
@@ -432,17 +482,39 @@ impl M<'_> {
         }
         Ok(())
     }
-    fn free(&mut self, v: &Val) -> R<()> {
+    fn free(&mut self, v: &mut Val) -> R<()> {
         match v {
-            Val::Str(s) => self.free_id(s.id),
+            Val::Str(s) => {
+                let id = s.id;
+                if self.secrets {
+                    wipe(v);
+                }
+                self.free_id(id)
+            }
             Val::List(l) => {
-                for x in l.iter() {
+                for x in l.iter_mut() {
                     self.free(x)?;
                 }
                 self.free_id(l.id)
             }
-            Val::Enum(_, l) => l.iter().try_for_each(|x| self.free(x)),
+            Val::Enum(_, l) => l.iter_mut().try_for_each(|x| self.free(x)),
+            Val::Secret(x) => {
+                self.trace.wiped += 1;
+                self.free(x)?;
+                wipe(x);
+                Ok(())
+            }
             _ => Ok(()),
+        }
+    }
+    fn wipe_all(&mut self) {
+        let mut all = std::mem::take(&mut self.objects);
+        all.extend(self.sched.rest());
+        for f in std::mem::take(&mut self.frames) {
+            all.extend(f.slots);
+        }
+        for mut v in all {
+            let _ = self.free(&mut v);
         }
     }
     fn too_long(&self, b: Builtin, vs: &[Val]) -> R<bool> {
@@ -548,6 +620,9 @@ impl M<'_> {
                     }
                     let v = match variant {
                         Some(t) => Val::Enum(*t, vs),
+                        None if self.secrets && prog.secret(&self.ty(dst)?).is_some() => {
+                            Val::Secret(Box::new(vs.pop().ok_or(Stop::Bug("empty secret"))?))
+                        }
                         None => Val::List(vs.into()),
                     };
                     self.overwrite(dst, v)?;
@@ -621,6 +696,13 @@ impl M<'_> {
                     self.write(dst, Val::Bool(!v))?;
                 }
                 InstKind::Cmp { dst, op, a, b } => {
+                    if let (true, Some(x), Some(y)) = (self.secrets, a.place(), b.place()) {
+                        if let (Val::Secret(x), Val::Secret(y)) = (self.read(x)?, self.read(y)?) {
+                            let v = same_secret(x, y) == (*op == Cmp::Eq);
+                            self.write(dst, Val::Bool(v))?;
+                            continue;
+                        }
+                    }
                     let (x, y) = (self.op(a)?, self.op(b)?);
                     if let (Val::Float(p, k), Val::Float(q, _)) = (&x, &y) {
                         let (p, q) = (k.get(*p), k.get(*q));
@@ -766,12 +848,12 @@ impl M<'_> {
                 }
                 InstKind::Drop { slot } => {
                     let fr = self.frames.last_mut().unwrap();
-                    let old = std::mem::replace(&mut fr.slots[*slot], Val::Gone);
+                    let mut old = std::mem::replace(&mut fr.slots[*slot], Val::Gone);
                     let s = &prog.functions[fr.f].slots[*slot];
                     if self.record && !s.temp && old != Val::Gone {
                         self.trace.drops.push(s.name.clone());
                     }
-                    self.free(&old)?;
+                    self.free(&mut old)?;
                 }
                 InstKind::End { slot } => {
                     let fr = self.frames.last_mut().unwrap();
@@ -901,12 +983,14 @@ impl M<'_> {
             }
             (Builtin::StrAsStr, Val::Str(s), _) => Val::Str(s.items.clone().into()),
             (Builtin::StrClear, Val::Str(s), _) => {
+                s.items.fill(0);
+                std::hint::black_box(&s.items);
                 s.clear();
                 Val::Unit
             }
             _ => return bug("bad built-in call"),
         };
-        for x in &gone {
+        for x in &mut gone {
             self.free(x)?;
         }
         Ok(out)

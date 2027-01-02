@@ -801,7 +801,10 @@ impl Cx {
                             i.pos,
                         );
                     };
-                    if self.conc.error == Some(id) || self.conc.io_error == Some(id) {
+                    if self.conc.error == Some(id)
+                        || self.conc.io_error == Some(id)
+                        || self.prog.secret(&Ty::Def(id)).is_some()
+                    {
                         return err(
                             "E0201",
                             "impl needs a type declared in this container",
@@ -995,6 +998,32 @@ impl Cx {
             }
         }
         Ok(())
+    }
+
+    /// The type `Secret<t>`, defined once for each `t` (`M35`).
+    pub fn secret_of(&mut self, t: Ty, pos: Pos) -> R<Ty> {
+        let opaque = |x: &Ty| matches!(x, Ty::Def(d) if self.is_opaque(*d));
+        let hidden = opaque(&t) || self.prog.elem(&t).is_some_and(|e| opaque(&e));
+        if hidden || !self.prog.secret_ok(&t) {
+            return err(
+                "E0201",
+                format!("Secret cannot hold {}", self.prog.ty_name(&t)),
+                pos,
+            );
+        }
+        let found = (0..self.prog.defs.len())
+            .map(Ty::Def)
+            .find(|d| self.prog.secret(d) == Some(&t));
+        if let Some(d) = found {
+            return Ok(d);
+        }
+        self.prog.defs.push(Def {
+            name: format!("Secret<{}>", self.prog.ty_name(&t)),
+            kind: DefKind::Record { fields: vec![(SECRET.into(), t)], invariant: None },
+            copy: false,
+            pos,
+        });
+        Ok(Ty::Def(self.prog.defs.len() - 1))
     }
 
     pub fn has_invariant(&self, t: &Ty) -> bool {
@@ -1414,9 +1443,6 @@ impl Cx {
         }
         let mut a = Vec::new();
         for x in args {
-            if n == "Secret" {
-                break;
-            }
             if n == "Vec"
                 && simple(x)
                     .and_then(|s| self.types.get(s))
@@ -1431,7 +1457,7 @@ impl Cx {
             "f64" => Ty::Float(FloatK::F64),
             "Duration" => Ty::Int(IntK::Dur),
             "Instant" => Ty::Int(IntK::Inst),
-            "Secret" => return unsupported("Secret", pos),
+            "Secret" => self.secret_of(*a.remove(0), pos)?,
             "Channel_Error" => Ty::Def(self.channel_error(pos)),
             "Io_Error" => Ty::Def(self.io_error(pos)),
             "Console" | "Storage" => {

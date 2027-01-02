@@ -1,0 +1,9 @@
+-- test: M37-2
+-- expect: compile-fail
+-- error: E0201 at 7:18
+container body Test
+
+   fn f(a: Secret<i32>, b: Secret<i32>) is
+      let c := a < b
+   end
+end

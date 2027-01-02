@@ -1,0 +1,76 @@
+-- test: M38-1
+-- expect: run-pass
+container body Test
+
+   type Key is record
+      id: i32
+      s: Secret<String>
+   end
+   type Held is enum
+      Full(s: Secret<i64>)
+      Empty
+   end
+
+   fn key(n: i32) -> Secret<String> is
+      let mut t := String.new()
+      for i in 1 .. 100 loop
+         t.push(n)
+      end
+      return Secret.new(t)
+   end
+   fn twice(i: i32) -> i32 is
+      return i * 2
+   end
+   fn pass<T>(x: T) -> T is
+      return x
+   end
+   fn same(a: Secret<String>, b: Secret<String>) -> bool is
+      return a == b
+   end
+   fn keep(s: Secret<String>) -> Option<Secret<String>> is
+      return Some(s)
+   end
+
+   test "moves" is
+      let a := key(1)
+      let b := pass(a)
+      assert(same(b, key(1)))
+      let mut k := Key { id: 1, s: key(2) }
+      k.s := key(3)
+      assert(k.s == key(3))
+      match keep(key(4)) is
+         when Some(s) => assert(s == key(4))
+         when None => assert(false)
+      end
+      let mut h := Full(Secret.new(5))
+      match h is
+         when Full(s) => assert(s == Secret.new(5))
+         when Empty => assert(false)
+      end
+      h := Empty
+   end
+
+   test "collections" is
+      let mut v: Vec<Secret<String>> := Vec.new()
+      for i in 1 .. 50 loop
+         v.push(key(i))
+      end
+      match v.get(10) is
+         when Some(s) => assert(*s == key(11))
+         when None => assert(false)
+      end
+      match v.pop() is
+         when Some(s) => assert(s == key(50))
+         when None => assert(false)
+      end
+      v.clear()
+      let mut w := Vec.new()
+      for i in 1 .. 40 loop
+         w.push(Secret.new(twice(i)))
+      end
+      let xs := [key(1), key(2)]
+      assert(xs[1] == key(2))
+      let t := (key(5), 1)
+      assert(t.0 == key(5))
+   end
+end

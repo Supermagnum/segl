@@ -512,6 +512,10 @@ impl Cx {
             (TypeKind::Name { parts, args }, _) if !args.is_empty() => {
                 let xs: Vec<Ty> = match (parts[0].as_str(), a) {
                     ("Option", Ty::Option(x)) | ("Vec", Ty::Vec(x)) => vec![(**x).clone()],
+                    ("Secret", _) => match self.prog.secret(a) {
+                        Some(x) => vec![x.clone()],
+                        None => return,
+                    },
                     ("Result", Ty::Result(x, y)) => vec![(**x).clone(), (**y).clone()],
                     (n, Ty::Def(d)) => match self.gen.of.get(d) {
                         Some((m, xs)) if m == n => xs.clone(),

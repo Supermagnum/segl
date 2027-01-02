@@ -1,0 +1,10 @@
+-- test: M8-2
+-- expect: compile-fail
+-- error: E0304 at 8:27
+container body Test
+
+   fn f() is
+      let n := 5
+      let s := Secret.new(n)
+   end
+end

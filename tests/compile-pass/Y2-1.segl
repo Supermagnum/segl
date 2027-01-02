@@ -1,0 +1,8 @@
+-- test: Y2-1
+-- expect: compile-pass
+container body Test
+
+   fn f() is
+      let s := Secret.new(1)
+   end
+end

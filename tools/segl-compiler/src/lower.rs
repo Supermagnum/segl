@@ -2341,6 +2341,8 @@ impl<'a> L<'a> {
 
     fn can_eq(&self, t: &Ty) -> bool {
         match t {
+            _ if self.cx.prog.secret(t).is_some() => true,
+            _ if self.cx.prog.holds_secret(t) => false,
             Ty::Def(d) if self.cx.is_opaque(*d) => false,
             Ty::Int(_) | Ty::Float(_) | Ty::Bool | Ty::Str | Ty::String => true,
             Ty::Def(d) => match &self.cx.prog.defs[*d].kind {
@@ -3095,6 +3097,9 @@ impl<'a> L<'a> {
                 pos,
             );
         }
+        for a in args {
+            self.no_secret(&a.value)?;
+        }
         let mut area = String::new();
         if op.has_area() {
             let a = &args[0].value;
@@ -3121,13 +3126,81 @@ impl<'a> L<'a> {
         }
         let ops = self.args(&args[skip..], &ts)?;
         let e = Ty::Def(self.cx.io_error(pos));
-        let t = Ty::Result(Box::new(op.result()), Box::new(e));
+        let r = if op == IoOp::ReadSecret {
+            self.cx.secret_of(Ty::String, pos)?
+        } else {
+            op.result()
+        };
+        let t = Ty::Result(Box::new(r), Box::new(e));
         self.sys(Sys::Io(op, area), ops, t, pos)
+    }
+
+    /// `M21` and `M39`.
+    fn no_secret(&mut self, e: &Expr) -> R<()> {
+        if matches!(e.kind, ExprKind::Literal(_)) {
+            return Ok(());
+        }
+        if let ExprKind::Call { callee, args } = &e.kind {
+            if matches!(&callee.kind, ExprKind::Name(p) if matches!(p[0].as_str(), "Some" | "Ok" | "Err")) {
+                return args.iter().try_for_each(|a| self.no_secret(&a.value));
+            }
+        }
+        if let ExprKind::Tuple(es) | ExprKind::Array(es) = &e.kind {
+            return es.iter().try_for_each(|x| self.no_secret(x));
+        }
+        match self.probe(e) {
+            Ok(t) => self.not_secret(&t, root_pos(e)),
+            Err(_) => Ok(()),
+        }
+    }
+    fn not_secret(&self, t: &Ty, pos: Pos) -> R<()> {
+        if self.cx.prog.holds_secret(t) {
+            return err(
+                "E0305",
+                format!("{} holds a secret and cannot be shown, stored or turned into text", self.tn(t)),
+                pos,
+            );
+        }
+        Ok(())
+    }
+
+    /// Whether `e` reads a variable outside a call (`M36`).
+    fn reads_var(&self, e: &Expr) -> bool {
+        match &e.kind {
+            _ if self.is_place(e) => true,
+            ExprKind::Unary { expr, .. } | ExprKind::Try(expr) => self.reads_var(expr),
+            ExprKind::Binary { left, right, .. } => self.reads_var(left) || self.reads_var(right),
+            _ => false,
+        }
+    }
+
+    /// `Secret.new(x)` (`M20`, `M36`).
+    fn secret_new(&mut self, args: &[Arg], want: Option<&Ty>, pos: Pos) -> R<V> {
+        if args.len() != 1 {
+            return err("E0201", "Secret.new takes one argument", pos);
+        }
+        let x = &args[0].value;
+        let inner = want.and_then(|w| self.cx.prog.secret(w)).cloned();
+        let v = match &inner {
+            Some(t) => self.expr_as(x, t)?,
+            None => self.known(x)?,
+        };
+        if self.cx.prog.is_copy(&v.1) && self.reads_var(x) {
+            return err(
+                "E0304",
+                "Secret.new of a Copy variable would leave a copy behind",
+                root_pos(x),
+            );
+        }
+        let t = self.cx.secret_of(v.1.clone(), pos)?;
+        let o = self.fix(v, pos);
+        Ok(self.make(t, None, vec![o], pos))
     }
 
     /// Adds the text of `v` to the `String` behind `r` (`T40`).
     fn push_text(&mut self, r: Op, v: V, pos: Pos) -> R<V> {
         let (x, t) = v;
+        self.not_secret(&t, pos)?;
         let s = |s: &str| Op::Const(Const::Str(s.into()));
         match t {
             Ty::Str => Ok(self.builtin(Builtin::StrPush, vec![r, x], Ty::Unit, pos)),
@@ -3653,12 +3726,14 @@ impl<'a> L<'a> {
             return self.locked_call(o, name, args, pos);
         }
         match (tn, name) {
-            ("Secret", _) => return unsupported("Secret", pos),
+            ("Secret", "new") => return self.secret_new(args, want, pos),
+            ("Secret", _) => return err("E0101", format!("Secret has no function {name}"), pos),
             ("Console" | "Storage", _) => return self.io_call(tn, name, args, pos),
             ("String", "from") => {
                 if args.len() != 1 {
                     return err("E0201", "String.from takes one argument", pos);
                 }
+                self.no_secret(&args[0].value)?;
                 let v = self.known(&args[0].value)?;
                 let t = v.1.clone();
                 let x = self.fix(v, pos);
@@ -3912,6 +3987,7 @@ impl<'a> L<'a> {
             }
             (Ty::String, "push") => {
                 arity(1)?;
+                self.no_secret(&args[0].value)?;
                 let r = self.receiver(p, t.clone(), true, pos)?;
                 let v = self.known(&args[0].value)?;
                 self.push_text(r, v, pos)
@@ -3933,6 +4009,7 @@ impl<'a> L<'a> {
                 Ok(match name {
                     "push_str" => {
                         arity(1)?;
+                        self.no_secret(&args[0].value)?;
                         let (v, _) = self.expr_as(&args[0].value, &Ty::Str)?;
                         self.builtin(Builtin::StrPush, vec![r, v], Ty::Unit, pos)
                     }
@@ -4031,6 +4108,16 @@ fn loose(e: &Expr) -> bool {
             left,
             right,
         } => loose(left) && loose(right),
+        ExprKind::Call { callee, args } => {
+            args.len() == 1
+                && matches!(&callee.kind, ExprKind::Field { base, name }
+                    if name == "new" && matches!(&base.kind, ExprKind::Name(p) if p[0] == "Secret"))
+                && (loose(&args[0].value)
+                    || matches!(&args[0].value.kind, ExprKind::Array(_))
+                    || matches!(&args[0].value.kind, ExprKind::Call { callee, .. }
+                        if matches!(&callee.kind, ExprKind::Field { base, name }
+                            if name == "new" && matches!(&base.kind, ExprKind::Name(p) if p[0] == "Vec"))))
+        }
         ExprKind::Unary {
             op: UnaryOp::Neg | UnaryOp::BitNot,
             expr,

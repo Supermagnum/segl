@@ -190,6 +190,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B85 | Each kind of access gets its own broker. No further broker is built now. Answers `Q9`. | `A11` | Used in the draft |
 | B86 | `J52` is accepted. `V205` to `V228` are accepted, except that `V217` and `V219` are extended by `V229` and `V230`, and `V227` is overtaken by `J53`. | `docs/decisions.md` | Used |
 | B87 | Three runtimes chosen by what the program uses. A replaced file keeps its access bits. Refused requests count. | `J45`, `J46`, `J49`, `J53` | Used in the draft |
+| B88 | `Secret<T>` and `Console.read_secret` are built. | `M35` to `M41`, `F5`, `T50`, `J55` | Used in the draft |
 
 ## Open questions
 
@@ -212,6 +213,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
+| Q67 | How can a program use a secret beyond comparing it, while `M20` allows only bridges and bridges are not built? | Keep comparison only. Or define built-in operations, such as a key check, that never return the content. | Decide together with `Q22` | `M20`, 13.1 | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -259,6 +261,7 @@ Questions answered in 0.15.0: Q9 and Q64 to Q66 (`B82` to `B85`).
 - Dependency licences were checked from `cargo metadata`. `tools/segl-container` no longer uses `minicbor`, `pgp` or `rand`.
 - The published test keys are copied by design, so `K21` and `K22` cannot hold for them. Each test process starts its own XMSS state and reuses numbers.
 - The release program has no helper, so `T-4` runs inside the test build.
+- The 0.15.0 request asks that growing buffers leave no old copies. Under `M20` the content of a secret cannot grow. `M38` therefore covers a `Vec` that holds secrets and every buffer that grows in a program with secrets.
 
 ## Owner's answers on test signing
 
@@ -512,6 +515,13 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V230 | The broker sets the kept mode with `fchmod`, which its filter allows only for values up to `0777`. The limit of requests is checked before the permission. | Provisional |
 | V231 | The basic and task runtimes each have a second object with the code for numbers as text, and the task runtime one with the broker code. The system calls stay the same, and older programs keep their bytes. | Provisional |
 | V232 | The explanation of `S8` is added by the command line. The library returns the same codes as before. | Provisional |
+| V233 | `T` in `Secret<T>` is limited to integers, range and `new` types, `bool`, `String`, and arrays or `Vec` of the simple ones. A type parameter is refused. | Provisional |
+| V234 | `E0304` also covers parts of a variable and expressions that read one outside a nested call (`M36`). | Provisional |
+| V235 | Secrets compare with `==` and `!=` only. Unequal lengths answer at once. Records and enums that hold a secret cannot be compared (`M37`). | Provisional |
+| V236 | In a program with secrets every freed or grown heap buffer is overwritten. Each of the three runtimes has a further object for this, with the same system calls. | Provisional |
+| V237 | `E0305` covers every argument of `Console` and `Storage` and `push_str` (`M39`). | Provisional |
+| V238 | `Console.read_secret` has the parameters of `read_line` and is operation 6. The broker turns off the interrupt, quit and suspend keys while it reads, and drops a partial line after a timeout (`J55`). | Provisional |
+| V239 | Before any end of a program with secrets the runtime overwrites the whole heap, the used stacks and all shared data (`F5`). | Provisional |
 
 ## Crates used by the compiler
 

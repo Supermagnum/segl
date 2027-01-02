@@ -78,6 +78,7 @@ struct G<'p> {
     eq_done: usize,
     drops: Vec<(Ty, FuncId)>,
     code: usize,
+    secrets: bool,
 }
 
 fn sig(m: &ObjectModule, n: usize, ret: bool) -> Signature {
@@ -151,6 +152,19 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
         }
     }
+    let secrets = prog.needs_secret();
+    if secrets {
+        for (n, a, r) in [
+            ("segl_rt_wipe", 2, false),
+            ("segl_rt_same", 4, true),
+            ("segl_rt_keep", 2, false),
+        ] {
+            let s = sig(&m, a, r);
+            rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
+        }
+    }
+    // Room before shared data for the list that `F5` needs.
+    let head = if secrets { 16 } else { 0 };
     if trace {
         let s = sig(&m, 2, false);
         rt.insert(
@@ -181,6 +195,7 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
         eq_done: 0,
         drops: vec![],
         code: 0,
+        secrets,
     };
 
     // Only functions that can be reached are generated.
@@ -202,7 +217,7 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             g.m.declare_data(&format!("segl_o{i}"), Linkage::Local, true, false)
                 .map_err(e)?;
         let mut d = DataDescription::new();
-        d.define_zeroinit(size as usize);
+        d.define_zeroinit(head + size as usize);
         d.set_align(8);
         g.m.define_data(id, &d).map_err(e)?;
         g.objects.push(id);
@@ -221,7 +236,7 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             g.m.declare_data(&format!("segl_c{i}"), Linkage::Local, true, false)
                 .map_err(e)?;
         let mut d = DataDescription::new();
-        d.define_zeroinit(32 + size as usize);
+        d.define_zeroinit(head + 32 + size as usize);
         d.set_align(8);
         g.m.define_data(id, &d).map_err(e)?;
         g.channels.push(id);
@@ -293,13 +308,25 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             let out = c.scratch(size);
             let d = c.depth();
             c.store_k(d, 0, 1);
+            if secrets {
+                for (i, o) in prog.shared.objects.iter().enumerate() {
+                    let a = c.global(c.g.objects[i]);
+                    let n = c.k(c.g.size(&o.ty) as i128 + 8);
+                    c.rt("segl_rt_keep", &[a, n]);
+                }
+                for (i, ch) in prog.shared.channels.iter().enumerate() {
+                    let a = c.global(c.g.channels[i]);
+                    let n = c.k((c.g.size(&ch.ty) * ch.capacity as i64) as i128 + 32);
+                    c.rt("segl_rt_keep", &[a, n]);
+                }
+            }
             for (i, o) in prog.shared.objects.iter().enumerate() {
                 let a = c.object(i);
                 let f = c.g.funcs[o.init].ok_or("missing function")?;
                 c.call(f, &[a, a]);
             }
             for (i, ch) in prog.shared.channels.iter().enumerate() {
-                let a = c.global(c.g.channels[i]);
+                let a = c.channel(i);
                 let cap = c.k(ch.capacity as i128);
                 let sz = c.k(c.g.size(&ch.ty) as i128);
                 c.rt("segl_rt_channel", &[a, cap, sz]);
@@ -336,7 +363,7 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             if prog.shared.tasks.is_empty() {
                 for (i, ch) in prog.shared.channels.iter().enumerate().rev() {
                     if prog.needs_drop(&ch.ty) {
-                        let a = c.global(c.g.channels[i]);
+                        let a = c.channel(i);
                         let out = c.scratch(c.g.size(&ch.ty));
                         let (head, body, done) =
                             (c.b.create_block(), c.b.create_block(), c.b.create_block());
@@ -818,14 +845,40 @@ impl<'p> C<'_, 'p, '_> {
             self.global(self.g.depth)
         }
     }
+    fn shared(&mut self, d: DataId) -> Value {
+        let a = self.global(d);
+        if self.g.secrets {
+            self.at(a, 16)
+        } else {
+            a
+        }
+    }
+    fn channel(&mut self, i: usize) -> Value {
+        self.shared(self.g.channels[i])
+    }
+    fn wipe(&mut self, a: Value, n: i64) {
+        if n > 0 {
+            let n = self.k(n as i128);
+            self.rt("segl_rt_wipe", &[a, n]);
+        }
+    }
+    /// Moves a value that holds a secret without passing it through registers.
+    fn carry(&mut self, d: Value, s: Value, n: i64) {
+        let k = self.k(n as i128);
+        self.rt("segl_rt_move", &[d, s, k]);
+        self.wipe(s, n);
+    }
+    fn sealed(&self, t: &Ty) -> bool {
+        self.g.secrets && self.g.prog.owns_secret(t)
+    }
     /// The value of a protected object. Its lock lies in the 8 bytes before it.
     fn object(&mut self, i: usize) -> Value {
-        let a = self.global(self.g.objects[i]);
+        let a = self.shared(self.g.objects[i]);
         self.at(a, 8)
     }
     fn lock(&mut self, obj: usize, n: usize, name: &str) {
         if self.g.rt.contains_key(name) {
-            let a = self.global(self.g.objects[obj]);
+            let a = self.shared(self.g.objects[obj]);
             let w = self.k(self.g.prog.functions[n].slots[0].ty.has_mut_ref() as i128);
             self.rt(name, &[a, w]);
         }
@@ -842,7 +895,7 @@ impl<'p> C<'_, 'p, '_> {
         const WAIT: i64 = 56;
         let places: &[i64] = match op {
             IoOp::Write => &[DATA, WAIT],
-            IoOp::ReadLine => &[LIMIT, WAIT],
+            IoOp::ReadLine | IoOp::ReadSecret => &[LIMIT, WAIT],
             IoOp::Read => &[NAME, LIMIT, WAIT],
             IoOp::Create | IoOp::Replace => &[NAME, DATA, WAIT],
             IoOp::TestInput => &[DATA],
@@ -871,7 +924,11 @@ impl<'p> C<'_, 'p, '_> {
         self.b.switch_to_block(yes);
         self.store_k(d, 0, self.g.tag(&t, 0) as i128);
         let inner = self.at(d, 8);
-        self.copy(inner, out, self.g.size(&op.result()));
+        if op == IoOp::ReadSecret {
+            self.carry(inner, out, 24);
+        } else {
+            self.copy(inner, out, self.g.size(&op.result()));
+        }
         self.b.ins().jump(done, &[]);
         self.b.switch_to_block(no);
         self.store_k(d, 0, self.g.tag(&t, 1) as i128);
@@ -894,7 +951,7 @@ impl<'p> C<'_, 'p, '_> {
                 let (a, b) = (self.val(&args[0])?, self.val(&args[1])?);
                 let list = self.scratch(cs.len() as i64 * 8);
                 for (i, &c) in cs.iter().enumerate() {
-                    let ch = self.global(self.g.channels[c]);
+                    let ch = self.channel(c);
                     self.store(ch, list, i as i64 * 8);
                 }
                 let n = self.k(cs.len() as i128);
@@ -903,7 +960,7 @@ impl<'p> C<'_, 'p, '_> {
             Sys::Send(c) | Sys::Receive(c) => {
                 let el = &prog.shared.channels[*c].ty;
                 let t = self.ty(dst)?;
-                let ch = self.global(self.g.channels[*c]);
+                let ch = self.channel(*c);
                 let wait = self.val(&args[args.len() - 1])?;
                 let d = self.addr(dst)?;
                 let send = matches!(s, Sys::Send(_));
@@ -925,6 +982,9 @@ impl<'p> C<'_, 'p, '_> {
                 self.store_k(d, 0, self.g.tag(&t, 0) as i128);
                 if send {
                     self.store_k(d, 8, 0);
+                    if self.sealed(el) {
+                        self.wipe(held, self.g.size(el));
+                    }
                 }
                 self.b.ins().jump(done, &[]);
                 self.b.switch_to_block(no);
@@ -1081,6 +1141,10 @@ impl<'p> C<'_, 'p, '_> {
                 let t = self.ty(p)?;
                 let s = self.addr(p)?;
                 let n = self.g.size(&t);
+                if self.sealed(&t) {
+                    self.carry(d, s, n);
+                    return Ok(());
+                }
                 self.copy(d, s, n);
                 if matches!(o, Op::Move(_)) && self.g.prog.needs_drop(&t) {
                     self.zero(s, n);
@@ -1320,6 +1384,19 @@ impl<'p> C<'_, 'p, '_> {
         Ok(())
     }
     fn eq_call(&mut self, t: &Ty, a: Value, b: Value) -> R<Value> {
+        if let Some(x) = self.g.prog.secret(t).cloned() {
+            let (ap, an, bp, bn) = if matches!(x, Ty::String | Ty::Vec(_)) {
+                let sz = self.g.prog.elem(&x).map_or(1, |e| self.g.size(&e));
+                let (ap, an, bp, bn) = (self.load(a, 0), self.load(a, 8), self.load(b, 0), self.load(b, 8));
+                let an = self.b.ins().imul_imm_s(an, sz);
+                let bn = self.b.ins().imul_imm_s(bn, sz);
+                (ap, an, bp, bn)
+            } else {
+                let n = self.k(self.g.size(&x) as i128);
+                (a, n, b, n)
+            };
+            return Ok(self.rt("segl_rt_same", &[ap, an, bp, bn]));
+        }
         let id = match self.g.eq.iter().find(|x| x.0 == *t) {
             Some(x) => x.1,
             None => {
@@ -1412,6 +1489,11 @@ impl<'p> C<'_, 'p, '_> {
         self.b.ins().iadd(base, off)
     }
     fn drop_body(&mut self, t: &Ty, a: Value) -> R<()> {
+        if let Some(x) = self.g.prog.secret(t).cloned() {
+            self.drop_at(&x, a)?;
+            self.wipe(a, self.g.size(&x));
+            return Ok(());
+        }
         match t {
             Ty::Vec(el) => {
                 let (p, n) = (self.load(a, 0), self.load(a, 8));
@@ -1531,7 +1613,11 @@ impl<'p> C<'_, 'p, '_> {
                     c.store(last, v, 8);
                     let p = c.load(v, 0);
                     let x = c.item(p, last, sz);
-                    c.copy(out, x, sz);
+                    if c.sealed(&el) {
+                        c.carry(out, x, sz);
+                    } else {
+                        c.copy(out, x, sz);
+                    }
                     Ok(())
                 })?;
             }
@@ -1550,6 +1636,10 @@ impl<'p> C<'_, 'p, '_> {
             Builtin::VecClear | Builtin::StrClear => {
                 let (p, n) = (self.load(v, 0), self.load(v, 8));
                 self.drop_items(&el, p, n)?;
+                if self.g.secrets {
+                    let all = self.b.ins().imul_imm_s(n, sz);
+                    self.rt("segl_rt_wipe", &[p, all]);
+                }
                 self.store_k(v, 8, 0);
                 self.store_k(d, 0, 0);
             }
@@ -1621,7 +1711,12 @@ impl<'p> C<'_, 'p, '_> {
             let rest = self.at(fr, params);
             self.zero(rest, total - params);
         }
-        self.copy(fr, args, params);
+        let sealed_args = f.slots[..f.params].iter().any(|s| self.sealed(&s.ty));
+        if sealed_args {
+            self.carry(fr, args, params);
+        } else {
+            self.copy(fr, args, params);
+        }
         let buf = self.scratch(argbuf);
 
         let mut blocks: Vec<Option<Block>> = vec![None; f.blocks.len()];
@@ -1676,9 +1771,18 @@ impl<'p> C<'_, 'p, '_> {
                     self.store_k(d, 0, tag as i128);
                     o = 8;
                 }
+                let seal = self.g.secrets && self.g.prog.secret(&self.ty(dst)?).is_some();
                 for x in fields {
                     let a = self.at(d, o);
-                    self.put(a, x)?;
+                    match x.place() {
+                        // The temporary that held the content is overwritten too.
+                        Some(p) if seal => {
+                            let s = self.addr(p)?;
+                            let n = self.g.size(&self.ty(p)?);
+                            self.carry(a, s, n);
+                        }
+                        _ => self.put(a, x)?,
+                    }
                     o += self.g.size(&self.op_ty(x)?);
                 }
             }
@@ -1924,7 +2028,11 @@ impl<'p> C<'_, 'p, '_> {
                     let a = self.slot(*slot);
                     self.drop_at(t, a)?;
                     let n = self.g.size(t);
-                    self.zero(a, n);
+                    if self.sealed(t) {
+                        self.wipe(a, n);
+                    } else {
+                        self.zero(a, n);
+                    }
                 }
             }
             InstKind::CheckRange { val, lo, hi } if self.g.prog.is_wide(&self.op_ty(val)?) => {

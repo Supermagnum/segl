@@ -18,6 +18,10 @@ impl Mutex {
     pub const fn new() -> Mutex {
         Mutex(AtomicU32::new(0))
     }
+    #[cfg(secret)]
+    pub fn try_lock(&self) -> bool {
+        self.0.compare_exchange(0, 1, Acquire, Relaxed).is_ok()
+    }
     pub fn lock(&self) {
         if self.0.compare_exchange(0, 1, Acquire, Relaxed).is_ok() {
             return;

@@ -1,0 +1,8 @@
+-- test: M35-1
+-- expect: compile-fail
+-- error: E0201 at 6:12
+container body Test
+
+   fn f(s: Secret<f64>) is
+   end
+end

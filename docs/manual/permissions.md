@@ -83,6 +83,10 @@ The broker first writes a temporary file in the same folder and then renames it.
 
 Every line from a program started by `segl-test run`, including its fault reports, starts with `| `. Messages from the loader do not. Characters that could control the terminal or change the direction of text are replaced by a placeholder. New lines and tabs are kept.
 
+## Reading a password
+
+`Console.read_secret(limit, timeout)` needs `console.read` and reads one line without showing what you type. The program receives a `Secret<String>`, which it can compare but not print or store. While it waits, Ctrl-C and Ctrl-Z do nothing. The broker restores the terminal before it answers, and the loader does so if the broker or the program stops. If the loader itself is killed, type `reset` and press Enter.
+
 ## What the program still cannot do
 
 - Open files or network connections by itself. The sandbox stops a program that tries.

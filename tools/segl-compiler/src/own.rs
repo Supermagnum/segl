@@ -7,6 +7,10 @@ use crate::sir::*;
 
 pub fn check_own(prog: &Program) -> Result<(), Vec<Error>> {
     let mut errs = Vec::new();
+    if let Some(p) = prog.secrets_ok() {
+        let m = "a secret cannot be Copy or hold this type";
+        return Err(vec![Error::new("E0201", m, prog.path.clone(), p.line, p.column)]);
+    }
     for f in &prog.functions {
         if let Err((code, msg, pos)) = check_fn(prog, f) {
             errs.push(Error::new(
@@ -159,6 +163,22 @@ struct C<'a> {
 
 fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
     let nb = f.blocks.len();
+    if prog.needs_secret() {
+        for i in f.blocks.iter().flat_map(|b| &b.insts) {
+            if let Err(m) = prog.keeps_secrets(f, &i.kind) {
+                let code = if m == "copy of a secret" {
+                    "E0301"
+                } else if m == "secret passed to output" {
+                    "E0305"
+                } else if m.contains("named") {
+                    "E0304"
+                } else {
+                    "E0201"
+                };
+                return Err((code, m.into(), i.pos));
+            }
+        }
+    }
     let mut internal = BTreeSet::new();
     for b in &f.blocks {
         for i in &b.insts {

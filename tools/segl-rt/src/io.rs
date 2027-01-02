@@ -20,9 +20,10 @@ pub const LINE: u8 = 2;
 pub const READ: u8 = 3;
 pub const CREATE: u8 = 4;
 pub const REPLACE: u8 = 5;
-pub const TEST_INPUT: u8 = 6;
-pub const TEST_OUTPUT: u8 = 7;
-pub const TEST_FILE: u8 = 8;
+pub const SECRET: u8 = 6;
+pub const TEST_INPUT: u8 = 7;
+pub const TEST_OUTPUT: u8 = 8;
+pub const TEST_FILE: u8 = 9;
 
 const MAX_FILE: usize = 1 << 20;
 const MAX_LINE: usize = 1 << 16;
@@ -122,7 +123,7 @@ impl Request<'_> {
     pub fn check(&self) -> u32 {
         let big = match self.op {
             SHOW => self.data.len() > MAX_LINE,
-            LINE => self.limit > MAX_LINE as u64,
+            LINE | SECRET => self.limit > MAX_LINE as u64,
             READ => self.limit > MAX_FILE as u64,
             CREATE | REPLACE | TEST_FILE => self.data.len() > MAX_FILE,
             _ => false,
@@ -152,7 +153,7 @@ impl Request<'_> {
     /// Status and length of an answer header (`J43`), or `None` when it is malformed.
     pub fn answer(&self, h: &[u8; 12]) -> Option<(u32, usize)> {
         let (status, len) = (word(h, 4), word(h, 8) as u64);
-        let most = if status == 0 && matches!(self.op, LINE | READ) {
+        let most = if status == 0 && matches!(self.op, LINE | SECRET | READ) {
             self.limit
         } else {
             0
@@ -298,22 +299,34 @@ impl Imitation {
                 self.input += r.data.len();
                 0
             }
-            LINE => {
+            LINE | SECRET => {
                 let rest = part(mem, self.taken, self.input - self.taken);
                 if rest.is_empty() {
                     return END_OF_INPUT;
                 }
                 let end = find(rest, b'\n').unwrap_or(rest.len());
+                let from = self.taken;
                 self.taken += (end + 1).min(rest.len());
                 let mut len = end;
                 if len > 0 && byte(rest, len - 1) == b'\r' {
                     len -= 1;
                 }
-                if len as u64 > r.limit {
-                    return TOO_LARGE;
+                let status = if len as u64 > r.limit {
+                    TOO_LARGE
+                } else {
+                    give(part(rest, 0, len));
+                    0
+                };
+                if r.op == SECRET {
+                    let mut i = from;
+                    while i < self.taken {
+                        if let Some(b) = mem.get_mut(i) {
+                            *b = core::hint::black_box(0);
+                        }
+                        i += 1;
+                    }
                 }
-                give(part(rest, 0, len));
-                0
+                status
             }
             READ | CREATE | REPLACE | TEST_FILE => match mem.get_mut(STORE..) {
                 Some(m) => self.file(m, r, give),

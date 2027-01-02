@@ -27,13 +27,13 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 
 | Tests | Count | Passed |
 |---|---|---|
-| `tests/compile-pass` files | 130 | 130 |
-| `tests/compile-fail` files | 578 | 578 |
-| `tests/run` files, 167 of them expecting a fault | 298 | 298 |
-| `tests/projects` folders, with 74 `.segl` files | 32 | 32 |
+| `tests/compile-pass` files | 131 | 131 |
+| `tests/compile-fail` files | 586 | 586 |
+| `tests/run` files, 167 of them expecting a fault | 300 | 300 |
+| `tests/projects` folders, with 78 `.segl` files | 34 | 34 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
-| `tools/segl-compiler/tests/io.rs` | 15 | 15 |
+| `tools/segl-compiler/tests/io.rs` | 18 | 18 |
 | `tools/segl-compiler/tests/loader.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/native.rs` | 16 | 16 |
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
@@ -41,10 +41,11 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/recheck.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
+| `tools/segl-compiler/tests/secret.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/suite.rs` | 18 | 18 |
 | `tools/segl-compiler/tests/tasks.rs` | 11 | 11 |
 
-All 129 Rust tests passed. None was ignored. One test in `io.rs` only serves as a child process for the others.
+All 141 Rust tests passed. None was ignored. One test in `io.rs` only serves as a child process for the others.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them, except native programs with tasks (see Other limits). A test with its `drop` removed is caught.
@@ -93,7 +94,7 @@ No example needs an unsupported feature. `examples/first_program`, `examples/not
 
 ## Starting test programs
 
-`tools/segl-compiler/tests/loader.rs` and `tools/segl-loader/src/tests.rs` cover section 16.9. Run the second set with `cargo test --locked` in `tools/segl-loader`. Its 28 tests, including those for the broker, passed on Linux 7.0, where unprivileged user namespaces, Landlock and seccomp are available. `RUN-4` is also checked for every refusal in `tools/segl-container/tests/container.rs` and `signing.rs`. `RUN-10` is also in `tools/segl-container/tests/release.rs`.
+`tools/segl-compiler/tests/loader.rs` and `tools/segl-loader/src/tests.rs` cover section 16.9. Run the second set with `cargo test --locked` in `tools/segl-loader`. Its 37 tests, including those for the broker, passed on Linux 7.0, where unprivileged user namespaces, Landlock and seccomp are available. `RUN-4` is also checked for every refusal in `tools/segl-container/tests/container.rs` and `signing.rs`. `RUN-10` is also in `tools/segl-container/tests/release.rs`.
 
 | ID | Case | Expected | Actual |
 |---|---|---|---|
@@ -111,6 +112,9 @@ No example needs an unsupported feature. `examples/first_program`, `examples/not
 | RUN-12 | Program with the task note creates a process, or a program without the note creates a thread | Ended by the sandbox | Ended by the sandbox |
 | RUN-13 | Tasks exchange messages through a channel and `select` | Exit code 0 | Exit code 0 |
 | RUN-14 | `examples/two_tasks` with the stored test policy | Exit code 0 | Exit code 0 |
+| RUN-15 | Exact allowlist of each runtime of `J53` | Only the listed calls and arguments | Only the listed calls and arguments |
+| RUN-16 | Program of the basic or broker runtime creates a thread | Ended by the sandbox | Ended by the sandbox |
+| RUN-17 | Program without permissions writes control characters, or faults | Cleaned text with `| `. The fault report is shown | Cleaned text with `| `. The fault report is shown |
 
 On a computer that does not allow the sandbox, these tests check only the refusal and print `NOT RUN`. The refusal on such a computer was not observed here. `RUN-8` imitates a missing layer in test code.
 
@@ -134,6 +138,11 @@ On a computer that does not allow the sandbox, these tests check only the refusa
 | BR-12 | One layer of the broker sandbox missing | `L-SANDBOX` | `L-SANDBOX` |
 | BR-13 | `storage.write` only, then a read | `Denied` | `Denied` |
 | BR-14 | Limits of `J45` passed | `Limit` | `Limit` |
+| BR-15 | Replace a file with mode `07755` | Mode `0755`. A new file gets `0600` | Mode `0755`. A new file gets `0600` |
+| BR-16 | Refused requests | Counted. Beyond the limit `Limit` | Counted. Beyond the limit `Limit` |
+| BR-17 | Operation 6 on a terminal | No echo while reading. Settings restored afterwards | No echo while reading. Settings restored afterwards |
+| BR-18 | Operation 6 with a timeout, a stopped program or a stopped broker | Settings restored | Settings restored |
+| BR-19 | `ioctl` other than `TCGETS` and `TCSETS` in the broker | Ended by the sandbox | Ended by the sandbox |
 
 `BR-5` used a 64 KiB `tmpfs` in a private user and mount namespace in place of a full disk. A quota was not tested.
 
@@ -146,9 +155,20 @@ On a computer that does not allow the sandbox, these tests check only the refusa
 - The same tests pass in the interpreter and as native code (`T48-1`).
 - `examples/notes` runs with the stored test policy and writes its report.
 
+## Secrets
+
+`tools/segl-compiler/tests/secret.rs` covers `M8`, `M16`, `M20`, `M21`, `M35` to `M40`, `F5` and `T50`.
+
+- Misuse is refused by the checker, and faulty SIR by `sircheck.rs`, `own.rs` and `recheck.rs`.
+- The same tests pass in the interpreter and as native code. The interpreter counts the secrets it overwrites, also after a fault.
+- A stand-in broker gives a pattern to a running native program and searches its writable memory. One copy is found while the secret is held and none after it was dropped. The same search finds a plain line in freed memory. Moved numbers and a growing `Vec` of secrets leave no further copies.
+- Fault messages, compiler errors, the build record and test output do not hold the value.
+
+`seglc` keeps the overwriting in the program by calling the runtime, which is compiled separately. Cranelift cannot remove that call. The runtime overwrites with the assembly instruction `rep stosb`, which the Rust compiler must keep.
+
 ## Supported
 
-Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `test` blocks and `main`.
+Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `Console` and `Storage` with their permissions in programs, `String.from`, `push` and `byte` for text, `Secret<T>` and `Console.read_secret`, `test` blocks and `main`.
 
 ## Not supported yet
 
@@ -159,7 +179,6 @@ These give `not supported yet` with a position and exit code 1.
 - Bridges, dependencies, permissions other than console and storage, and any permission in a library or service
 - Encrypted disks and `disk.control` (`DK20`)
 - The `embedded` profile
-- `Secret<T>`
 - Fixed-point types and record layout
 - Generic traits, methods with their own type parameters, `impl` for one fixed copy of a generic type and `impl Copy` for a generic type
 - Generics on private, `new`, range and fixed-point types, and invariants written on a generic record
@@ -191,13 +210,18 @@ These give `not supported yet` with a position and exit code 1.
 - `priority` is checked and otherwise ignored. The interpreter's clock moves only when every task waits, so a busy loop on `Instant.now()` never ends there. The interpreter does not apply the `stack` size.
 - `seglc` accepts at most 64 tasks, 1 GiB of task stacks, a channel capacity of 65536 and 16 MiB for all channels. In native code all channels share one lock.
 
+- A secret can only be moved, held and compared for equality. The time of a comparison shows whether the lengths are equal and, when they are, how long the content is (`M37`). The timing was not measured.
+- Overwriting secrets has limits (`M41`). Copies can remain in processor registers, on the stack, in the kernel, in swap space and in memory after a sudden power loss. The interpreter overwrites only as far as safe Rust allows. `emit-sir` and the program file hold literals from the source. The overwriting at the end of the process (`F5`) was run but its result was not inspected.
+- `Console.read_secret` was tested in the broker and in built programs with a stand-in broker. No test sends it from a built program through the real broker.
+
 ## Not run
 
 Section 16.3 tests that are not stored:
 
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
 - `T43-2`: kept inside `tools/segl-compiler/tests/io.rs`, which also covers the other calls of `T43-1`.
-- `M8-1`, `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
+- `M38-2`, `M40-1`: kept inside `tools/segl-compiler/tests/secret.rs`.
+- `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
 - `P13-1`, `P14-1`, `P15-1`, `P34-2`: need services.
 - `A2-1`, `A3-1`, `A4-1`, `D4-1`: need other permissions, bridges or dependencies.
 
@@ -337,6 +361,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T26-1 | compile-pass | compile-pass |
 | T34-10 | compile-pass | compile-pass |
 | T35-10 | compile-pass | compile-pass |
+| Y2-1 | compile-pass | compile-pass |
 
 ## Compile-fail tests
 
@@ -482,10 +507,12 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M4-96 | E0302 at 10:7 | E0302 at 10:7 |
 | M4-97 | E0302 at 9:7 | E0302 at 9:7 |
 | M4-99 | E0303 at 11:17 | E0303 at 11:17 |
+| M8-2 | E0304 at 8:27 | E0304 at 8:27 |
 | M14-1 | E0201 at 10:4 | E0201 at 10:4 |
 | M15-11 | E0201 at 13:18 | E0201 at 13:18 |
 | M15-12 | E0201 at 7:18 | E0201 at 7:18 |
 | M15-13 | E0201 at 11:18 | E0201 at 11:18 |
+| M16-1 | E0301 at 11:12 | E0301 at 11:12 |
 | M17-10 | E0303 at 7:14 | E0303 at 7:14 |
 | M17-11 | E0303 at 7:14 | E0303 at 7:14 |
 | M17-12 | E0303 at 7:14 | E0303 at 7:14 |
@@ -493,6 +520,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M17-14 | E0303 at 7:14 | E0303 at 7:14 |
 | M17-15 | E0303 at 17:17 | E0303 at 17:17 |
 | M17-16 | E0303 at 6:4 | E0303 at 6:4 |
+| M20-1 | E0304 at 7:27 | E0304 at 7:27 |
 | M21-1 | E0101 at 6:9 | E0101 at 6:9 |
 | M22-14 | E0302 at 34:7 | E0302 at 34:7 |
 | M22-15 | E0302 at 26:11 | E0302 at 26:11 |
@@ -667,6 +695,11 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M34-12 | E0302 at 11:10 | E0302 at 11:10 |
 | M34-13 | E0402 at 13:7 | E0402 at 13:7 |
 | M34-14 | E0301 at 11:19 | E0301 at 11:19 |
+| M35-1 | E0201 at 6:12 | E0201 at 6:12 |
+| M35-2 | E0101 at 8:16 | E0101 at 8:16 |
+| M36-1 | E0304 at 7:29 | E0304 at 7:29 |
+| M37-2 | E0201 at 7:18 | E0201 at 7:18 |
+| M39-1 | E0305 at 7:28 | E0305 at 7:28 |
 | P3-1 | E0503 at 9:19 | E0503 at 9:19 |
 | P3-2 | E0503 at 17:10 | E0503 at 17:10 |
 | P3-3 | E0401 at 19:11 | E0401 at 19:11 |
@@ -1056,6 +1089,8 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M34-1 | run-pass | run-pass |
 | M34-2 | run-pass | run-pass |
 | M34-3 | fault F-PRE | fault F-PRE |
+| M37-1 | run-pass | run-pass |
+| M38-1 | run-pass | run-pass |
 | P2-1 | run-pass | run-pass |
 | P16-3 | run-pass | run-pass |
 | P20-1 | run-pass | run-pass |
@@ -1237,6 +1272,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | C6-15 | compile-pass | compile-pass |
 | C6-16 | E0404 at 9:13 | E0404 at 9:13 |
 | C6-17 | compile-pass | compile-pass |
+| M8-1 | E0305 at 5:30 | E0305 at 5:30 |
 | N8-1 | E0405 at 1:1 | E0405 at 1:1 |
 | N8-10 | E0405 at 1:1 | E0405 at 1:1 |
 | P2-2 | run-pass, main 0 | run-pass, main 0 |
@@ -1248,6 +1284,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | T43-1 | E0601 at 4:16 | E0601 at 4:16 |
 | T46-1 | run-pass, main 0 | run-pass, main 0 |
 | T48-1 | run-pass, main 0 | run-pass, main 0 |
+| T50-1 | run-pass, main 0 | run-pass, main 0 |
 | W1-1 | run-pass | run-pass |
 | W2-1 | E0901 at 4:1 | E0901 at 4:1 |
 | W2-2 | E0902 at 8:4 | E0902 at 8:4 |
