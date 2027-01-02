@@ -18,6 +18,8 @@ Test only code and containers that belong to the project, on a local machine or 
 | Segl lexer, parser, type checker, SIR and machine code | Yes, with `tools/segl-compiler`. Machine code exists for `linux-x86_64` only. |
 | Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks and channels inside one program are supported. `Secret<T>` and service calls are not. |
 | Test loader and sandbox | Yes, for test programs without permissions on `linux-x86_64`. Use `tools/segl-loader` and `segl-test run`. |
+| Simulated key holder | Yes, with `cargo test --features simulated` in `tools/segl-keyholder`. |
+| Fixed cipher set, XMSS state, real key holder | No. Those parts are not built. |
 | Sealed containers, release loaders and bridges | No. Those parts are not built. |
 
 Claim that a Segl test compiled or ran only when you ran it. Do not use real keys, PINs, recovery keys or the normal GnuPG folder.
@@ -145,6 +147,18 @@ A sandbox violation is not a Segl fault. Do not change system settings to make t
 - The interpreter's clock moves only when every task waits. Wait with `loop every`, a channel or `select`, and not with a busy loop on `Instant.now()`.
 - Passing tests do not prove that there are no race conditions.
 
+### Key holder and encrypted disks
+
+`tools/segl-keyholder/tests/sim.rs` holds the tests for the simulation.
+
+- Use only the keys in `tests/keys/keyholder`. Run GnuPG with `--homedir` in a new temporary folder.
+- Run `cryptsetup` only on an image file in a temporary folder. Never name a device path, never use root, and never run `luksSuspend`.
+- Check that every refusal has the same reply and carries no key data.
+- After each erasing event, check that decryption fails until the key is loaded again.
+- Test the loss reaction as a state machine.
+- When `gpg` or `cryptsetup` is missing, report the test as not run.
+- When XMSS signing exists, test that a crash between storing the number and releasing the signature never repeats a number (`K20`).
+
 ## 4. Fuzzing
 
 Fuzzing feeds many inputs to a program and watches for a defect. The inputs include valid files, near-valid files and random bytes.
@@ -160,6 +174,8 @@ This repository has no fuzzer. Do not write, generate, install or run one unless
 | Manifest | Manifest bytes | Refuse bad manifests with `L-MANIFEST` or `L-PURPOSE`. Never crash or hang. | Today |
 | Policy | Policy bytes | Refuse bad policy with `L-POLICY`. Never crash or hang. | Today |
 | Test container verify | Whole container | Accept only a valid test container. Refuse every changed file. | Today |
+| Key holder frames | Bytes inside the protected connection | Refuse or close. Never crash, hang or return key data. | Today, in the simulation |
+| XMSS signature | Signature bytes | Refuse a bad signature. Never crash or hang. | After XMSS is built |
 | verify-source paths | Folder tree | Refuse a symbolic link, a device or a bad `N4` path with `L-SOURCE`. Never change the folder. | Today |
 | `segl.toml` | Build-file text | Refuse an unknown key or a missing required key. | Now, with `seglc` |
 | Lexer | Segl source | Never crash or hang. Report `E0001` or `E0002` for bad input. | Now, with `seglc` |

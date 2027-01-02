@@ -1,6 +1,6 @@
 # Ownership review
 
-This document is for a person who reviews how `seglc` 0.11.0 enforces `M1` to `M32` of the specification. An AI tool wrote it from reading the code. It is not an independent review, and nobody has proved the checker correct.
+This document is for a person who reviews how `seglc` 0.12.0 enforces `M1` to `M32` of the specification. An AI tool wrote it from reading the code. It is not an independent review, and nobody has proved the checker correct.
 
 ## Where to look
 

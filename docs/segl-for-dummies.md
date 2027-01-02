@@ -8,7 +8,7 @@ A programming language is a way for people to write instructions that a computer
 
 "Segl" is the Norwegian word for "seal", as in the wax seal on a letter. The name is a working title.
 
-Segl is still a draft, version 0.11.0. This page describes how it is designed. Many parts have not been built yet. The [README](../README.md) says what works today.
+Segl is still a draft, version 0.12.0. This page describes how it is designed. Many parts have not been built yet. The [README](../README.md) says what works today.
 
 ## The main idea
 
@@ -89,7 +89,7 @@ A programmer can write one piece of code that works with different kinds of data
 
 ### Doing several things at once
 
-A program can have several **tasks** running side by side. They may share data only in controlled ways, for example by sending messages to each other or by using a guarded storage place where only one task at a time can make changes. Messages travel through **channels**, which are named queues with a fixed size. A task that waits for a message always says how long it is willing to wait.
+A program can have several **tasks** running side by side. They may share data only in controlled ways, for example by sending messages to each other or by using a guarded storage place where only one task at a time can make changes. Messages travel through **channels**, which are named queues with a fixed size. A task that waits for a message always says how long it is willing to wait. Channels work only inside one program. Separate programs are meant to talk through service calls.
 
 ### Keeping secrets out of sight
 
@@ -105,7 +105,8 @@ The design also includes:
 
 - **Protection against old versions.** A stored version counter is used to refuse an old version that may have known flaws.
 - **Sealed containers.** The content stays encrypted until an approved key unlocks it. This is meant to help if a device is stolen while it is switched off.
-- **Preparation for quantum computers.** Future quantum computers may break some of today's encryption. Segl plans to combine established methods with newer ones designed to resist that.
+- **Preparation for quantum computers.** Future quantum computers may break some of today's encryption. In the draft design, every signature and every exchange of keys combines an established method with a newer one designed to resist that. Both must succeed. Each version of Segl fixes one public list of methods. The tools do not use this list yet.
+- **Encrypted disks.** A draft design keeps the key to an encrypted Linux disk in a small chip. The key disappears when the chip loses power. While the disk is open, the computer still holds a copy of the disk key in its memory. Only a simulation exists. The [manual](manual/encrypted-disks.md) explains it.
 
 ## Asking for permission
 
@@ -121,7 +122,7 @@ The same language is intended for small devices, servers and desktop computers. 
 - A built program can be put into a test container and signed with a test key. The tools can check that container. [A first program in a test container](first-program.md) shows the steps.
 - Programs built by the compiler are not signed or confined by the compiler itself. The test tool can start such a container in a sandbox, a confined space where the program cannot open files, use the network or start other programs. This works only for test programs that ask for no permissions. Nobody independent has reviewed that sandbox.
 
-Messages between separate programs, secrets, permissions, bridges, the release loader and the supervisor have not been built.
+Calls between separate programs, the new list of encryption methods, a real key chip, secrets, permissions, bridges, the release loader and the supervisor have not been built.
 
 ## What Segl cannot do
 

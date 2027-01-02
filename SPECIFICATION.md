@@ -1,7 +1,7 @@
 # Segl Language Specification
 
-**Version:** 0.11.0 (draft)
-**Date:** 1 January 2027
+**Version:** 0.12.0 (draft)
+**Date:** 2 January 2027
 **Name:** "Segl" (Norwegian for "seal") is a working title.
 
 Segl is a memory-safe programming language that combines Rust's ownership with Ada's range types and contracts. Every program ships in an OpenPGP-signed container, so tampering is detected before the program runs. A container can also be encrypted until a hardware token unlocks it.
@@ -1806,7 +1806,7 @@ version = "1.0.0"
 target = "linux-x86_64"
 source_hash = "<64 hex digits>"
 program_sha256 = "<64 hex digits>"
-seglc = "0.11.0"
+seglc = "0.12.0"
 cranelift = "0.139.1"
 ```
 
@@ -1905,11 +1905,13 @@ segl-spec/
 - **Z5.** Security problems are reported privately to the maintainers' published OpenPGP key.
 - **Z6.** The specification uses semantic versioning. Before 1.0, any version may break compatibility.
 
-### 15.3 State of the repository in 0.11.0
+### 15.3 State of the repository in 0.12.0
 
 - `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 9 in part. `docs/compiler-results.md` records its tests and limits.
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
 - `tools/segl-loader` holds the loader that `segl-test run` uses (section 14.7).
+- `tools/segl-keyholder` holds a test-only simulation of the key holder in section 12.7. `docs/manual/encrypted-disks.md` explains the design.
+- The fixed cipher set (sections 11.6 to 11.9) is not built. `docs/proposals/cipher-migration.md` gives the order of work.
 - `tools/version.rs` holds the Segl version that `seglc` and the container tool both use.
 - `tools/build_record.rs` holds the build record format and source tree hash that both tools use.
 - `rust-toolchain.toml` pins the Rust version that builds the tools.

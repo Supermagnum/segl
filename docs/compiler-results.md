@@ -1,12 +1,12 @@
 # Compiler test results
 
-Results for `seglc` and specification 0.11.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
+Results for `seglc` and specification 0.12.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
 
 ## Versions
 
 | Part | Version |
 |---|---|
-| `seglc` | 0.11.0 |
+| `seglc` | 0.12.0 |
 | `rustc` and `cargo` | 1.101.0, pinned in `rust-toolchain.toml` |
 | Machine-code generator | Cranelift 0.139.1 |
 | Linker for Segl programs | GNU ld 2.42, found as `ld` in `PATH` |
@@ -40,10 +40,10 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
 | `tools/segl-compiler/tests/recheck.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
-| `tools/segl-compiler/tests/suite.rs` | 17 | 17 |
+| `tools/segl-compiler/tests/suite.rs` | 18 | 18 |
 | `tools/segl-compiler/tests/tasks.rs` | 11 | 11 |
 
-All 111 Rust tests passed. None was ignored.
+All 112 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them, except native programs with tasks (see Other limits). A test with its `drop` removed is caught.
@@ -123,6 +123,7 @@ These give `not supported yet` with a position and exit code 1.
 - Service calls
 - Protected objects, tasks and channels in a specification file, a library or a service
 - Bridges, permissions and dependencies
+- Encrypted disks and `disk.control` (`DK20`)
 - The `embedded` profile
 - `Secret<T>`
 - Fixed-point types and record layout

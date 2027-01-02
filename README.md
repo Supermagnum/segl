@@ -12,7 +12,7 @@ Segl is a draft programming language for programs that must keep working when in
 
 New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
 
-Status: the specification is a draft, version 0.11.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft, version 0.12.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
@@ -97,7 +97,8 @@ The specification names ownership from Rust, and range types, contracts and incl
 | Source check of an unpacked folder with test keys | Tested with test keys | [docs/source-check-results.md](docs/source-check-results.md) |
 | Release signing | Specified | Section 11. Waiting for a second maintainer |
 | Sealed containers | Specified | Section 12 |
-| Post-quantum hybrid mode | Specified | Section 11.4. Algorithms stay `proposed` |
+| Fixed cipher set with hybrid signatures and key agreement | Draft | Sections 11.6 to 11.9. Not built. Algorithms stay `proposed`, and existing tests still use Ed25519. See [docs/proposals/cipher-migration.md](docs/proposals/cipher-migration.md) |
+| Encrypted disks with a key holder | Draft | Section 12.7. Only a test simulation exists. See [docs/manual/encrypted-disks.md](docs/manual/encrypted-disks.md) |
 | Linux sandbox | Partly built | `segl-test run` starts test programs without permissions in a sandbox (section 14.7). Programs with permissions wait. See [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
 | Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
 | GPU-accelerated compiling | Specified | Section 14.4 |
@@ -128,6 +129,8 @@ If a signed file was changed, the container is refused. If a dependency does not
 A signature shows who signed and that nothing changed afterwards. It does not show that the code is good. It does not help if the signing key is stolen, if the signer is malicious, or if the verifier itself is replaced.
 
 Today only test keys work. Release signing waits for a second maintainer. No algorithm is `active`. `verify-source` also works only with test keys today.
+
+The draft cipher set asks for two signatures on every container: an OpenPGP signature on brainpoolP512r1 and a post-quantum XMSS signature. Both must be valid. The tools do not do this yet.
 
 ## How this differs from Rust
 

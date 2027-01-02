@@ -1,6 +1,6 @@
 # Decisions
 
-This file records the decisions used up to specification 0.11.0 and the questions that still wait for the owner.
+This file records the decisions used up to specification 0.12.0 and the questions that still wait for the owner.
 
 Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
@@ -12,6 +12,8 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Test-signing proposal | ACCEPTED for test builds | Recorded below. Sections 9 to 12 stay drafts. |
 | Linux sandbox | ACCEPTED, for test builds and programs without permissions only | `B45` |
 | Licences | WAITING. Recommended: CC0-1.0 for text, GPL-3.0 for code | Question stays open. No licence file was added. |
+| Post-quantum signature | XMSS | `B52` |
+| Fixed cipher set | ACCEPTED as a draft | `B53` |
 
 ## Decisions from the 0.3.0 request
 
@@ -128,7 +130,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B47 | Protected objects, tasks, `loop every`, `Instant`, channels and `select` are built for programs. A fault in a task ends the process. Other tasks stop when `main` returns. | `T39`, `P22` to `P32`, `J30` | Used |
 | B48 | The specification is 0.11.0 (draft). `seglc`, `segl-rt` and `segl-loader` use the same number. | 15.2 `Z6` | Used |
 
-## Decisions applied after 0.11.0
+## Decisions applied in 0.12.0
 
 | ID | Decision | Sections | Status |
 |---|---|---|---|
@@ -137,6 +139,8 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B51 | The stored test policy also allows `Two_Tasks`. | `RUN-14` | Used |
 | B52 | XMSS is the post-quantum signature. | 11.6, 11.7 | Used |
 | B53 | The fixed cipher set is accepted as a draft. | 11.6 to 11.9 | Used |
+| B54 | Encrypted disks with a key holder are drafted, simulated for tests and described in a manual. | 12.7, 8.3 | Used |
+| B55 | The specification is 0.12.0 (draft). `seglc`, `segl-rt`, `segl-loader` and `segl-keyholder` use the same number. | 15.2 `Z6` | Used |
 
 ## Open questions
 
@@ -176,7 +180,8 @@ Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13,
 Questions answered in 0.10.0: Q35 to Q39 (`B22` to `B26`).
 
 Questions answered in 0.11.0: Q40 to Q42 (`B40` to `B42`) and Q9 in part (`B45`).
-Questions answered after 0.11.0: Q43 and Q44 (`B49`, `B50`).
+
+Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`).
 
 ## Conflicts and notes
 
@@ -202,6 +207,9 @@ Questions answered after 0.11.0: Q43 and Q44 (`B49`, `B50`).
 - `segl new` moved to `seglc new` (`B43`).
 - The fixed cipher set (`B53`) partly replaces the earlier NO to the CESS ban. Conflicts are listed in `docs/proposals/cipher-migration.md`.
 - The withdrawn `Q1` is the specification rule. Question `Q1` in this file is a different item and stays.
+- The OpenPGP message for disks is classical only and conflicts with `K13` (`Q53`).
+- The simulated key holder uses algorithms outside the fixed set (`V169`, `V170`). It is test-only.
+- `tools/segl-keyholder` depends directly on `pgp` 0.23.1, `rand` 0.10.5, `snow` 0.10.3 and `zeroize` 1.9, all MIT or Apache-2.0.
 
 ## Owner's answers on test signing
 
