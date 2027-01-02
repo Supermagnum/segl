@@ -1,5 +1,13 @@
 # Segl
 
+## Open Invention Network
+
+![Open Invention Network member](docs/oin-member-horiz.jpg)
+
+This project is registered with the [Open Invention Network (OIN)](https://openinventionnetwork.com/). OIN is a defensive patent pool: members cross-license Linux-related patents so participants can ship and use open-source software with reduced patent exposure.
+
+---
+
 Segl is a draft programming language for programs that must keep working when input is wrong or hostile. It is based on Rust and Ada. From Rust it takes ownership, and from Ada it takes range types and contracts. It adds signed containers to these. Segl has its own compiler. That compiler checks Segl, lowers it to SIR, and produces machine code. It is written in Rust for now. A user of a finished compiler does not need Rust.
 
 New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
