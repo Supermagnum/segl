@@ -25,6 +25,15 @@ fn must(ok: bool, m: &'static str) -> R<()> {
 }
 
 pub fn recheck(prog: &Program) -> Result<(), Vec<Error>> {
+    if let Err((m, p)) = shared(prog) {
+        return Err(vec![Error::new(
+            INTERNAL,
+            format!("second check: {m}"),
+            prog.path.clone(),
+            p.line,
+            p.column,
+        )]);
+    }
     for f in &prog.functions {
         if let Err((m, p)) = function(prog, f) {
             return Err(vec![Error::new(
@@ -34,6 +43,52 @@ pub fn recheck(prog: &Program) -> Result<(), Vec<Error>> {
                 p.line,
                 p.column,
             )]);
+        }
+    }
+    Ok(())
+}
+
+/// Each shared value has one owner, and nothing waits while a lock is held.
+fn shared(prog: &Program) -> Result<(), (&'static str, Pos)> {
+    let mut seen = BTreeSet::new();
+    let mut todo = Vec::new();
+    for o in &prog.shared.objects {
+        let at = |m| (m, o.pos);
+        let g = prog.functions.get(o.init).ok_or(at(BAD))?;
+        must(
+            g.kind == FnKind::Init && g.params == 0 && g.ret == o.ty && !o.ty.tracks(),
+            BAD,
+        )
+        .map_err(at)?;
+        must(seen.insert(o.init), BAD).map_err(at)?;
+        for &i in &o.fns {
+            let g = prog.functions.get(i).ok_or(at(BAD))?;
+            must(seen.insert(i) && g.params > 0, BAD).map_err(at)?;
+            let Some(Ty::Ref(_, t)) = g.slots.first().map(|s| &s.ty) else {
+                return Err(at(BAD));
+            };
+            must(**t == o.ty, BAD).map_err(at)?;
+            must(!g.ret.tracks(), STALE).map_err(at)?;
+            todo.push(i);
+        }
+    }
+    let mut done = BTreeSet::new();
+    while let Some(i) = todo.pop() {
+        if !done.insert(i) {
+            continue;
+        }
+        let g = prog
+            .functions
+            .get(i)
+            .ok_or((BAD, Pos { line: 1, column: 1 }))?;
+        for inst in g.blocks.iter().flat_map(|b| &b.insts) {
+            if let InstKind::Call { callee, .. } = &inst.kind {
+                match callee {
+                    Callee::Fn(n) => todo.push(*n),
+                    Callee::Locked(..) => return Err(("a wait while a lock is held", inst.pos)),
+                    Callee::Builtin(_) => {}
+                }
+            }
         }
     }
     Ok(())
@@ -643,7 +698,15 @@ impl V<'_> {
                     Callee::Fn(i) => {
                         let g = self.prog.functions.get(*i).ok_or(BAD)?;
                         must(g.params == args.len(), BAD)?;
+                        must(g.kind != FnKind::Init, BAD)?;
                         g.ret_from
+                    }
+                    Callee::Locked(o, i) => {
+                        let o = self.prog.shared.objects.get(*o).ok_or(BAD)?;
+                        let g = self.prog.functions.get(*i).ok_or(BAD)?;
+                        must(o.fns.contains(i) && g.params == args.len() + 1, BAD)?;
+                        must(!self.ty(dst)?.tracks(), STALE)?;
+                        None
                     }
                     Callee::Builtin(x) => match x {
                         Builtin::VecGet | Builtin::StrAsStr => Some(0),

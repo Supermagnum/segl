@@ -1,0 +1,10 @@
+-- test: P23-3
+-- expect: compile-fail
+-- error: E0201 at 7:7
+container body Test
+
+   protected C is
+      fn g() is
+      end
+   end
+end

@@ -725,6 +725,12 @@ impl C<'_> {
                         }
                         g.ret_from
                     }
+                    Callee::Locked(_, n) => {
+                        if self.prog.functions[*n].ret.tracks() {
+                            self.fail("E0303", "a protected object cannot return a reference", pos);
+                        }
+                        None
+                    }
                     Callee::Builtin(b) => b.returns_ref().then_some(0),
                 };
                 if tracks {

@@ -1,0 +1,19 @@
+-- test: P3-8
+-- expect: compile-fail
+-- error: E0401 at 16:11
+container body Test
+
+   protected C is
+      n: i32 := 1
+      fn get(&self) -> i32 is
+         return self.n
+      end
+      fn add(&mut self, k: i32) is
+         self.n += k
+      end
+   end
+   fn f()
+      pre C.get() > 0
+   is
+   end
+end

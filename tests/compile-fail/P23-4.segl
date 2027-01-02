@@ -1,0 +1,10 @@
+-- test: P23-4
+-- expect: compile-fail
+-- error: E0201 at 7:7
+container body Test
+
+   protected C is
+      fn g(self) is
+      end
+   end
+end

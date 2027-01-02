@@ -1,0 +1,16 @@
+-- test: P25-3
+-- expect: fault
+-- fault: F-INVARIANT
+container body Test
+
+   type R is record
+      a: i32
+      invariant a >= 0
+   end
+   protected C is
+      r: R := R { a: -1 }
+   end
+   test "t" is
+      assert(true)
+   end
+end

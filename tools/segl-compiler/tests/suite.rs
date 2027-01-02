@@ -179,14 +179,23 @@ fn check(src: &str) -> Result<(), Vec<segl_compiler::Error>> {
 }
 
 #[test]
+fn withdrawn_channel_forms_are_unknown() {
+    for src in [
+        func("let c := channel(4)"),
+        body("fn f(s: Sender<i32>) is\nend"),
+        body("fn f(s: Receiver<i32>) is\nend"),
+    ] {
+        assert_eq!(check(&src).expect_err(&src)[0].code, "E0101", "{src}");
+    }
+}
+
+#[test]
 fn unsupported_features_say_so_with_a_position() {
     let cases: Vec<(String, &str, u32)> =
         vec![
         (body("task T is\nend"), "tasks", 2),
-        (body("protected P is\nend"), "protected objects", 2),
+        (spec("profile server\nprotected P is\nend"), "protected objects", 3),
         (body("bridge B\nend"), "bridges", 2),
-        (func("let c := channel(4)"), "channels", 3),
-        (body("fn f(s: Sender<i32>) is\nend"), "channels", 2),
         (func("select\nwithin 5ms =>\nend"), "select", 3),
         (
             spec("profile server\nrequires gpio.write(bank => 2)"),

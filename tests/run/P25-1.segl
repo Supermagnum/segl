@@ -1,0 +1,17 @@
+-- test: P25-1
+-- expect: fault
+-- fault: F-PRE
+container body Test
+
+   protected C is
+      n: i32 := 0
+      fn g(&mut self, k: i32)
+         pre k > 0
+      is
+         self.n := k
+      end
+   end
+   test "t" is
+      C.g(0)
+   end
+end

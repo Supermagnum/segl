@@ -9,8 +9,11 @@ use crate::lower;
 use crate::project::{load, Source};
 use crate::sir::*;
 
+#[path = "conc.rs"]
+mod conc;
 #[path = "generic.rs"]
 mod generic;
+pub use conc::Conc;
 pub use generic::{Env, Extra, Gen};
 
 pub struct E {
@@ -70,6 +73,7 @@ pub fn check_source(src: Source) -> Result<Checked, Vec<Error>> {
             defs: vec![],
             functions: vec![],
             main: None,
+            shared: Shared::default(),
         },
         types: BTreeMap::new(),
         pending: BTreeMap::new(),
@@ -84,6 +88,7 @@ pub fn check_source(src: Source) -> Result<Checked, Vec<Error>> {
         inv_fns: vec![],
         inv_base: 0,
         gen: Gen::default(),
+        conc: Conc::default(),
     };
     let mut errs: Vec<Error> = Vec::new();
     let mut at = main_path.clone();
@@ -131,6 +136,7 @@ pub struct Cx {
     pub inv_fns: Vec<(Ty, usize)>,
     inv_base: usize,
     pub gen: Gen,
+    pub conc: Conc,
 }
 
 const BUILTINS: &[&str] = &[
@@ -153,7 +159,6 @@ const BUILTINS: &[&str] = &[
     "checked_sub",
     "checked_mul",
     "checked_div",
-    "channel",
     "old",
     "result",
     "Vec",
@@ -175,8 +180,6 @@ const BUILTINS: &[&str] = &[
     "str",
     "Duration",
     "Instant",
-    "Sender",
-    "Receiver",
 ];
 
 pub fn check_name(n: &str, pos: Pos) -> R<()> {
@@ -206,6 +209,7 @@ fn decl_name(d: &Decl) -> Option<(&str, Pos)> {
         Decl::Const(c) => Some((&c.name, c.pos)),
         Decl::Fn(f) => Some((&f.sig.name, f.sig.pos)),
         Decl::Trait(t) => Some((&t.name, t.pos)),
+        Decl::Protected(p) => Some((&p.name, p.pos)),
         _ => None,
     }
 }
@@ -235,7 +239,6 @@ fn gate(d: &Decl) -> R<()> {
             err("E0903", "main cannot be generic", f.sig.pos)
         }
         Decl::Trait(t) => g(&t.generics, t.pos),
-        Decl::Protected(p) => unsupported("protected objects", p.pos),
         Decl::Task(t) => unsupported("tasks", t.pos),
         Decl::Bridge(b) => unsupported("bridges", b.pos),
         _ => Ok(()),
@@ -447,6 +450,14 @@ impl Cx {
             *at = path.clone();
             for d in decls {
                 gate(d)?;
+                if let Decl::Protected(p) = d {
+                    if is_spec {
+                        return unsupported("protected objects in a specification file", p.pos);
+                    }
+                    if matches!(src.kind, Kind::Library | Kind::Service) {
+                        return unsupported("protected objects in a library or service", p.pos);
+                    }
+                }
                 if let Some((n, pos)) = decl_name(d) {
                     check_name(n, pos)?;
                     let map = if is_spec {
@@ -717,7 +728,13 @@ impl Cx {
         let mut copies = Vec::new();
         let mut impls = BTreeSet::new();
         for d in body_decls {
+            if let Decl::Protected(p) = d {
+                self.conc.objects.insert(p.name.clone(), 0);
+            }
+        }
+        for d in body_decls {
             match d {
+                Decl::Protected(p) => self.add_object(p)?,
                 Decl::Fn(f) if !f.sig.generics.is_empty() => {}
                 Decl::Fn(f) => {
                     let sig = self.signature(f, None, public(&f.sig.name))?;
@@ -903,6 +920,7 @@ impl Cx {
         let mut funcs: Vec<Option<Function>> = vec![None; n + tests.len()];
         self.prog.functions = vec![];
         self.inv_base = n + tests.len();
+        self.plan_objects();
         for i in 0..n {
             match lower::function(self, i) {
                 Ok(f) => funcs[i] = Some(f),
@@ -936,6 +954,11 @@ impl Cx {
         }
         let whole = funcs.iter().all(|f| f.is_some()) && extra.len() == self.gen.extra.len();
         self.prog.functions = funcs.into_iter().flatten().chain(extra).collect();
+        if whole {
+            for e in self.check_effects() {
+                push(e, at);
+            }
+        }
         if whole && !(self.gen.types.is_empty() && self.gen.fns.is_empty()) {
             for e in self.check_alone() {
                 push(e, at);
@@ -1348,7 +1371,7 @@ impl Cx {
             return Ok(Ty::Def(self.type_copy(n, a, pos)?));
         }
         let want = match n {
-            "Option" | "Vec" | "Secret" | "Sender" | "Receiver" => 1,
+            "Option" | "Vec" | "Secret" => 1,
             "Result" => 2,
             _ => 0,
         };
@@ -1361,7 +1384,7 @@ impl Cx {
         }
         let mut a = Vec::new();
         for x in args {
-            if matches!(n, "Secret" | "Sender" | "Receiver") {
+            if n == "Secret" {
                 break;
             }
             if n == "Vec"
@@ -1379,7 +1402,6 @@ impl Cx {
             "Duration" => Ty::Int(IntK::Dur),
             "Instant" => return unsupported("Instant", pos),
             "Secret" => return unsupported("Secret", pos),
-            "Sender" | "Receiver" => return unsupported("channels", pos),
             "Channel_Error" => return unsupported("channels", pos),
             "str" => Ty::Str,
             "String" => Ty::String,
@@ -1395,6 +1417,13 @@ impl Cx {
                 Ty::Vec(x)
             }
             _ => {
+                if self.conc.objects.contains_key(n) {
+                    return err(
+                        "E0201",
+                        format!("{n} is a protected object and not a type"),
+                        pos,
+                    );
+                }
                 let Some(&id) = self.types.get(n) else {
                     return err("E0101", format!("unknown type {n}"), pos);
                 };
@@ -1426,16 +1455,22 @@ impl Cx {
             return unsupported("constants of this type", c.ty.pos);
         }
         let v = self.const_eval(&c.value, Some(&t))?;
+        let v = self.const_fit(v, &t, c.value.pos)?;
+        self.consts.insert(n.to_string(), (v.clone(), t.clone()));
+        Ok((v, t))
+    }
+
+    fn const_fit(&self, v: Const, t: &Ty, pos: Pos) -> R<Const> {
         let v = match v {
             Const::Int(v, vt) => {
-                let (lo, hi) = self.prog.bounds(&t).unwrap_or((0, 0));
-                if vt == Ty::Unknown && t == Ty::Int(IntK::Dur) {
-                    return err("E0201", "constant type mismatch", c.value.pos);
+                let (lo, hi) = self.prog.bounds(t).unwrap_or((0, 0));
+                if vt == Ty::Unknown && *t == Ty::Int(IntK::Dur) {
+                    return err("E0201", "constant type mismatch", pos);
                 }
-                if vt != t && vt != Ty::Unknown && !self.storable(&vt, &t) {
-                    return err("E0201", "constant type mismatch", c.value.pos);
+                if vt != *t && vt != Ty::Unknown && !self.storable(&vt, t) {
+                    return err("E0201", "constant type mismatch", pos);
                 }
-                let v = if vt == Ty::Unknown && self.prog.int_kind(&t) == Some(IntK::U128) {
+                let v = if vt == Ty::Unknown && self.prog.int_kind(t) == Some(IntK::U128) {
                     IntK::U128
                         .make(v < 0, v.unsigned_abs())
                         .unwrap_or(i128::MIN)
@@ -1443,17 +1478,16 @@ impl Cx {
                     v
                 };
                 if v < lo || v > hi {
-                    return err("E0202", "constant outside its range", c.value.pos);
+                    return err("E0202", "constant outside its range", pos);
                 }
                 Const::Int(v, t.clone())
             }
-            Const::Float(v, k) if t == Ty::Float(k) => Const::Float(v, k),
-            Const::Bool(b) if t == Ty::Bool => Const::Bool(b),
-            Const::Str(s) if t == Ty::Str => Const::Str(s),
-            _ => return err("E0201", "constant type mismatch", c.value.pos),
+            Const::Float(v, k) if *t == Ty::Float(k) => Const::Float(v, k),
+            Const::Bool(b) if *t == Ty::Bool => Const::Bool(b),
+            Const::Str(s) if *t == Ty::Str => Const::Str(s),
+            _ => return err("E0201", "constant type mismatch", pos),
         };
-        self.consts.insert(n.to_string(), (v.clone(), t.clone()));
-        Ok((v, t))
+        Ok(v)
     }
 
     pub fn is_const(&self, n: &str) -> bool {

@@ -72,6 +72,7 @@ struct G<'p> {
     data: BTreeMap<Vec<u8>, DataId>,
     rt: BTreeMap<&'static str, FuncId>,
     depth: DataId,
+    objects: Vec<DataId>,
     eq: Vec<(Ty, FuncId)>,
     eq_done: usize,
     drops: Vec<(Ty, FuncId)>,
@@ -145,6 +146,7 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
         data: BTreeMap::new(),
         rt,
         depth,
+        objects: vec![],
         eq: vec![],
         eq_done: 0,
         drops: vec![],
@@ -154,17 +156,33 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
     // Only functions that can be reached are generated.
     let mut seen = vec![false; prog.functions.len()];
     let mut todo: Vec<usize> = entries.iter().map(|x| x.0).collect();
+    let mut shared = 0i64;
+    for (i, o) in prog.shared.objects.iter().enumerate() {
+        todo.push(o.init);
+        let size = g.size(&o.ty) + 8;
+        shared = shared.saturating_add(size);
+        if shared > MAX_FRAME as i64 {
+            return Err(too_large(&format!(
+                "{}:{}:protected objects are too large",
+                o.pos.line, o.pos.column
+            )));
+        }
+        let id =
+            g.m.declare_data(&format!("segl_o{i}"), Linkage::Local, true, false)
+                .map_err(e)?;
+        let mut d = DataDescription::new();
+        d.define_zeroinit(size as usize);
+        d.set_align(8);
+        g.m.define_data(id, &d).map_err(e)?;
+        g.objects.push(id);
+    }
     while let Some(i) = todo.pop() {
         if std::mem::replace(&mut seen[i], true) {
             continue;
         }
         for b in reachable(&prog.functions[i]) {
             for inst in &prog.functions[i].blocks[b].insts {
-                if let InstKind::Call {
-                    callee: Callee::Fn(n),
-                    ..
-                } = inst.kind
-                {
+                if let Some(n) = inst.kind.target() {
                     todo.push(n);
                 }
             }
@@ -225,6 +243,11 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             let out = c.scratch(size);
             let d = c.global(c.g.depth);
             c.store_k(d, 0, 1);
+            for (i, o) in prog.shared.objects.iter().enumerate() {
+                let a = c.global(c.g.objects[i]);
+                let f = c.g.funcs[o.init].ok_or("missing function")?;
+                c.call(f, &[a, a]);
+            }
             let f = c.g.funcs[en.0].ok_or("missing function")?;
             c.call(f, &[out, out]);
             let code = if matches!(t, Ty::Result(..)) {
@@ -236,6 +259,10 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
                 c.k(0)
             };
             c.drop_at(t, out)?;
+            for (i, o) in prog.shared.objects.iter().enumerate().rev() {
+                let a = c.global(c.g.objects[i]);
+                c.drop_at(&o.ty, a)?;
+            }
             c.b.ins().return_(&[code]);
             c.b.switch_to_block(next);
         }
@@ -1317,11 +1344,7 @@ impl<'p> C<'_, 'p, '_> {
         let order = reachable(f);
         for &b in &order {
             for i in &f.blocks[b].insts {
-                if let InstKind::Call {
-                    callee: Callee::Fn(n),
-                    ..
-                } = i.kind
-                {
+                if let Some(n) = i.kind.target() {
                     let g = &self.g.prog.functions[n];
                     argbuf =
                         argbuf.max(g.slots[..g.params].iter().map(|s| self.g.size(&s.ty)).sum());
@@ -1602,11 +1625,17 @@ impl<'p> C<'_, 'p, '_> {
                 }
             }
             InstKind::Call { dst, callee, args } => {
+                let mut o = 0;
                 let n = match callee {
                     Callee::Fn(n) => n,
+                    Callee::Locked(obj, n) => {
+                        let a = self.global(self.g.objects[*obj]);
+                        self.store(a, buf, 0);
+                        o = 8;
+                        n
+                    }
                     Callee::Builtin(b) => return self.builtin(dst, *b, args),
                 };
-                let mut o = 0;
                 for x in args {
                     let a = self.at(buf, o);
                     self.put(a, x)?;

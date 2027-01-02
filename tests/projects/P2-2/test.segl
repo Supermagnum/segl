@@ -1,0 +1,22 @@
+-- test: P2-2
+-- expect: run-pass
+-- main: 0
+container body Test
+
+   protected C is
+      n: i32 := 1
+      fn get(&self) -> i32 is
+         return self.n
+      end
+      fn add(&mut self, k: i32) is
+         self.n += k
+      end
+   end
+   fn main() is
+      C.add(2)
+      assert(C.get() == 3)
+   end
+   test "t" is
+      assert(C.get() == 1)
+   end
+end

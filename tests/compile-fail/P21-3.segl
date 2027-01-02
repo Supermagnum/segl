@@ -1,0 +1,10 @@
+-- test: P21-3
+-- expect: compile-fail
+-- error: E0202 at 8:17
+container body Test
+
+   type Pct is range 0 .. 100
+   protected C is
+      n: Pct := 101
+   end
+end

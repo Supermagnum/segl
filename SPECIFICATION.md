@@ -162,7 +162,7 @@ A container specification file MUST include `profile`. A missing `profile` is `E
 
 ```ebnf
 declaration = type_decl | const_decl | fn_decl | trait_decl | impl_decl
-            | protected_decl | task_decl | bridge_decl | test_decl ;
+            | protected_decl | task_decl | channel_decl | bridge_decl | test_decl ;
 
 const_decl  = "const" NAME ":" type ":=" expression ;
 
@@ -198,6 +198,7 @@ protected_decl = "protected" NAME "is" NL
                  { fn_decl NL } "end" ;
 task_decl   = "task" NAME [ "stack" INT ] [ "priority" INT ] "is" NL
               block "end" ;
+channel_decl = "channel" NAME ":" type "capacity" expression ;
 bridge_decl = "bridge" NAME NL { "requires" permission NL }
               { signature NL } "end" ;
 test_decl   = "test" STRING "is" NL block "end" ;
@@ -306,7 +307,6 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 | `Vec<T>`, `String` | Growable data, taken from the declared pool in the `embedded` profile |
 | `Secret<T>` | Data that is wiped and can't be printed |
 | `Duration`, `Instant` | Time |
-| `Sender<T>`, `Receiver<T>` | Channel ends |
 
 ### 5.2 Rules
 
@@ -487,7 +487,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `Result<T, E>` | `Ok(T)` or `Err(E)` | Success or expected failure | Unused `Result` is `E0204` | `T13` |
 | `Range_Error` | Type with no fields | Error of `try_from` | None | `T6` |
 | `Secret<T>` | `Secret.new(x)` | Takes ownership of `x` and wipes on drop | `Secret.new` of a named `Copy` variable is `E0304`. No function returns the content | `M8`, `M20` |
-| `Channel_Error` | `Timeout`, `Closed`, `Too_Large`, `Invalid_Message` | Error of `send` and `receive` | `Too_Large` and `Invalid_Message` occur only between containers | `P5` |
+| `Channel_Error` | `Timeout`, `Closed`, `Too_Large`, `Invalid_Message` | Error of `send` and `receive` | `Closed`, `Too_Large` and `Invalid_Message` occur only between containers | `P5` |
 
 `Some`, `None`, `Ok` and `Err` are constructors. `Some(x)` has type `Option<T>` when `x` has type `T`. `Ok(x)` and `Err(e)` need the other type argument from context. A missing context is `E0201`. There is no default error type.
 
@@ -502,9 +502,8 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `checked_add` | `fn checked_add(a: T, b: T) -> Option<T>` | Integer add | `None` on overflow | `T4` |
 | `is_ok` | `fn is_ok(&self) -> bool` on `Result<T, E>` | True for `Ok` | None | examples |
 | `is_err` | `fn is_err(&self) -> bool` on `Result<T, E>` | True for `Err` | None | examples |
-| `channel` | `fn channel<T>(n: usize) -> (Sender<T>, Receiver<T>)` | Bounded channel of `n` slots | `n` MUST be a constant. A non-constant is `E0201` | `P4` |
-| `send` | `fn send(&self, value: T, timeout: Duration) -> Result<(), Channel_Error>` on `Sender<T>` | Sends one value or waits up to `timeout` | `Timeout` or `Closed`. Between containers also `Too_Large` or `Invalid_Message` | `P5` |
-| `receive` | `fn receive(&self, timeout: Duration) -> Result<T, Channel_Error>` on `Receiver<T>` | Receives one value or waits up to `timeout` | `Timeout` or `Closed`. Between containers also `Too_Large` or `Invalid_Message` | `P5` |
+| `send` | `<Name>.send(value: T, timeout: Duration) -> Result<(), Channel_Error>` on a declared channel | Moves one value into the channel or waits up to `timeout`. After a timeout the value is dropped | `Timeout`. Between containers also `Closed`, `Too_Large` or `Invalid_Message` | `P5`, `P20` |
+| `receive` | `<Name>.receive(timeout: Duration) -> Result<T, Channel_Error>` on a declared channel | Receives one value or waits up to `timeout` | `Timeout`. Between containers also `Closed`, `Too_Large` or `Invalid_Message` | `P5`, `P20` |
 | `Secret.new` | `fn new(x: T) -> Secret<T>` | Takes ownership of `x` | Named `Copy` variable is `E0304` | `M20` |
 | `old` | `old(x)` in `post` only | Value of `x` on entry | `x` MUST be `Copy`. Otherwise `E0403` | `C4` |
 | `result` | Name in `post` only | Return value | Use outside `post` is `E0101` | `C4` |
@@ -626,7 +625,7 @@ end
 - **P1.** Tasks share data only through protected objects, channels or immutable values.
 - **P2.** `&self` functions on a protected object may run at the same time. A `&mut self` function runs alone.
 - **P3.** Code in a protected object MUST NOT block, wait, use a channel or call another protected object.
-- **P4.** `channel(n)` returns a `Sender<T>` and a `Receiver<T>` with room for `n` messages. `n` is a constant.
+- **P4.** `channel <Name>: <type> capacity <n>` at container level declares a channel with room for `n` messages. `channel` and `capacity` are ordinary names that have a meaning only in this declaration. `n` is a constant. A non-constant is `E0201`.
 - **P5.** `send` and `receive` take a timeout and return `Result`. `select` always has a `within` branch.
 - **P6.** In the `embedded` profile, tasks are declared at container level and are all created at startup.
 - **P7.** Priorities run from 1 (lowest) to 31. On Xous, and on Linux without real-time rights, they are hints.
@@ -644,8 +643,15 @@ Between containers, channels carry deterministic CBOR (RFC 8949, section 4.2.1),
 - **P14.** Integers and `bool` use CBOR integers and booleans. `str` and `String` use CBOR text. Arrays, slices and `Vec<T>` use CBOR arrays. A record uses a CBOR map whose keys are field names. An enum without fields is the variant name as text. An enum with fields is a map with one key, the variant name. `Option` is `null` or the value. `Result` is a map with key `Ok` or `Err`. A range type is encoded as its base integer. A receiver MUST refuse any other encoding.
 - **P15.** A service call is a CBOR map with keys `"fn"` (text) and `"args"` (array). The reply is a map with key `"ok"` or `"err"`.
 - **P16.** Inside a container, a channel can carry any owned value without references. A type that holds a reference is `E0201`.
-- **P17.** Between containers, a channel can carry `bool`, numbers, range and fixed-point types, `String`, and arrays, `Vec`, `Option`, `Result`, records and enums made of these. It cannot carry `Secret`, references, channel ends or `Instant`. Such a type is `E0201`.
-- **P18.** `Channel_Error` is `Timeout`, `Closed`, `Too_Large` or `Invalid_Message`. `Too_Large` and `Invalid_Message` occur only between containers.
+- **P17.** Between containers, a channel can carry `bool`, numbers, range and fixed-point types, `String`, and arrays, `Vec`, `Option`, `Result`, records and enums made of these. It cannot carry `Secret`, references or `Instant`. Such a type is `E0201`.
+- **P18.** `Channel_Error` is `Timeout`, `Closed`, `Too_Large` or `Invalid_Message`. Inside a container a channel is never closed, so `Closed`, `Too_Large` and `Invalid_Message` occur only between containers.
+- **P19.** The function `channel(n)` and the types `Sender<T>` and `Receiver<T>` are withdrawn from version 1.
+- **P20.** `<Name>.send(value, timeout)` and `<Name>.receive(timeout)` work from `main`, from every task and from functions they call. `send` moves the value. After a timeout the value is dropped.
+- **P21.** Protected objects and channels are created before any task starts. The start value of each field of a protected object MUST be a constant. Any other start value is `E0201`.
+- **P22.** Each `test` block starts with newly created protected objects and empty channels.
+- **P23.** A function of a protected object takes `&self` or `&mut self` (`E0201`). Outside the object it is called as `<Name>.<function>(...)`, after its arguments are evaluated. Its fields are reached only through `self`. The object itself is neither a value nor a type (`E0201`). A function of a protected object cannot return a reference or a borrowed `str` (`E0303`).
+- **P24.** A constant start value is a literal, a named constant, arithmetic on these, `Vec.new()`, `String.new()`, or a constructor, tuple or array whose parts are constant start values.
+- **P25.** `P3` also covers calls made through other functions. A call that can reach a protected object, including the same one, a channel, `select` or `loop every` is `E0503`. A contract that can reach one of these, directly or through other functions, is `E0401` (`C3`). Invariants are checked when a function of a protected object returns, as for a public function (`C1`).
 
 ---
 
@@ -1321,7 +1327,7 @@ Stages 1 to 6 SHOULD be written in Rust with no `unsafe`. The first target is `l
 
 SIR is the Segl intermediate representation. Every value, type, block, branch, call, move, borrow, drop, check and fault has a source position. A position is a file name, a line and a column, starting from 1.
 
-A SIR program is a list of functions. Each function has a name, typed parameters, a return type, local slots, and a list of blocks. Each block has a name and a list of instructions. The last instruction of a block is a branch, a jump, a return or a fault.
+A SIR program is a list of functions. It also lists its protected objects, each with the function that builds its start value. Each function has a name, typed parameters, a return type, local slots, and a list of blocks. Each block has a name and a list of instructions. The last instruction of a block is a branch, a jump, a return or a fault.
 
 #### Types
 
@@ -1346,6 +1352,7 @@ Each instruction names its result slot when it produces a value, and the source 
 | `field` | Name a record field |
 | `index` | Name an array, slice or `Vec` element. Comes after its `check_bounds`, except for `Vec.get` (`V13`) |
 | `call` | Call a function with moved or borrowed arguments |
+| `locked` | Call a function of a protected object while holding its lock (`P2`). The object is the first argument |
 | `move` | Move a value. The old place is unusable |
 | `borrow` | Make `&T` |
 | `borrow_mut` | Make `&mut T` |
@@ -1792,7 +1799,7 @@ end
 | C4-1 | `old(x)` where `x` is a `String` | `E0403` |
 | C5-1 | Body `pre` text differs from the specification `pre` | `E0402` |
 | C6-1 | `pre` changed with the same major version, checked with `--previous` | `E0404` |
-| P4-1 | `channel` with a non-constant length | `E0201` |
+| P4-1 | `channel C: i32 capacity f()` with a non-constant capacity | `E0201` |
 | P7-1 | `priority 0` | `E0504` |
 | P11-1 | `select` `when` that is not `receive` | `E0201` |
 | W1-1 | Program body with `fn main() is end` and one passing test | `run-pass` |
@@ -1820,9 +1827,9 @@ end
 | G12-2 | `?` on `Ok(1)` in a function that returns `Result<i32, E>` | `run-pass` |
 | G13-1 | Slice `a[2 .. 1]` of a 4-element array | Empty slice, `run-pass` |
 | G13-2 | Slice `a[0 .. 4]` of a 4-element array | `F-BOUNDS` |
-| P16-1 | Channel of `&i32` | `E0201` |
+| P16-1 | `channel C: &i32 capacity 1` | `E0201` |
 | P17-1 | Inter-container channel of `Secret<i32>` | `E0201` |
-| P18-1 | `receive` after the sender is dropped | `Err(Closed)` |
+| P18-1 | `receive` on an inter-container channel whose other side is gone | `Err(Closed)` |
 | Y2-1 | `Secret.new(1)` from a literal | `compile-pass` |
 | T21-3 | `let p: Percent := 101` | `E0202` |
 | T23-1 | Layout record with field `n` at bits `0 .. 7`, store 5, read `n` | Read value 5, `run-pass` |
@@ -1832,7 +1839,7 @@ end
 | G13-3 | Slice `a[1 .. 2]` of `[10, 20, 30]` | Slice `[20, 30]`, `run-pass` |
 | M20-1 | `Secret.new(x)` where `x` is a named `i32` | `E0304` |
 | M21-1 | `impl` of a trait named `Display` | `E0101` |
-| P16-2 | Channel of `i32` inside one container | `compile-pass` |
+| P16-2 | `channel C: i32 capacity 1` inside one container | `compile-pass` |
 | P17-2 | Service function that sends a `String` to another container | `compile-pass` |
 | P18-2 | Inter-container message larger than the limit | `Err(Too_Large)` |
 | P18-3 | Inter-container bytes that are not valid CBOR | `Err(Invalid_Message)` |
@@ -1868,6 +1875,11 @@ end
 | M30-1 | Record field whose type is `&i32` | `E0201` |
 | M31-1 | Function with one `&` parameter that returns that reference | `compile-pass` |
 | M32-1 | Two `&mut` borrows of the same value, which the compiler cannot treat as disjoint | `E0302` |
+| P2-1 | Read and change a protected object | `run-pass` |
+| P3-2 | Call another protected object through a function | `E0503` |
+| P3-3 | Contract calls a protected object through a function | `E0401` |
+| P21-1 | Start value of a protected field is a call | `E0201` |
+| P23-1 | Return a reference from a protected object | `E0303` |
 | T38-1 | Call methods of generic records and enums | `run-pass` |
 | T38-2 | Call a method whose `impl` bound is not met | `E0201` |
 | T38-3 | Use a generic value after a method took `self` | `E0301` |

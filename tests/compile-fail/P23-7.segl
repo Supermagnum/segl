@@ -1,0 +1,18 @@
+-- test: P23-7
+-- expect: compile-fail
+-- error: E0101 at 16:7
+container body Test
+
+   protected C is
+      n: i32 := 1
+      fn get(&self) -> i32 is
+         return self.n
+      end
+      fn add(&mut self, k: i32) is
+         self.n += k
+      end
+   end
+   fn f() is
+      C.n := 3
+   end
+end

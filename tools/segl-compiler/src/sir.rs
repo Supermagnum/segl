@@ -374,6 +374,42 @@ pub struct Program {
     pub defs: Vec<Def>,
     pub functions: Vec<Function>,
     pub main: Option<usize>,
+    pub shared: Shared,
+}
+
+/// What the tasks of a program share.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Shared {
+    pub objects: Vec<Object>,
+}
+
+/// A protected object.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Object {
+    pub name: String,
+    pub ty: Ty,
+    /// Function without parameters that builds the start value.
+    pub init: usize,
+    /// Functions that may be called with `Callee::Locked`.
+    pub fns: Vec<usize>,
+    pub pos: Pos,
+}
+
+impl Callee {
+    /// The function that runs, if any.
+    pub fn target(&self) -> Option<usize> {
+        match self {
+            Callee::Fn(n) | Callee::Locked(_, n) => Some(*n),
+            Callee::Builtin(_) => None,
+        }
+    }
+    /// Whether the call may wait or touch shared data (`P3`, `C3`).
+    pub fn blocks(&self) -> bool {
+        match self {
+            Callee::Locked(..) => true,
+            Callee::Fn(_) | Callee::Builtin(_) => false,
+        }
+    }
 }
 
 impl Program {
@@ -538,6 +574,8 @@ pub enum FnKind {
     Test,
     /// Checks the invariants of one type, reached through `&T`.
     Invariant,
+    /// Builds the start value of a protected object.
+    Init,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -765,6 +803,8 @@ impl Builtin {
 pub enum Callee {
     Fn(usize),
     Builtin(Builtin),
+    /// Calls a function of a protected object under its lock. The object is the first argument.
+    Locked(usize, usize),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1084,6 +1124,17 @@ impl Program {
                 d.name, d.pos.line, d.pos.column
             );
         }
+        for (i, x) in self.shared.objects.iter().enumerate() {
+            let _ = writeln!(
+                o,
+                "protected #{i} {} = {} init @{}  -- {}:{}",
+                x.name,
+                self.ty_name(&x.ty),
+                x.init,
+                x.pos.line,
+                x.pos.column
+            );
+        }
         for (i, f) in self.functions.iter().enumerate() {
             let ps: Vec<String> = f.slots[..f.params]
                 .iter()
@@ -1220,6 +1271,9 @@ impl Program {
             Call { dst, callee, args } => {
                 let c = match callee {
                     Callee::Fn(n) => format!("@{n}"),
+                    Callee::Locked(o, n) => {
+                        return format!("locked {} = #{o} @{n}({})", pl(dst), ops(args))
+                    }
                     Callee::Builtin(b) => b.name().to_string(),
                 };
                 format!("call {} = {c}({})", pl(dst), ops(args))
@@ -1362,4 +1416,14 @@ fn wide_arith(op: Arith, signed: bool, a: i128, b: i128) -> (i128, bool) {
         }
     };
     (k.unraw(v), o)
+}
+
+impl InstKind {
+    /// The function that this instruction calls, if any.
+    pub fn target(&self) -> Option<usize> {
+        match self {
+            InstKind::Call { callee, .. } => callee.target(),
+            _ => None,
+        }
+    }
 }

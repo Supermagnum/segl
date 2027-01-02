@@ -1,0 +1,12 @@
+-- test: P21-2
+-- expect: compile-fail
+-- error: E0201 at 10:30
+container body Test
+
+   fn h() -> i32 is
+      return 1
+   end
+   protected C is
+      n: Option<i32> := Some(h())
+   end
+end

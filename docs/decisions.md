@@ -124,6 +124,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B43 | `segl new` is now `seglc new` and is built. | 14.5 `J1` | Used |
 | B44 | The ownership checker has no catch-all arms, checks unreachable code and is followed by a second, separate check on finished SIR. | `docs/ownership-review.md` | Used |
 | B45 | The Linux sandbox is accepted for test builds and programs without permissions only. `segl-test run` uses `tools/segl-loader`, which is added to `R4`. Answers `Q9` in part. | 13.1, 14.5, 14.7, 16.9 | Used |
+| B46 | Channels are declared at container level. `channel(n)`, `Sender<T>` and `Receiver<T>` are withdrawn. `Closed` occurs only between containers. | 4.2, 5.5, `P4`, `P18` to `P21` | Used |
 
 ## Open questions
 
@@ -337,6 +338,11 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V139 | Sandbox limits: 4 GiB of address space, no new processes, `RLIMIT_CORE` of 1. `mmap` and `mprotect` allow only the arguments `tools/segl-rt` uses. | Provisional |
 | V140 | A sandbox violation, a signal or an unexpected exit code of the program is exit code 5 in `segl-test run`. | Provisional |
 | V141 | The loader rules are in section 14.7, so that sections 9 to 12 stay unchanged. `L7` logging and the secure boot report of section 10.1 are not done. | Provisional |
+| V142 | `P3` also refuses a call from a protected object to itself. `P3` and `C3` follow calls through other functions. Channels, `select` and `loop every` count for `C3`. | Provisional |
+| V143 | A function of a protected object needs `&self` or `&mut self` and cannot return a reference. Arguments are evaluated before the lock is taken. Invariants are checked when it returns. | Provisional |
+| V144 | Start values of protected fields may also be `Vec.new()`, `String.new()` and constructors made of constants. | Provisional |
+| V145 | Each `test` block starts with new protected objects and empty channels. | Provisional |
+| V146 | Protected objects, tasks and channels in a specification file, a library or a service are not supported yet. | Provisional |
 
 ## Crates used by the compiler
 

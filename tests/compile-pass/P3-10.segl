@@ -1,0 +1,25 @@
+-- test: P3-10
+-- expect: compile-pass
+container body Test
+
+   protected C is
+      n: i32 := 1
+      fn get(&self) -> i32 is
+         return self.n
+      end
+      fn add(&mut self, k: i32) is
+         self.n += k
+      end
+   end
+   protected D is
+      fn g(&self) is
+         let x := h(3)
+      end
+   end
+   fn h(n: i32) -> i32 is
+      if n == 0 then
+         return 0
+      end
+      return h(n - 1)
+   end
+end

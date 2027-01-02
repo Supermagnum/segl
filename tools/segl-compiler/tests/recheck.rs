@@ -178,6 +178,7 @@ fn prog(blocks: Vec<Vec<InstKind>>) -> Program {
             dead: vec![],
         }],
         main: None,
+        shared: Default::default(),
     }
 }
 fn arr() -> Vec<InstKind> {
@@ -575,4 +576,46 @@ fn unusual_programs_pass_both_checks() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+#[test]
+fn faulty_shared_sir_is_refused() {
+    let t = Tmp::new();
+    let good = lower_path(&t.file("protected C is\nn: i32 := 1\nfn g(&self) -> i32 is\nreturn self.n\nend\nend\nfn h() -> i32 is\nreturn 1\nend\ntest \"t\" is\nlet x := C.g()\nend")).unwrap();
+    check_sir(&good).unwrap();
+    recheck(&good).unwrap();
+    let call = good.functions[2]
+        .blocks
+        .iter()
+        .flat_map(|b| &b.insts)
+        .find(|i| matches!(i.kind, InstKind::Call { .. }))
+        .unwrap()
+        .clone();
+    let swap = |p: &mut Program, c: Callee| {
+        for i in p.functions[2].blocks.iter_mut().flat_map(|b| &mut b.insts) {
+            if let InstKind::Call { callee, .. } = &mut i.kind {
+                *callee = c.clone();
+            }
+        }
+    };
+    let mut cases = vec![];
+    let mut p = good.clone();
+    swap(&mut p, Callee::Locked(1, 0));
+    cases.push(p);
+    let mut p = good.clone();
+    swap(&mut p, Callee::Locked(0, 1));
+    cases.push(p);
+    let mut p = good.clone();
+    p.shared.objects[0].init = 1;
+    cases.push(p);
+    let mut p = good.clone();
+    let o = p.shared.objects[0].clone();
+    p.shared.objects.push(o);
+    cases.push(p);
+    let mut p = good.clone();
+    p.functions[0].blocks[0].insts.insert(0, call);
+    cases.push(p);
+    for (n, p) in cases.iter().enumerate() {
+        assert!(recheck(p).is_err(), "case {n}");
+    }
 }

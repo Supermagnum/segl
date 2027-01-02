@@ -126,6 +126,34 @@ pub fn stub(sig: &Sig) -> Function {
     }
 }
 
+/// Builds the start value of a protected object (`P21`).
+pub fn init(cx: &mut Cx, i: usize) -> R<Function> {
+    let o = cx.prog.shared.objects[i].clone();
+    let vals = cx.start_values(i)?;
+    let mut infer = BTreeMap::new();
+    loop {
+        let name = format!("init {}", o.name);
+        let mut l = L::new(cx, &name, FnKind::Init, o.ty.clone(), o.pos, &infer);
+        let r = (|| {
+            let mut ops = vec![];
+            for (e, t) in &vals {
+                let v = l.expr_as(e, t)?;
+                ops.push(l.fix(v, e.pos));
+            }
+            let (op, _) = l.make(o.ty.clone(), None, ops, o.pos);
+            if l.cx.has_invariant(&o.ty) {
+                if let Op::Load(p) | Op::Move(p) = &op {
+                    l.call_inv(p, &o.ty, o.pos);
+                }
+            }
+            l.do_return(op, o.pos)
+        })();
+        if let Some(r) = l.finish(r, &mut infer) {
+            return r;
+        }
+    }
+}
+
 pub fn invariant(cx: &mut Cx, t: &Ty) -> R<Function> {
     let pos = match t {
         Ty::Def(d) => cx.prog.defs[*d].pos,
@@ -1737,6 +1765,7 @@ impl<'a> L<'a> {
                 if self.cx.types.contains_key(n)
                     || self.cx.gen.types.contains_key(n)
                     || self.cx.gen.env.contains_key(n)
+                    || self.cx.conc.objects.contains_key(n)
                     || check_name(n, e.pos).is_err() && !matches!(n.as_str(), "None")
                 {
                     return Some(n.clone());
@@ -1768,6 +1797,14 @@ impl<'a> L<'a> {
         if let ExprKind::Name(p) = &e.kind {
             if self.var(&p[0]).is_none() && self.cx.is_const(&p[0]) {
                 return err("E0302", "a constant cannot be changed", e.pos);
+            }
+        }
+        if let ExprKind::Field { base, name } = &e.kind {
+            if let Some(n) = self
+                .static_name(base)
+                .filter(|n| self.cx.conc.objects.contains_key(n))
+            {
+                return err("E0101", format!("unknown name {n}.{name}"), root_pos(e));
             }
         }
         if !self.is_place(e) {
@@ -2282,6 +2319,9 @@ impl<'a> L<'a> {
                 ) {
                     return unsupported("channels", pos);
                 }
+                if self.cx.conc.objects.contains_key(n) {
+                    return err("E0201", "a protected object is not a value", pos);
+                }
                 if self.cx.fns.contains_key(n) || self.cx.gen.fns.contains_key(n) {
                     return err("E0201", "a function is not a value", pos);
                 }
@@ -2323,6 +2363,9 @@ impl<'a> L<'a> {
                         out[i] = o;
                     }
                     return Ok(self.make(Ty::Def(d), None, out, pos));
+                }
+                if self.cx.conc.objects.contains_key(name) {
+                    return err("E0201", "a protected object is not a value", pos);
                 }
                 let Some(&d) = self.cx.types.get(name) else {
                     return err("E0101", format!("unknown type {name}"), pos);
@@ -2833,11 +2876,45 @@ impl<'a> L<'a> {
         }
         let mut ops: Vec<Op> = recv.into_iter().collect();
         ops.extend(self.args(args, &ts)?);
+        if matches!(self.ctx, Ctx::Pre | Ctx::Post) {
+            self.cx.conc.in_contract.push((i, pos));
+        }
         let (dst, out) = self.out(sig.ret.clone(), pos);
         self.emit(
             InstKind::Call {
                 dst,
                 callee: Callee::Fn(i),
+                args: ops,
+            },
+            pos,
+        );
+        Ok(out)
+    }
+
+    fn locked_call(&mut self, o: usize, name: &str, args: &[Arg], pos: Pos) -> R<V> {
+        let obj = self.cx.prog.shared.objects[o].clone();
+        let Ty::Def(d) = obj.ty else { unreachable!() };
+        let Some(&i) = self.cx.methods.get(&(d, name.to_string())) else {
+            return err("E0101", format!("{} has no function {name}", obj.name), pos);
+        };
+        if matches!(self.ctx, Ctx::Pre | Ctx::Post) {
+            return err("E0401", "a contract cannot call a protected object", pos);
+        }
+        let sig = self.cx.sigs[i].clone();
+        let ts: Vec<Ty> = sig.params[1..].iter().map(|p| p.1.clone()).collect();
+        if ts.len() != args.len() {
+            return err(
+                "E0201",
+                format!("{} takes {} arguments", sig.name, ts.len()),
+                pos,
+            );
+        }
+        let ops = self.args(args, &ts)?;
+        let (dst, out) = self.out(sig.ret.clone(), pos);
+        self.emit(
+            InstKind::Call {
+                dst,
+                callee: Callee::Locked(o, i),
                 args: ops,
             },
             pos,
@@ -3115,7 +3192,6 @@ impl<'a> L<'a> {
                             None => err("E0201", "old cannot be nested", pos),
                         }
                     }
-                    "channel" => unsupported("channels", pos),
                     _ if (n.starts_with("wrapping_") || n.starts_with("checked_"))
                         && check_name(n, pos).is_err() =>
                     {
@@ -3185,6 +3261,9 @@ impl<'a> L<'a> {
                 err("E0201", "new takes no arguments", pos)
             }
         };
+        if let Some(&o) = self.cx.conc.objects.get(tn) {
+            return self.locked_call(o, name, args, pos);
+        }
         match (tn, name) {
             ("Secret", _) => return unsupported("Secret", pos),
             ("String", "new") => {

@@ -121,6 +121,7 @@ struct M<'a> {
     trace: Trace,
     record: bool,
     live: std::collections::HashSet<usize>,
+    objects: Vec<Val>,
 }
 
 pub fn run_sir(prog: &Program) -> Result<Vec<TestResult>, Vec<Error>> {
@@ -210,10 +211,13 @@ fn run_with(prog: &Program, i: usize, record: bool) -> Result<Ran, Vec<Error>> {
         trace: Trace::default(),
         record,
         live: Default::default(),
+        objects: vec![],
     };
-    m.push(i, vec![], None);
-    let end = match m.exec() {
+    let end = match m.start(i) {
         Ok(v) => m.free(&v).and_then(|()| {
+            for o in std::mem::take(&mut m.objects) {
+                m.free(&o)?;
+            }
             if m.live.is_empty() {
                 Ok(v)
             } else {
@@ -259,7 +263,20 @@ fn option(v: Option<Val>) -> Val {
     }
 }
 
+/// Frame number that stands for the protected objects.
+const SHARED: usize = usize::MAX;
+
 impl M<'_> {
+    fn start(&mut self, i: usize) -> R<Val> {
+        for o in &self.prog.shared.objects {
+            self.push(o.init, vec![], None);
+            let v = self.exec()?;
+            self.objects.push(v);
+        }
+        self.push(i, vec![], None);
+        self.exec()
+    }
+
     fn push(&mut self, f: usize, args: Vec<Val>, ret: Option<Addr>) {
         let mut slots = vec![Val::Gone; self.prog.functions[f].slots.len()];
         for (i, a) in args.into_iter().enumerate() {
@@ -275,10 +292,13 @@ impl M<'_> {
     }
 
     fn get(&self, a: &Addr) -> R<&Val> {
-        let mut v = self
-            .frames
-            .get(a.frame)
-            .and_then(|f| f.slots.get(a.slot))
+        let slots = if a.frame == SHARED {
+            Some(&self.objects)
+        } else {
+            self.frames.get(a.frame).map(|f| &f.slots)
+        };
+        let mut v = slots
+            .and_then(|s| s.get(a.slot))
             .ok_or(Stop::Bug("dangling reference"))?;
         for &i in &a.path {
             v = match v {
@@ -290,10 +310,13 @@ impl M<'_> {
         Ok(v)
     }
     fn get_mut(&mut self, a: &Addr) -> R<&mut Val> {
-        let mut v = self
-            .frames
-            .get_mut(a.frame)
-            .and_then(|f| f.slots.get_mut(a.slot))
+        let slots = if a.frame == SHARED {
+            Some(&mut self.objects)
+        } else {
+            self.frames.get_mut(a.frame).map(|f| &mut f.slots)
+        };
+        let mut v = slots
+            .and_then(|s| s.get_mut(a.slot))
             .ok_or(Stop::Bug("dangling reference"))?;
         for &i in &a.path {
             v = match v {
@@ -654,7 +677,17 @@ impl M<'_> {
                         vs[1] = Val::Int(self.index(&args[1])?);
                     }
                     match callee {
-                        Callee::Fn(i) => {
+                        Callee::Fn(i) | Callee::Locked(_, i) => {
+                            if let Callee::Locked(o, _) = callee {
+                                vs.insert(
+                                    0,
+                                    Val::Ref(Addr {
+                                        frame: SHARED,
+                                        slot: *o,
+                                        path: vec![],
+                                    }),
+                                );
+                            }
                             if self.frames.len() >= crate::MAX_CALL_DEPTH {
                                 return fault(Fault::Pool);
                             }

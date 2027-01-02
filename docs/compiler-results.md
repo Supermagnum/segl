@@ -27,10 +27,10 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 
 | Tests | Count | Passed |
 |---|---|---|
-| `tests/compile-pass` files | 125 | 125 |
-| `tests/compile-fail` files | 523 | 523 |
-| `tests/run` files, 162 of them expecting a fault | 279 | 279 |
-| `tests/projects` folders, with 58 `.segl` files | 24 | 24 |
+| `tests/compile-pass` files | 126 | 126 |
+| `tests/compile-fail` files | 544 | 544 |
+| `tests/run` files, 165 of them expecting a fault | 283 | 283 |
+| `tests/projects` folders, with 60 `.segl` files | 25 | 25 |
 | `tools/segl-compiler/tests/check.rs` | 6 | 6 |
 | `tools/segl-compiler/tests/contract.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/loader.rs` | 6 | 6 |
@@ -38,11 +38,11 @@ The tests need `ld` and Clippy. Clippy checks that every `unsafe` block in `tool
 | `tools/segl-compiler/tests/own.rs` | 3 | 3 |
 | `tools/segl-compiler/tests/pack.rs` | 14 | 14 |
 | `tools/segl-compiler/tests/parse.rs` | 17 | 17 |
-| `tools/segl-compiler/tests/recheck.rs` | 8 | 8 |
+| `tools/segl-compiler/tests/recheck.rs` | 9 | 9 |
 | `tools/segl-compiler/tests/run.rs` | 8 | 8 |
-| `tools/segl-compiler/tests/suite.rs` | 16 | 16 |
+| `tools/segl-compiler/tests/suite.rs` | 17 | 17 |
 
-All 95 Rust tests passed. None was ignored.
+All 97 Rust tests passed. None was ignored.
 
 - Every test in `tests/run`, `tests/projects` and `examples` ran in the interpreter and as a native program. Both gave the same result, including the fault code and position.
 - The native test runtime and the interpreter count allocations. Each test that ended normally had freed all of them. A test with its `drop` removed is caught.
@@ -108,13 +108,14 @@ On a computer that does not allow the sandbox, these tests check only the refusa
 
 ## Supported
 
-Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects in programs, `test` blocks and `main`.
 
 ## Not supported yet
 
 These give `not supported yet` with a position and exit code 1.
 
-- Tasks, `loop every`, protected objects, channels and `select`
+- Tasks, `loop every`, channels and `select`
+- Protected objects in a specification file, a library or a service
 - Bridges, permissions and dependencies
 - The `embedded` profile
 - `Secret<T>`
@@ -152,7 +153,7 @@ Section 16.3 tests that are not stored:
 - `X1-1`, `X3-1`: kept inside `tools/segl-compiler/tests/parse.rs`, so that no file in the repository holds a byte order mark or a bidirectional control character.
 - `M8-1`: deferred in the specification.
 - `M8-2`, `M16-1`, `M20-1`, `Y2-1`: need `Secret`. `M9-1`: needs the embedded profile. `T23-1`: needs record layout.
-- `P3-1`, `P4-1`, `P7-1`, `P11-1`, `P13-1` to `P18-3`: need tasks, protected objects, channels or services.
+- `P3-1`, `P4-1`, `P7-1`, `P11-1`, `P13-1` to `P18-3`: need tasks, channels or services.
 - `A2-1`, `A3-1`, `A4-1`, `D4-1`: need permissions, bridges or dependencies.
 
 Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other machines or with other linkers.
@@ -275,6 +276,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M32-30 | compile-pass | compile-pass |
 | M32-45 | compile-pass | compile-pass |
 | M34-15 | compile-pass | compile-pass |
+| P3-10 | compile-pass | compile-pass |
 | T7-20 | compile-pass | compile-pass |
 | T12-35 | compile-pass | compile-pass |
 | T13-11 | compile-pass | compile-pass |
@@ -616,6 +618,27 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M34-12 | E0302 at 11:10 | E0302 at 11:10 |
 | M34-13 | E0402 at 13:7 | E0402 at 13:7 |
 | M34-14 | E0301 at 11:19 | E0301 at 11:19 |
+| P3-2 | E0503 at 17:10 | E0503 at 17:10 |
+| P3-3 | E0401 at 19:11 | E0401 at 19:11 |
+| P3-4 | E0503 at 17:19 | E0503 at 17:19 |
+| P3-5 | E0503 at 17:10 | E0503 at 17:10 |
+| P3-6 | E0503 at 17:10 | E0503 at 17:10 |
+| P3-7 | E0503 at 18:4 | E0503 at 18:4 |
+| P3-8 | E0401 at 16:11 | E0401 at 16:11 |
+| P3-9 | E0401 at 20:17 | E0401 at 20:17 |
+| P21-1 | E0201 at 10:17 | E0201 at 10:17 |
+| P21-2 | E0201 at 10:30 | E0201 at 10:30 |
+| P21-3 | E0202 at 8:17 | E0202 at 8:17 |
+| P23-1 | E0303 at 8:7 | E0303 at 8:7 |
+| P23-2 | E0303 at 8:7 | E0303 at 8:7 |
+| P23-3 | E0201 at 7:7 | E0201 at 7:7 |
+| P23-4 | E0201 at 7:7 | E0201 at 7:7 |
+| P23-5 | E0201 at 16:16 | E0201 at 16:16 |
+| P23-6 | E0201 at 15:12 | E0201 at 15:12 |
+| P23-7 | E0101 at 16:7 | E0101 at 16:7 |
+| P23-8 | E0302 at 18:10 | E0302 at 18:10 |
+| P23-9 | E0102 at 15:4 | E0102 at 15:4 |
+| P23-10 | E0301 at 13:11 | E0301 at 13:11 |
 | T2-1 | E0202 at 9:26 | E0202 at 9:26 |
 | T2-22 | E0202 at 9:19 | E0202 at 9:19 |
 | T2-23 | E0202 at 11:19 | E0202 at 11:19 |
@@ -950,6 +973,10 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | M34-1 | run-pass | run-pass |
 | M34-2 | run-pass | run-pass |
 | M34-3 | fault F-PRE | fault F-PRE |
+| P2-1 | run-pass | run-pass |
+| P25-1 | fault F-PRE | fault F-PRE |
+| P25-2 | fault F-INVARIANT | fault F-INVARIANT |
+| P25-3 | fault F-INVARIANT | fault F-INVARIANT |
 | STR-1 | run-pass | run-pass |
 | STR-17 | run-pass | run-pass |
 | STR-18 | run-pass | run-pass |
@@ -1114,6 +1141,7 @@ Also not run: fuzzing, long leak tests, Miri and sanitizers, and builds on other
 | C6-17 | compile-pass | compile-pass |
 | N8-1 | E0405 at 1:1 | E0405 at 1:1 |
 | N8-10 | E0405 at 1:1 | E0405 at 1:1 |
+| P2-2 | run-pass, main 0 | run-pass, main 0 |
 | T34-11 | E0402 at 7:4 | E0402 at 7:4 |
 | W1-1 | run-pass | run-pass |
 | W2-1 | E0901 at 4:1 | E0901 at 4:1 |

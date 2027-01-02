@@ -15,6 +15,7 @@ pub type Env = BTreeMap<String, Ty>;
 pub enum Extra {
     Inv(Ty),
     Copy(usize),
+    Init(usize),
 }
 
 /// A generic `impl` block (`T38`).
@@ -589,6 +590,7 @@ impl Cx {
         while k < self.gen.extra.len() {
             let r = match self.gen.extra[k].clone() {
                 Extra::Inv(t) => lower::invariant(self, &t),
+                Extra::Init(i) => lower::init(self, i),
                 Extra::Copy(i) => {
                     if self.gen.checking {
                         // In the separate check only stand-in bodies are lowered.
@@ -682,6 +684,7 @@ impl Cx {
                     only.push(self.inv_base + at);
                 }
                 self.prog.functions.extend(extra);
+                errs.extend(self.check_effects());
                 for i in only {
                     if let Err((code, msg, pos)) = crate::own::check_one(&self.prog, i) {
                         errs.push(E { code, msg, pos });

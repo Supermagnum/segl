@@ -1,0 +1,15 @@
+-- test: P23-10
+-- expect: compile-fail
+-- error: E0301 at 13:11
+container body Test
+
+   protected C is
+      fn g(&mut self, s: String) is
+      end
+   end
+   fn f() is
+      let s := String.new()
+      C.g(s)
+      C.g(s)
+   end
+end

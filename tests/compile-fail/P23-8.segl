@@ -1,0 +1,21 @@
+-- test: P23-8
+-- expect: compile-fail
+-- error: E0302 at 18:10
+container body Test
+
+   protected C is
+      n: i32 := 1
+      fn get(&self) -> i32 is
+         return self.n
+      end
+      fn add(&mut self, k: i32) is
+         self.n += k
+      end
+   end
+   protected D is
+      n: i32 := 0
+      fn g(&self) is
+         self.n := 3
+      end
+   end
+end

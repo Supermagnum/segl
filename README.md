@@ -56,7 +56,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 - **Traits and generics.** `trait`, `impl Trait for Type`, and bounds such as `<T: Bound>` (`T34` to `T38`).
 - **Built-in types.** `i8` to `i128`, `u8` to `u128`, `usize`, `f32`, `f64`, `bool`, `str`, `String`, `Vec<T>`, `Instant`, arrays `[T; N]`, slices `&[T]` and tuples.
 - **Conversions and arithmetic.** No implicit numeric conversions, `from` and `try_from`, and `wrapping_add` and `checked_add` (`T4`, `T6`).
-- **Channels.** `Sender<T>` and `Receiver<T>` (`P4`).
+- **Channels.** A channel is declared at container level, as `channel Readings: i32 capacity 8` (`P4`).
 
 ### From Ada
 

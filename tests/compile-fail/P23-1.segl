@@ -1,0 +1,12 @@
+-- test: P23-1
+-- expect: compile-fail
+-- error: E0303 at 8:7
+container body Test
+
+   protected C is
+      n: i32 := 0
+      fn g(&self) -> &i32 is
+         return &self.n
+      end
+   end
+end

@@ -14,6 +14,23 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
     if prog.main.is_some_and(|m| m >= prog.functions.len()) {
         bad("main is not a function", Pos { line: 1, column: 1 });
     }
+    for o in &prog.shared.objects {
+        let ok = ty_ok(prog, &o.ty)
+            && !o.ty.tracks()
+            && prog
+                .functions
+                .get(o.init)
+                .is_some_and(|g| g.kind == FnKind::Init && g.params == 0 && g.ret == o.ty)
+            && o.fns.iter().all(|&i| {
+                prog.functions.get(i).is_some_and(|g| {
+                g.kind == FnKind::User && g.params >= 1 && !g.ret.tracks() && g.ret_from.is_none()
+                    && matches!(g.slots.first().map(|s| &s.ty), Some(Ty::Ref(_, t)) if **t == o.ty)
+            })
+            });
+        if !ok {
+            bad("malformed protected object", o.pos);
+        }
+    }
     for f in &prog.functions {
         if f.blocks.is_empty()
             || f.params > f.slots.len()
@@ -397,13 +414,27 @@ impl C<'_> {
                     Callee::Fn(i) => {
                         let g = self.prog.functions.get(*i).ok_or("no such function")?;
                         need(
-                            g.kind != FnKind::Test
+                            matches!(g.kind, FnKind::User | FnKind::Invariant)
                                 && g.params == args.len()
                                 && g.slots.len() >= g.params,
                             "bad call",
                         )?;
                         need(g.ret == d, "wrong result type")?;
                         for (a, s) in args.iter().zip(&g.slots) {
+                            self.owned(a, &s.ty)?;
+                        }
+                        Ok(())
+                    }
+                    Callee::Locked(o, i) => {
+                        let o = self.prog.shared.objects.get(*o).ok_or("no such object")?;
+                        need(o.fns.contains(i), "function does not belong to the object")?;
+                        let g = self.prog.functions.get(*i).ok_or("no such function")?;
+                        need(
+                            g.params == args.len() + 1 && g.slots.len() >= g.params,
+                            "bad call",
+                        )?;
+                        need(g.ret == d, "wrong result type")?;
+                        for (a, s) in args.iter().zip(&g.slots[1..]) {
                             self.owned(a, &s.ty)?;
                         }
                         Ok(())

@@ -1,0 +1,7 @@
+-- test: P2-2
+-- expect: run-pass
+-- main: 0
+container Test version 1.0.0
+   profile server
+
+end

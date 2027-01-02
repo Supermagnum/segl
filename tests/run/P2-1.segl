@@ -1,0 +1,73 @@
+-- test: P2-1
+-- expect: run-pass
+container body Test
+
+   protected C is
+      n: i32 := 1
+      fn get(&self) -> i32 is
+         return self.n
+      end
+      fn add(&mut self, k: i32) is
+         self.n += k
+      end
+   end
+   const K: i32 := 4
+   type Pct is range 0 .. 100
+   type Mode is enum
+      Off
+      On(v: i32)
+   end
+   type Pt is record
+      x: i32
+   end
+   protected S is
+      log: Vec<String> := Vec.new()
+      name: String := String.new()
+      last: Option<i32> := None
+      mode: Mode := On(K + 1)
+      pt: Pt := Pt { x: 3 }
+      arr: [i32; 2] := [1, 2]
+      pair: (bool, Pct) := (true, 50)
+      fn put(&mut self, s: String) is
+         self.log.push(s)
+         self.name.push_str("ab")
+         self.last := Some(self.pt.x + self.arr[1])
+      end
+      fn take(&mut self) -> Option<String> is
+         return self.log.pop()
+      end
+      fn size(&self) -> usize is
+         return self.log.len() + self.name.len()
+      end
+      fn check(&self) -> bool is
+         let mut ok := false
+         match self.mode is
+            when On(v) => ok := v == 5
+            when Off => ()
+         end
+         return ok and self.pair.0 and self.pair.1 == 50
+      end
+   end
+   fn s(x: str) -> String is
+      let mut r := String.new()
+      r.push_str(x)
+      return r
+   end
+   test "a" is
+      assert(C.get() == 1)
+      C.add(C.get() + 2)
+      assert(C.get() == 4)
+      assert(S.check())
+      S.put(s("one"))
+      S.put(s("three"))
+      assert(S.size() == 6)
+      match S.take() is
+         when Some(v) => assert(v.len() == 5)
+         when None => assert(false)
+      end
+   end
+   test "b" is
+      assert(C.get() == 1)
+      assert(S.size() == 0)
+   end
+end

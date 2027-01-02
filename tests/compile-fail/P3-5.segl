@@ -1,0 +1,20 @@
+-- test: P3-5
+-- expect: compile-fail
+-- error: E0503 at 17:10
+container body Test
+
+   protected C is
+      n: i32 := 1
+      fn get(&self) -> i32 is
+         return self.n
+      end
+      fn add(&mut self, k: i32) is
+         self.n += k
+      end
+   end
+   protected D is
+      fn g(&self) is
+         D.g()
+      end
+   end
+end

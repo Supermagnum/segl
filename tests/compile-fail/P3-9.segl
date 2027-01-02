@@ -1,0 +1,22 @@
+-- test: P3-9
+-- expect: compile-fail
+-- error: E0401 at 20:17
+container body Test
+
+   protected C is
+      n: i32 := 1
+      fn get(&self) -> i32 is
+         return self.n
+      end
+      fn add(&mut self, k: i32) is
+         self.n += k
+      end
+   end
+   fn h() -> bool is
+      return C.get() > 0
+   end
+   type R is record
+      a: i32
+      invariant h()
+   end
+end

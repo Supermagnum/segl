@@ -1,0 +1,19 @@
+-- test: P25-2
+-- expect: fault
+-- fault: F-INVARIANT
+container body Test
+
+   type R is record
+      a: i32
+      invariant a >= 0
+   end
+   protected C is
+      r: R := R { a: 0 }
+      fn g(&mut self) is
+         self.r.a := -1
+      end
+   end
+   test "t" is
+      C.g()
+   end
+end

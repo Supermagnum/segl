@@ -1,0 +1,12 @@
+-- test: P21-1
+-- expect: compile-fail
+-- error: E0201 at 10:17
+container body Test
+
+   fn h() -> i32 is
+      return 1
+   end
+   protected C is
+      n: i32 := h()
+   end
+end
