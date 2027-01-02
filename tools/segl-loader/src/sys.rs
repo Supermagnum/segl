@@ -30,6 +30,7 @@ pub enum Layer {
     Landlock,
     Seccomp,
     Start,
+    Openat2,
 }
 
 impl Layer {
@@ -47,7 +48,7 @@ impl Layer {
         Layer::Landlock,
         Layer::Seccomp,
     ];
-    const EVERY: [Layer; 13] = [
+    const EVERY: [Layer; 14] = [
         Layer::Memfd,
         Layer::User,
         Layer::Mount,
@@ -61,6 +62,7 @@ impl Layer {
         Layer::Landlock,
         Layer::Seccomp,
         Layer::Start,
+        Layer::Openat2,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -77,6 +79,7 @@ impl Layer {
             Layer::Landlock => "Landlock",
             Layer::Seccomp => "seccomp",
             Layer::Start => "process start",
+            Layer::Openat2 => "openat2",
         }
     }
 }
@@ -107,7 +110,7 @@ unsafe fn sc(n: usize, a: usize, b: usize, c: usize, d: usize, e: usize) -> isiz
 fn call(n: usize, a: usize, b: usize, c: usize) -> isize {
     assert!(matches!(
         n,
-        3 | 11 | 33 | 39 | 272 | 72 | 77 | 102 | 107 | 110 | 157 | 231 | 292 | 436 | 446
+        3 | 11 | 33 | 39 | 62 | 74 | 272 | 72 | 77 | 102 | 107 | 110 | 157 | 231 | 292 | 436 | 446
     ));
     // SAFETY: the calls above take integers only. The callers in this file
     // pass values that keep memory valid.
@@ -199,6 +202,10 @@ struct Shared {
     failed: AtomicU32,
     /// 1: the child is ready. 2: the loader agrees. 3: the loader refuses.
     state: AtomicU32,
+    /// 1 when the broker refused a damaged request.
+    bad: AtomicU32,
+    /// Result of a check that only tests make.
+    probe: AtomicU32,
 }
 
 struct Plan<'a> {
@@ -210,9 +217,20 @@ struct Plan<'a> {
     gid: Vec<u8>,
     filter: &'a [Insn],
     limits: [(usize, u64); 3],
+    /// The connection to the broker and the pipe for direct output.
+    link: Option<(usize, usize)>,
+    watch: Option<&'a Watch<'a>>,
 }
 
 pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
+    run_linked(program, skip, None)
+}
+
+fn run_linked(
+    program: &[u8],
+    skip: Option<Layer>,
+    watch: Option<&Watch>,
+) -> Result<Outcome, Refusal> {
     let no = |l: Layer| Refusal::Sandbox(l.name().into());
     let skip = Skip(if cfg!(test) { skip } else { None });
     let mut before = [[0u8; 64]; 5];
@@ -220,7 +238,11 @@ pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
         *b = space(s.2).ok_or(no(s.0))?;
     }
     let tasks = crate::wants_tasks(program);
-    let f = filter::build(tasks);
+    let f = if watch.is_some() {
+        filter::brokered(tasks)
+    } else {
+        filter::build(tasks)
+    };
     let limits = [
         (RLIMIT_AS, MEMORY),
         (RLIMIT_NPROC, if tasks { THREADS } else { 0 }),
@@ -238,6 +260,8 @@ pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
         gid,
         filter: &f,
         limits,
+        link: watch.map(|w| w.link),
+        watch,
     };
     let r = spawn(&plan);
     close(fd);
@@ -271,7 +295,7 @@ fn spawn(plan: &Plan) -> Result<Outcome, Refusal> {
     let r = if pid < 0 {
         Err(no(Layer::User))
     } else {
-        wait(pid as usize, sh)
+        wait(pid as usize, sh, plan.watch)
     };
     call(11, page as usize, 4096, 0);
     r
@@ -315,7 +339,7 @@ fn filtered(pid: usize) -> bool {
     }
 }
 
-fn wait(pid: usize, sh: &Shared) -> Result<Outcome, Refusal> {
+fn wait(pid: usize, sh: &Shared, watch: Option<&Watch>) -> Result<Outcome, Refusal> {
     let mut done = None;
     while sh.state.load(Ordering::SeqCst) == 0 {
         done = wait4(pid, 1);
@@ -335,7 +359,10 @@ fn wait(pid: usize, sh: &Shared) -> Result<Outcome, Refusal> {
         }
         sh.state.store(if ok { 2 } else { 3 }, Ordering::SeqCst);
     }
-    let st = done.or_else(|| wait4(pid, 0)).unwrap_or(0xffff);
+    let st = match (done, watch) {
+        (None, Some(w)) => w.wait(pid),
+        (d, _) => d.or_else(|| wait4(pid, 0)).unwrap_or(0xffff),
+    };
     let f = sh.failed.load(Ordering::SeqCst) as usize;
     if f != 0 {
         let l = Layer::EVERY.get(f - 1).copied().unwrap_or(Layer::Start);
@@ -430,6 +457,10 @@ fn limit(which: usize, set: Option<u64>) -> Option<[u64; 2]> {
 }
 
 fn landlock() -> bool {
+    landlock_with(&[])
+}
+
+fn landlock_with(rules: &[(usize, u64)]) -> bool {
     // SAFETY: asks for the version only.
     let abi = unsafe { sc(444, 0, 0, 1, 0, 0) };
     if abi < 1 {
@@ -456,7 +487,16 @@ fn landlock() -> bool {
     if fd < 0 {
         return false;
     }
-    let ok = call(446, fd as usize, 0, 0) == 0;
+    let mut ok = true;
+    for &(dir, rights) in rules {
+        // struct landlock_path_beneath_attr is packed: 8 bytes and 4 bytes.
+        let mut r = [0u8; 12];
+        r[..8].copy_from_slice(&rights.to_le_bytes());
+        r[8..].copy_from_slice(&(dir as u32).to_le_bytes());
+        // SAFETY: `r` has the layout of the rule of type 1.
+        ok &= unsafe { sc(445, fd as usize, 1, r.as_ptr() as usize, 0, 0) } == 0;
+    }
+    let ok = ok && call(446, fd as usize, 0, 0) == 0;
     close(fd as usize);
     ok
 }
@@ -527,8 +567,26 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
         return Layer::User;
     }
 
+    let mut last = FD;
+    if let Some((link, out)) = plan.link {
+        // Both were moved above 10 by the loader.
+        let held = call(72, plan.fd, 0, 10);
+        if held < 0 {
+            return Layer::Memfd;
+        }
+        if call(292, held as usize, FD, 0x80000) != FD as isize {
+            return Layer::Memfd;
+        }
+        if call(33, link, LINK, 0) != LINK as isize
+            || call(33, out, 1, 0) != 1
+            || call(33, out, 2, 0) != 2
+            || !ignore_pipe()
+        {
+            return Layer::Descriptors;
+        }
+        last = LINK;
     // Move the program to its fixed descriptor, close on exec.
-    if plan.fd == FD {
+    } else if plan.fd == FD {
         call(72, FD, 2, 1);
     } else if call(292, plan.fd, FD, 0x80000) != FD as isize {
         return Layer::Memfd;
@@ -559,12 +617,16 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
 
     if on(Layer::Descriptors) {
         close(0);
-        if dir > FD + 1 {
-            call(436, FD + 1, dir - 1, 0);
+        if dir > last + 1 {
+            call(436, last + 1, dir - 1, 0);
         }
         call(436, dir + 1, u32::MAX as usize, 0);
     }
-    if !only_ours(dir) {
+    if !(if plan.link.is_some() {
+        only_between(dir, 1, LINK)
+    } else {
+        only_ours(dir)
+    }) {
         return Layer::Descriptors;
     }
     close(dir);
@@ -844,4 +906,674 @@ pub fn confined_try(skip: Option<Layer>, n: usize, a: [usize; 4]) -> u32 {
         st if st >> 8 > 200 => (st >> 8) - 200,
         st => st,
     }
+}
+
+// ----- broker (section 14.9) -----
+
+use std::ffi::CString;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
+
+const LINK: usize = filter::LINK_FD as usize;
+const O_CLOEXEC: u64 = 0x80000;
+const O_NOFOLLOW: u64 = 0x20000;
+const O_PATH: u64 = 0x200000;
+const O_DIRECTORY: u64 = 0x10000;
+const O_NONBLOCK: u64 = 0x800;
+const O_NOCTTY: u64 = 0x100;
+/// Names an entry without opening it.
+pub const LOOK: u64 = O_PATH | O_NOFOLLOW | O_CLOEXEC;
+pub const FOLDER: u64 = O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+/// A new file for writing only.
+pub const NEW: u64 = 1 | 0x40 | 0x80 | O_NOFOLLOW | O_CLOEXEC | O_NOCTTY;
+/// NO_XDEV, NO_MAGICLINKS, NO_SYMLINKS, BENEATH.
+const RESOLVE: u64 = 0x0f;
+
+fn res(r: isize) -> Result<usize, i32> {
+    if r < 0 {
+        Err(-r as i32)
+    } else {
+        Ok(r as usize)
+    }
+}
+
+fn owned(r: isize) -> Result<OwnedFd, i32> {
+    let fd = res(r)?;
+    // SAFETY: the kernel has just returned this descriptor and nothing else owns it.
+    Ok(unsafe { OwnedFd::from_raw_fd(fd as i32) })
+}
+
+fn raw(f: &OwnedFd) -> usize {
+    f.as_raw_fd() as usize
+}
+
+/// A descriptor of the broker. Closing it makes one system call in every build.
+pub struct Fd(i32);
+impl Fd {
+    pub fn as_raw_fd(&self) -> i32 {
+        self.0
+    }
+    fn raw(&self) -> usize {
+        self.0 as usize
+    }
+}
+impl Drop for Fd {
+    fn drop(&mut self) {
+        close(self.0 as usize);
+    }
+}
+impl From<OwnedFd> for Fd {
+    fn from(f: OwnedFd) -> Fd {
+        use std::os::fd::IntoRawFd;
+        Fd(f.into_raw_fd())
+    }
+}
+#[cfg(test)]
+impl From<std::fs::File> for Fd {
+    fn from(f: std::fs::File) -> Fd {
+        OwnedFd::from(f).into()
+    }
+}
+#[cfg(test)]
+impl From<std::os::unix::net::UnixStream> for Fd {
+    fn from(f: std::os::unix::net::UnixStream) -> Fd {
+        OwnedFd::from(f).into()
+    }
+}
+fn fd(r: isize) -> Result<Fd, i32> {
+    res(r).map(|n| Fd(n as i32))
+}
+
+pub fn open_area(path: &Path) -> Option<Fd> {
+    let c = CString::new(path.as_os_str().as_bytes()).ok()?;
+    fd(open(&c, (O_PATH | O_DIRECTORY) as usize)).ok()
+}
+
+pub fn own_descriptors() -> Option<Fd> {
+    fd(open(
+        c"/proc/thread-self/fd",
+        (O_PATH | O_DIRECTORY) as usize,
+    ))
+    .ok()
+}
+
+pub fn open_below(dir: i32, name: &CStr, flags: u64, mode: u64) -> Result<Fd, i32> {
+    let how = [flags, mode, RESOLVE];
+    loop {
+        // SAFETY: `name` is a C string and `how` is a `struct open_how` of 24 bytes.
+        let r = unsafe { sc(437, dir as usize, p(name), how.as_ptr() as usize, 24, 0) };
+        if r != -4 {
+            return fd(r);
+        }
+    }
+}
+
+/// Opens for reading the file that the descriptor `seen` names.
+pub fn reopen(own: i32, seen: i32) -> Result<Fd, i32> {
+    let n = CString::new(seen.to_string()).map_err(|_| 22)?;
+    let flags = (O_CLOEXEC | O_NONBLOCK | O_NOCTTY) as usize;
+    loop {
+        // SAFETY: `n` is a C string.
+        let r = unsafe { sc(257, own as usize, p(&n), flags, 0, 0) };
+        if r != -4 {
+            return fd(r);
+        }
+    }
+}
+
+pub struct Stat {
+    pub id: (u64, u64),
+    links: u64,
+    mode: u32,
+    pub size: u64,
+}
+
+impl Stat {
+    /// An ordinary file with one name.
+    pub fn plain(&self) -> bool {
+        self.mode & 0xf000 == 0x8000 && self.links == 1
+    }
+}
+
+pub fn stat(fd: i32) -> Result<Stat, i32> {
+    let mut s = [0u64; 18];
+    // SAFETY: `s` has the 144 bytes of `struct stat` on x86-64.
+    res(unsafe { sc(5, fd as usize, s.as_mut_ptr() as usize, 0, 0, 0) })?;
+    Ok(Stat {
+        id: (s[0], s[1]),
+        links: s[2],
+        mode: s[3] as u32,
+        size: s[6],
+    })
+}
+
+pub fn read_some(fd: i32, b: &mut [u8]) -> Result<usize, i32> {
+    loop {
+        // SAFETY: `b` is writable for its length.
+        let r = unsafe { sc(0, fd as usize, b.as_mut_ptr() as usize, b.len(), 0, 0) };
+        if r != -4 {
+            return res(r);
+        }
+    }
+}
+
+pub fn write_some(fd: i32, b: &[u8]) -> Result<usize, i32> {
+    loop {
+        // SAFETY: `b` is readable for its length.
+        let r = unsafe { sc(1, fd as usize, b.as_ptr() as usize, b.len(), 0, 0) };
+        match r {
+            -4 => {}
+            0 if !b.is_empty() => return Err(5),
+            r => return res(r),
+        }
+    }
+}
+
+pub fn flush(fd: i32) -> Result<(), i32> {
+    res(call(74, fd as usize, 0, 0)).map(|_| ())
+}
+
+pub fn rename(dir: i32, from: &CStr, to: &CStr, fresh: bool) -> Result<(), i32> {
+    let d = dir as usize;
+    // SAFETY: both names are C strings. Flag 1 is RENAME_NOREPLACE.
+    res(unsafe { sc(316, d, p(from), d, p(to), fresh as usize) }).map(|_| ())
+}
+
+pub fn remove(dir: i32, name: &CStr) {
+    // SAFETY: `name` is a C string.
+    unsafe { sc(263, dir as usize, p(name), 0, 0, 0) };
+}
+
+/// A number that differs between runs, for temporary names.
+pub fn seed() -> u64 {
+    let mut v = 0u64;
+    // SAFETY: `v` is writable for 8 bytes.
+    unsafe { sc(318, &mut v as *mut u64 as usize, 8, 0, 0, 0) };
+    v
+}
+
+/// Whether `fd` is ready before `end`. Looks at least once.
+pub fn ready(fd: i32, write: bool, end: std::time::Instant) -> bool {
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        let t = [left.as_secs(), left.subsec_nanos() as u64];
+        let mut q = [fd as u32, if write { 4 } else { 1 }];
+        // SAFETY: `q` is one `struct pollfd` and `t` a `timespec`.
+        let r = unsafe { sc(271, q.as_mut_ptr() as usize, 1, t.as_ptr() as usize, 0, 8) };
+        if r != -4 {
+            return r != 0;
+        }
+    }
+}
+
+fn ignore_pipe() -> bool {
+    let act = [1usize, 0, 0, 0]; // SIG_IGN
+                                 // SAFETY: `act` is a kernel `sigaction` that ignores SIGPIPE.
+    unsafe { sc(13, 13, act.as_ptr() as usize, 0, 8, 0) == 0 }
+}
+
+/// Only tests set these.
+#[derive(Clone, Copy, Default)]
+pub struct Opts {
+    #[cfg(test)]
+    pub skip: Option<Layer>,
+    #[cfg(test)]
+    pub die: bool,
+    #[cfg(test)]
+    pub probe: bool,
+    #[cfg(test)]
+    pub console: Option<(i32, i32)>,
+}
+
+fn pair() -> Option<(OwnedFd, OwnedFd)> {
+    let mut f = [0i32; 2];
+    // SAFETY: `f` has room for two descriptors. Unix stream, close on exec.
+    res(unsafe { sc(53, 1, 1 | O_CLOEXEC as usize, 0, f.as_mut_ptr() as usize, 0) }).ok()?;
+    Some((owned(f[0] as isize).ok()?, owned(f[1] as isize).ok()?))
+}
+
+fn pipe() -> Option<(OwnedFd, OwnedFd)> {
+    let mut f = [0i32; 2];
+    // SAFETY: `f` has room for two descriptors.
+    res(unsafe { sc(293, f.as_mut_ptr() as usize, O_CLOEXEC as usize, 0, 0, 0) }).ok()?;
+    let r = (owned(f[0] as isize).ok()?, owned(f[1] as isize).ok()?);
+    // Reading never waits, also when another process still holds the other end.
+    res(call(72, f[0] as usize, 4, O_NONBLOCK as usize)).ok()?;
+    Some(r)
+}
+
+/// A copy of `fd` numbered 10 or higher.
+fn high(fd: i32) -> Option<OwnedFd> {
+    owned(call(72, fd as usize, 1030, 10)).ok()
+}
+
+fn copy_or_none(fd: i32, want: bool) -> Option<OwnedFd> {
+    match high(fd) {
+        Some(f) if want => Some(f),
+        // An unconnected end stands in for a descriptor the broker may not use.
+        _ => high(pair()?.0.as_raw_fd()),
+    }
+}
+
+/// What the loader looks after while a program with a broker runs.
+struct Watch<'a> {
+    link: (usize, usize),
+    /// The write end of the pipe and the connection, closed once the program has them.
+    give: std::cell::RefCell<Vec<OwnedFd>>,
+    from: OwnedFd,
+    broker: usize,
+    gone: std::cell::Cell<bool>,
+    sh: &'a Shared,
+}
+
+impl Watch<'_> {
+    /// Waits for the program and passes its direct output on, cleaned (`J50`).
+    fn wait(&self, pid: usize) -> u32 {
+        const MAX: usize = 1 << 20;
+        self.give.borrow_mut().clear();
+        let (mut total, mut held) = (0, Vec::new());
+        let mut b = [0u8; 4096];
+        let mut open = true;
+        let mut killed = false;
+        loop {
+            if open {
+                let soon = std::time::Instant::now() + std::time::Duration::from_millis(5);
+                if ready(self.from.as_raw_fd(), false, soon) {
+                    match read_some(self.from.as_raw_fd(), &mut b) {
+                        Ok(n @ 1..) => {
+                            let n = n.min(MAX - total);
+                            total += n;
+                            held.extend_from_slice(&b[..n]);
+                            if n == 0 {
+                                // Over the limit. Look at the processes now and then.
+                            } else if let Some(i) = held.iter().rposition(|&c| c == b'\n') {
+                                write_all(2, &crate::broker::clean(&held[..=i]));
+                                held.drain(..=i);
+                            }
+                            if n > 0 {
+                                continue;
+                            }
+                        }
+                        _ => open = false,
+                    }
+                }
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            if !killed && self.sh.bad.load(Ordering::SeqCst) == 1 {
+                call(62, pid, 9, 0);
+                killed = true;
+            }
+            if !self.gone.get() && wait4(self.broker, 1).is_some() {
+                self.gone.set(true);
+                if !killed && self.sh.bad.load(Ordering::SeqCst) == 1 {
+                    call(62, pid, 9, 0);
+                    killed = true;
+                }
+            }
+            if let Some(st) = wait4(pid, 1) {
+                while open {
+                    match read_some(self.from.as_raw_fd(), &mut b) {
+                        Ok(n @ 1..) if total < MAX => {
+                            let n = n.min(MAX - total);
+                            total += n;
+                            held.extend_from_slice(&b[..n]);
+                        }
+                        _ => open = false,
+                    }
+                }
+                write_all(2, &crate::broker::clean(&held));
+                return st;
+            }
+        }
+    }
+}
+
+/// Closes every descriptor except `keep` and the fixed one for reopening.
+fn confine_broker(
+    skip: Skip,
+    keep: &[usize],
+    rights: &[(usize, u64)],
+    f: &[Insn],
+) -> Result<usize, Layer> {
+    let on = |l| skip.on(l);
+    let fixed = filter::OWN_FD as usize;
+    let dir = open(c"/proc/self/fd", 0x10000);
+    if dir < 0 {
+        return Err(Layer::Descriptors);
+    }
+    let dir = dir as usize;
+    if call(292, dir, fixed, O_CLOEXEC as usize) != fixed as isize {
+        return Err(Layer::Descriptors);
+    }
+    close(dir);
+    if !empty_root(on(Layer::Root)) {
+        return Err(Layer::Root);
+    }
+    let limits = [
+        (RLIMIT_AS, 1u64 << 30),
+        (RLIMIT_NPROC, 0),
+        (RLIMIT_CORE, 1),
+        (7, fixed as u64 + 1 + 8),
+    ];
+    for (w, v) in limits {
+        if on(Layer::Limits) && limit(w, Some(v)).is_none() {
+            return Err(Layer::Limits);
+        }
+        if limit(w, None) != Some([v, v]) {
+            return Err(Layer::Limits);
+        }
+    }
+    let mut keep = keep.to_vec();
+    keep.push(fixed);
+    keep.sort();
+    if on(Layer::Descriptors) {
+        let mut next = 0;
+        for &k in &keep {
+            if k > next {
+                call(436, next, k - 1, 0);
+            }
+            next = k + 1;
+        }
+        call(436, next, u32::MAX as usize, 0);
+    }
+    let mut seen = 0;
+    let mut b = [0u8; 4096];
+    loop {
+        // SAFETY: `b` is writable for its length.
+        let n = unsafe { sc(217, fixed, b.as_mut_ptr() as usize, b.len(), 0, 0) };
+        if n < 0 {
+            return Err(Layer::Descriptors);
+        }
+        if n == 0 {
+            break;
+        }
+        let mut i = 0;
+        while i + 19 < n as usize {
+            let len = u16::from_le_bytes([b[i + 16], b[i + 17]]) as usize;
+            if len == 0 {
+                return Err(Layer::Descriptors);
+            }
+            if b[i + 19] != b'.' {
+                let mut v = 0usize;
+                for c in b[i + 19..].iter().take_while(|c| c.is_ascii_digit()) {
+                    v = v * 10 + (c - b'0') as usize;
+                }
+                if !keep.contains(&v) {
+                    return Err(Layer::Descriptors);
+                }
+                seen += 1;
+            }
+            i += len;
+        }
+    }
+    if seen != keep.len() || !ignore_pipe() {
+        return Err(Layer::Descriptors);
+    }
+    if on(Layer::NoNewPrivs) && call(157, 38, 1, 0) != 0 {
+        return Err(Layer::NoNewPrivs);
+    }
+    if call(157, 39, 0, 0) != 1 {
+        return Err(Layer::NoNewPrivs);
+    }
+    if on(Layer::Landlock) && !landlock_with(rights) {
+        return Err(Layer::Landlock);
+    }
+    if open(c"/", 0x10000) != -13 {
+        return Err(Layer::Landlock);
+    }
+    if on(Layer::Seccomp) && !install(f) {
+        return Err(Layer::Seccomp);
+    }
+    Ok(fixed)
+}
+
+pub fn run_brokered(
+    program: &[u8],
+    plan: crate::broker::Plan,
+    o: Opts,
+) -> Result<Outcome, Refusal> {
+    let no = |l: Layer| Refusal::Sandbox(l.name().into());
+    #[cfg(test)]
+    let (skip, (cin, cout)) = (Skip(o.skip), o.console.unwrap_or((0, 1)));
+    #[cfg(not(test))]
+    let (skip, (cin, cout)) = {
+        let _ = o;
+        (Skip(None), (0, 1))
+    };
+    let root = open_area(Path::new("/")).ok_or(no(Layer::Start))?;
+    if !skip.on(Layer::Openat2) || open_below(root.as_raw_fd(), c".", FOLDER, 0).is_err() {
+        return Err(no(Layer::Openat2));
+    }
+    drop(root);
+    let mut before = [[0u8; 64]; 5];
+    for (b, s) in before.iter_mut().zip(SPACES) {
+        *b = space(s.2).ok_or(no(s.0))?;
+    }
+    let uid = format!("0 {} 1", call(102, 0, 0, 0)).into_bytes();
+    let gid = format!("0 {} 1", call(107, 0, 0, 0)).into_bytes();
+    let d = || no(Layer::Descriptors);
+    let up = |f: OwnedFd| high(f.as_raw_fd()).ok_or_else(d);
+    let (ours, theirs) = pair().ok_or_else(d)?;
+    let (from, to) = pipe().ok_or_else(d)?;
+    let (ours, theirs, to) = (up(ours)?, up(theirs)?, up(to)?);
+    let input = copy_or_none(cin, plan.line).ok_or_else(d)?;
+    let output = copy_or_none(cout, plan.show).ok_or_else(d)?;
+    let mut keep = vec![raw(&ours), raw(&input), raw(&output)];
+    keep.extend(plan.areas.iter().map(|a| a.dir.raw()));
+    if keep.iter().any(|&k| k >= filter::OWN_FD as usize) {
+        return Err(d());
+    }
+    let rights: Vec<(usize, u64)> = plan
+        .areas
+        .iter()
+        // READ_FILE; WRITE_FILE, REMOVE_FILE and MAKE_REG.
+        .map(|a| {
+            (
+                a.dir.raw(),
+                if a.read { 4 } else { 0 } | if a.write { 0x122 } else { 0 },
+            )
+        })
+        .collect();
+    let f = filter::broker();
+    let mut b = crate::broker::Broker::new(plan, input.into(), output.into());
+    b.own = None;
+    let parent = call(39, 0, 0, 0);
+    // SAFETY: a fresh shared anonymous mapping.
+    let page = unsafe { sc(9, 0, 4096, 3, 0x21, usize::MAX) };
+    if page < 0 && page > -4096 {
+        return Err(no(Layer::Start));
+    }
+    // SAFETY: the page is zeroed, aligned and lives until the unmap below.
+    let sh = unsafe { &*(page as *const Shared) };
+    let mut flags = 17;
+    for s in SPACES {
+        if skip.on(s.0) {
+            flags |= s.1;
+        }
+    }
+    // SAFETY: without CLONE_VM this is a fork. The child never returns into the caller.
+    let pid = unsafe { sc(56, flags, 0, 0, 0, 0) };
+    if pid == 0 {
+        let fail = |l: Layer| -> ! {
+            let i = Layer::EVERY.iter().position(|x| *x == l).unwrap_or(0);
+            sh.failed.store(i as u32 + 1, Ordering::SeqCst);
+            die()
+        };
+        if call(157, 1, 9, 0) != 0 {
+            fail(Layer::Start);
+        }
+        let above = call(110, 0, 0, 0);
+        if above != 0 && above != parent {
+            fail(Layer::Start);
+        }
+        for (s, before) in SPACES.iter().zip(&before) {
+            match space(s.2) {
+                Some(now) if now != *before => {}
+                _ => fail(s.0),
+            }
+        }
+        if call(39, 0, 0, 0) != 1 {
+            fail(Layer::Pid);
+        }
+        if !(put(c"/proc/self/setgroups", b"deny")
+            && put(c"/proc/self/uid_map", &uid)
+            && put(c"/proc/self/gid_map", &gid))
+        {
+            fail(Layer::User);
+        }
+        match confine_broker(skip, &keep, &rights, &f) {
+            Ok(own) => b.own = Some(Fd(own as i32)),
+            Err(l) => fail(l),
+        }
+        sh.state.store(1, Ordering::SeqCst);
+        while sh.state.load(Ordering::SeqCst) == 1 {
+            std::hint::spin_loop();
+        }
+        if sh.state.load(Ordering::SeqCst) != 2 {
+            fail(Layer::Seccomp);
+        }
+        #[cfg(test)]
+        {
+            if o.probe {
+                // Landlock itself must refuse writing.
+                let r = open_below(rights[0].0 as i32, c"probe", NEW, 0o600);
+                sh.probe
+                    .store(if matches!(r, Err(13)) { 1 } else { 2 }, Ordering::SeqCst);
+            }
+            if o.die {
+                let mut h = [0u8; 32];
+                let _ = read_some(ours.as_raw_fd(), &mut h);
+                end(0);
+            }
+        }
+        if !crate::broker::serve(&mut b, ours.as_raw_fd()) {
+            sh.bad.store(1, Ordering::SeqCst);
+        }
+        end(0);
+    }
+    drop(b);
+    drop(ours);
+    let r = (|| {
+        if pid < 0 {
+            return Err(no(Layer::User));
+        }
+        let pid = pid as usize;
+        let mut done = None;
+        let since = std::time::Instant::now();
+        while sh.state.load(Ordering::SeqCst) == 0 {
+            done = wait4(pid, 1);
+            if done.is_none() && since.elapsed().as_secs() >= 10 {
+                call(62, pid, 9, 0);
+                done = wait4(pid, 0);
+            }
+            if done.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(200));
+        }
+        if done.is_none() && !filtered(pid) {
+            let i = Layer::EVERY
+                .iter()
+                .position(|x| *x == Layer::Seccomp)
+                .unwrap_or(0);
+            sh.failed.store(i as u32 + 1, Ordering::SeqCst);
+            sh.state.store(3, Ordering::SeqCst);
+            done = wait4(pid, 0);
+        }
+        if done.is_some() {
+            let f = sh.failed.load(Ordering::SeqCst) as usize;
+            let l = Layer::EVERY
+                .get(f.wrapping_sub(1))
+                .copied()
+                .unwrap_or(Layer::Start);
+            return Err(no(l));
+        }
+        sh.state.store(2, Ordering::SeqCst);
+        #[cfg(test)]
+        if o.probe {
+            while sh.probe.load(Ordering::SeqCst) == 0 && wait4(pid, 1).is_none() {
+                std::thread::yield_now();
+            }
+            assert_eq!(sh.probe.load(Ordering::SeqCst), 1);
+        }
+        let w = Watch {
+            link: (raw(&theirs), raw(&to)),
+            give: std::cell::RefCell::new(vec![theirs, to]),
+            from,
+            broker: pid,
+            gone: Default::default(),
+            sh,
+        };
+        let r = run_linked(program, None, Some(&w));
+        if !w.gone.get() {
+            // The broker ends by itself when the connection closes.
+            drop(w.give.take());
+            let mut over = false;
+            for _ in 0..500 {
+                over = wait4(pid, 1).is_some();
+                if over {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            if !over {
+                call(62, pid, 9, 0);
+                wait4(pid, 0);
+            }
+        }
+        match r {
+            Ok(_) if sh.bad.load(Ordering::SeqCst) == 1 => Ok(Outcome::BadRequest),
+            r => r,
+        }
+    })();
+    call(11, page as usize, 4096, 0);
+    r
+}
+
+#[cfg(test)]
+pub fn exchange(a: &Path, b: &Path) {
+    let a = CString::new(a.as_os_str().as_bytes()).unwrap();
+    let b = CString::new(b.as_os_str().as_bytes()).unwrap();
+    let cwd = -100isize as usize;
+    // SAFETY: both are C strings. Flag 2 is RENAME_EXCHANGE.
+    unsafe { sc(316, cwd, p(&a), cwd, p(&b), 2) };
+}
+
+/// Runs `f` in a child where `dir` is a private tmpfs of 64 KiB.
+#[cfg(test)]
+pub fn on_small_disk(dir: &Path, f: impl FnOnce() -> bool) -> bool {
+    let at = CString::new(dir.as_os_str().as_bytes()).unwrap();
+    let uid = format!("0 {} 1", call(102, 0, 0, 0)).into_bytes();
+    let gid = format!("0 {} 1", call(107, 0, 0, 0)).into_bytes();
+    // SAFETY: a fork. The child ends here.
+    let pid = unsafe { sc(56, 17 | 0x1000_0000 | 0x20000, 0, 0, 0, 0) };
+    if pid == 0 {
+        let ok = put(c"/proc/self/setgroups", b"deny")
+            && put(c"/proc/self/uid_map", &uid)
+            && put(c"/proc/self/gid_map", &gid)
+            && mount(c"none", &at, Some(c"tmpfs"), 0, Some(c"size=64k"))
+            && f();
+        end(if ok { 0 } else { 1 });
+    }
+    pid > 0 && wait4(pid as usize, 0) == Some(0)
+}
+
+/// Makes one call under the broker's filter.
+#[cfg(test)]
+pub fn broker_try(n: usize, a: [usize; 4]) -> u32 {
+    let f = filter::broker();
+    // SAFETY: a fork. The child ends here.
+    let pid = unsafe { sc(57, 0, 0, 0, 0, 0) };
+    if pid == 0 {
+        limit(RLIMIT_CORE, Some(1));
+        if call(157, 38, 1, 0) != 0 || !install(&f) {
+            end(100);
+        }
+        // SAFETY: the test passes no pointers.
+        unsafe { sc(n, a[0], a[1], a[2], a[3], 0) };
+        end(0);
+    }
+    wait4(pid as usize, 0).unwrap()
 }

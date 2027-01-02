@@ -6,7 +6,7 @@ use crate::sys::{self, Layer};
 use crate::{load, load_with, Admitted, Outcome, Refusal};
 
 /// A static position-independent ELF file with one readable and executable segment.
-fn elf(code: &[u8]) -> Vec<u8> {
+pub fn elf(code: &[u8]) -> Vec<u8> {
     let len = 120 + code.len() as u64;
     let mut b = vec![0u8; 120];
     b[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
@@ -28,9 +28,9 @@ fn elf(code: &[u8]) -> Vec<u8> {
 }
 
 #[derive(Default)]
-struct Asm(Vec<u8>);
+pub struct Asm(pub Vec<u8>);
 impl Asm {
-    fn call(mut self, n: u32, args: &[u32]) -> Asm {
+    pub fn call(mut self, n: u32, args: &[u32]) -> Asm {
         let regs: [&[u8]; 6] = [
             &[0xbf],
             &[0xbe],
@@ -49,16 +49,16 @@ impl Asm {
         self.0.extend_from_slice(&[0x0f, 0x05]);
         self
     }
-    fn raw(mut self, b: &[u8]) -> Asm {
+    pub fn raw(mut self, b: &[u8]) -> Asm {
         self.0.extend_from_slice(b);
         self
     }
-    fn exit(self, c: u32) -> Vec<u8> {
+    pub fn exit(self, c: u32) -> Vec<u8> {
         elf(&self.call(231, &[c]).0)
     }
 }
 
-fn exits(c: u32) -> Vec<u8> {
+pub fn exits(c: u32) -> Vec<u8> {
     Asm::default().exit(c)
 }
 
@@ -71,7 +71,7 @@ fn available() -> bool {
 }
 
 /// Runs `f` when this computer allows the sandbox. Otherwise checks the refusal.
-fn sandbox(name: &str, f: impl FnOnce()) {
+pub fn sandbox(name: &str, f: impl FnOnce()) {
     if available() {
         f();
     } else {
@@ -231,6 +231,7 @@ fn admitted(program: Vec<u8>) -> Admitted {
         kind: "program".into(),
         profile: "server".into(),
         permissions: 0,
+        grants: vec![],
         dependencies: 0,
         bridges: 0,
         hardening_off: 0,

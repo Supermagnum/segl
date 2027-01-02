@@ -11,6 +11,8 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Ban AES, SHA-2, SHA-3 and ML-KEM as CESS does | NO | Not applied. No ban report was written. Partly replaced by `B53`. |
 | Test-signing proposal | ACCEPTED for test builds | Recorded below. Sections 9 to 12 stay drafts. |
 | Linux sandbox | ACCEPTED, for test builds and programs without permissions only | `B45` |
+| Broker for console and storage permissions | ACCEPTED, for test builds only | `B73` |
+| Fuzzer | NO | `B74` |
 | Licences | CHOSEN. Earlier answer was WAITING | `B56` |
 | Post-quantum signature | XMSS | `B52` |
 | Fixed cipher set | ACCEPTED as a draft | `B53` |
@@ -183,7 +185,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 |---|---|---|---|---|---|
 | Q1 | Test signing while algorithms are `proposed` | See `docs/proposals/test-signing.md` | Accepted for test builds | 11, 17 | Accepted for test builds |
 | Q6 | What is `Usb_Error`? | Leave it undefined. Or accept the bridge proposal. | Accept `docs/proposals/bridges.md` after review | 13.1 | Waiting for the owner |
-| Q9 | Linux sandbox allowlist for programs with permissions | See part 2 of `docs/proposals/linux-sandbox.md` | Accept only after a new design and a real-system review | 8.3, 13.2 | Waiting for the owner |
+| Q9 | Linux sandbox allowlist for programs with permissions other than console and storage | See part 2 of `docs/proposals/linux-sandbox.md` | Extend the broker design, one broker for each kind of access | 8.3, 13.2, 14.9 | Answered for console and storage in test builds (`B73`). The rest waits for the owner |
 | Q21 | Default trust-policy path | Require `--policy`, or a system path | Keep `--policy` required | 10.4, 14.5 | Waiting for the owner |
 | Q22 | Bridge interfaces | See `docs/proposals/bridges.md` | Accept USB and token interfaces after review | 13.1, 17 | Waiting for the owner |
 | Q23 | GPU threshold and suitable GPU | Byte count and device list | Leave until step 11 | 14.4 | Waiting for the owner |
@@ -199,6 +201,8 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
+| Q64 | Should programs without permissions also have their direct output cleaned? | Clean it for every program, or keep `J28` as it is | Clean it for every program in a later version | `J28`, `J50` | Waiting for the owner |
+| Q65 | May `storage.write` reveal whether a file exists? | Accept it, or require `storage.read` too | Accept it, because creating a new file needs that answer | `A9`, `J49` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -210,7 +214,7 @@ Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`) and Q24 in part (`B56`)
 
 Questions answered in 0.13.0: Q31 and Q45 to Q53, Q55, Q58 and Q59 (`B58` to `B70`).
 
-Questions answered in 0.14.0: Q30 and Q60 to Q63 (`B75` to `B79`).
+Questions answered in 0.14.0: Q30 and Q60 to Q63 (`B75` to `B79`) and Q9 in part (`B73`).
 
 ## Conflicts and notes
 
@@ -226,7 +230,7 @@ Questions answered in 0.14.0: Q30 and Q60 to Q63 (`B75` to `B79`).
 - Section 12 changes in this draft still need approval from two maintainers (`Z3`).
 - The container tool now requires `--target` on an unknown host, as `L22` says.
 - No language gap from the last session conflicted with an existing rule.
-- The Linux sandbox for programs with permissions, the bridge proposal, Xous format and Xous storage stay open.
+- The Linux sandbox for permissions other than console and storage, the bridge proposal, Xous format and Xous storage stay open.
 - Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
 - Programs can be packed into test containers (`B33`). Services still wait (`B11`).
 - Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8` and `N15` are in section 9.
@@ -476,6 +480,15 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V209 | `L-3` is checked by `segl-test run`. A build with writable code keeps exit code 2. | Provisional |
 | V210 | The helper is linked as static PIE with glibc and libstdc++. It forks one child into its namespaces, and the caller checks that child. | Provisional |
 | V211 | The largest CBOR map must be read within 5 seconds. `PS-3` runs with 256 MiB of address space. | Provisional |
+| V212 | Area names use 1 to 64 of `a-z`, `0-9` and `_`, start with a letter, and a program has at most 16. A repeated permission is refused. | Provisional |
+| V213 | A missing, unlisted or unusable area is `L-SANDBOX`, the code of loading step 10. | Provisional |
+| V214 | The connection is a Unix stream socket at descriptor 4. The request and answer formats and the 13 statuses are in `J42` and `J43`. | Provisional |
+| V215 | Limits: 1 MiB per file, 64 KiB per console write or line, 1024 bytes per name, 256 MiB, 1,000,000 requests and 1,000 written files per run. | Provisional |
+| V216 | File names also refuse `.`, control characters and the prefix `.segl-`, which the broker uses for temporary files. | Provisional |
+| V217 | Files with more than one hard link and mount points inside an area are refused. New files get mode `0600`. The broker creates no folders. | Provisional |
+| V218 | Console output also replaces direction marks and line separators. Each line starts with `| ` and each write ends a line. | Provisional |
+| V219 | For programs with a broker, direct output on descriptors 1 and 2 is cleaned and sent to standard error, at most 1 MiB. | Provisional |
+| V220 | The timeout does not interrupt a file operation. A damaged request gives exit code 5. | Provisional |
 
 ## Crates used by the compiler
 

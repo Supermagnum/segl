@@ -327,3 +327,74 @@ fn ps3_length_fields() {
         }
     }
 }
+
+/// A hand-made program that writes "hello" to the console and exits with the status.
+fn writer() -> Vec<u8> {
+    let mut r = b"SGB1\x01\0\0\0\0\0\0\0\x05\0\0\0".to_vec();
+    r.extend([0; 8]);
+    r.extend(1_000_000_000u64.to_le_bytes());
+    r.extend(b"hello");
+    let mut c = vec![0xbf, 4, 0, 0, 0, 0xba, r.len() as u8, 0, 0, 0, 0x48, 0x8d, 0x35, 0, 0, 0, 0];
+    c.extend([0xb8, 1, 0, 0, 0, 0x0f, 0x05]);
+    c.extend([0x48, 0x83, 0xec, 0x40, 0x48, 0x89, 0xe6, 0xba, 12, 0, 0, 0, 0x31, 0xc0, 0x0f, 0x05]);
+    c.extend([0x8b, 0x7c, 0x24, 0x04, 0xb8, 231, 0, 0, 0, 0x0f, 0x05]);
+    c[13] = (c.len() - 17) as u8;
+    c.extend(r);
+    let len = 120 + c.len() as u64;
+    let mut b = vec![0u8; 120];
+    b[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
+    (b[16], b[18], b[20], b[24], b[32], b[52], b[54], b[56], b[64], b[68], b[113]) = (3, 62, 1, 120, 64, 64, 56, 1, 1, 5, 0x10);
+    b[96..104].copy_from_slice(&len.to_le_bytes());
+    b[104..112].copy_from_slice(&len.to_le_bytes());
+    b.extend(c);
+    b
+}
+
+#[test]
+fn br1_br10_permissions_come_from_the_manifest() {
+    use segl_container::manifest::{encode_manifest_with, PermissionEntry};
+    let d = tmp("broker");
+    let (m, _) = parts(&stored("base.sbx"));
+    let mut man = parse_manifest(&m, BuildKind::Test).unwrap();
+    let elf = writer();
+    man.kind = "program".into();
+    man.files.truncate(1);
+    man.files[0].path = "builds/linux-x86_64/step_counter".into();
+    man.files[0].offset = 0;
+    man.files[0].size = elf.len() as u64;
+    man.files[0].sha3_512 = segl_container::sha3_512(&elf);
+    man.builds = vec![BuildEntry { target: "linux-x86_64".into(), path: man.files[0].path.clone() }];
+    fs::write(d.join("pol"), policy()).unwrap();
+    fs::write(d.join("pol.sig"), policy_sig("test-a", &policy())).unwrap();
+    let mut made = BTreeMap::new();
+    for (id, area) in [("storage.read", Some("a")), ("console.write", None), ("gui.window", None), ("storage.read", None)] {
+        let e = PermissionEntry { id: id.into(), area: area.map(String::from) };
+        let m2 = encode_manifest_with(&man, &[e], man.source_hash, "0.0.0", "none");
+        made.insert((id, area), signed("test-a", &m2, &elf));
+    }
+    let run = |id: &str, area: Option<&str>, more: &[&str]| {
+        fs::write(d.join("c.sbx"), &made[&(id, area)]).unwrap();
+        let o = Command::new(env!("CARGO_BIN_EXE_segl-test")).arg("run").arg(d.join("c.sbx")).arg("--policy").arg(d.join("pol")).arg("--root-key").arg(repo().join("tests/keys/test-a.pair")).args(more).output().unwrap();
+        (o.status.code().unwrap(), String::from_utf8_lossy(&o.stdout).to_string(), String::from_utf8_lossy(&o.stderr).to_string())
+    };
+    let area = format!("a={}", d.display());
+    let (c, _, e) = run("storage.read", Some("a"), &[]);
+    assert!(c == 3 && e.contains("L-SANDBOX"), "{e}");
+    let (c, _, e) = run("console.write", None, &["--area", &area]);
+    assert!(c == 3 && e.contains("L-SANDBOX"), "{e}");
+    for bad in [&["--area"][..], &["--area", "a"], &["--area", "/x=y"], &["--area", "a="], &["--area", &area, "--area", &area]] {
+        assert_eq!(run("console.write", None, bad).0, 2, "{bad:?}");
+    }
+    assert_eq!(run("gui.window", None, &[]).0, 2);
+    assert_eq!(run("storage.read", None, &[]).0, 2);
+    let (c, o, e) = run("console.write", None, &[]);
+    if c == 3 && e.contains("L-SANDBOX") {
+        eprintln!("NOT RUN: br1 ({e})");
+    } else {
+        assert_eq!((c, o.as_str()), (0, "| hello\n"), "{e}");
+        // The same program without the permission is denied and exits with 1.
+        let (c, o, e) = run("storage.read", Some("a"), &["--area", &area]);
+        assert_eq!((c, o.as_str()), (1, ""), "{e}");
+    }
+    let _ = fs::remove_dir_all(d);
+}

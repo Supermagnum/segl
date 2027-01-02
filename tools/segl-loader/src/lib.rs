@@ -1,7 +1,17 @@
-//! Starts verified test programs without permissions in a Linux sandbox (section 14.7).
+//! Starts verified test programs in a Linux sandbox (sections 14.7 and 14.9).
 #![deny(unsafe_op_in_unsafe_fn)]
 
 use std::fmt;
+use std::path::PathBuf;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod broker;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod broker_tests;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use broker::connect;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use broker::{area_ok, Grant};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod filter;
@@ -20,6 +30,8 @@ pub struct Admitted {
     pub kind: String,
     pub profile: String,
     pub permissions: u64,
+    /// The permissions themselves, when the verifier could read them all.
+    pub grants: Vec<Grant>,
     pub dependencies: u64,
     pub bridges: u64,
     pub hardening_off: u64,
@@ -61,6 +73,8 @@ pub enum Outcome {
     Exit(u8),
     /// The seccomp filter ended the process.
     Forbidden,
+    /// The broker refused a damaged request.
+    BadRequest,
     Signal(u8),
 }
 
@@ -73,6 +87,10 @@ impl Outcome {
             Outcome::Forbidden => (
                 5,
                 Some("sandbox violation: the program made a forbidden system call and was stopped. This is not a Segl fault.".into()),
+            ),
+            Outcome::BadRequest => (
+                5,
+                Some("broker violation: the program sent a damaged or too large request and was stopped. This is not a Segl fault.".into()),
             ),
             Outcome::Signal(s) => (5, Some(format!("the program was stopped by signal {s}"))),
         }
@@ -93,12 +111,64 @@ pub fn load_then(
     verify: impl FnOnce(&[u8]) -> Result<Admitted, Refusal>,
     ready: &dyn Fn(),
 ) -> Result<Outcome, Refusal> {
-    load_with(container, verify, |p| {
-        ready();
-        start(p)
-    })
+    load_areas(container, verify, &[], ready)
 }
 
+/// Like `load_then`, with a folder for each area of the manifest (`J39`).
+pub fn load_areas(
+    container: &[u8],
+    verify: impl FnOnce(&[u8]) -> Result<Admitted, Refusal>,
+    areas: &[(String, PathBuf)],
+    ready: &dyn Fn(),
+) -> Result<Outcome, Refusal> {
+    let a = verify(container)?;
+    admit(&a)?;
+    start_with(&a, areas, ready)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn start_with(
+    a: &Admitted,
+    areas: &[(String, PathBuf)],
+    ready: &dyn Fn(),
+) -> Result<Outcome, Refusal> {
+    let plan = connect(&a.grants, areas)?;
+    ready();
+    match plan {
+        None => start(&a.program),
+        Some(p) => sys::run_brokered(&a.program, p, sys::Opts::default()),
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+fn start_with(a: &Admitted, _: &[(String, PathBuf)], ready: &dyn Fn()) -> Result<Outcome, Refusal> {
+    ready();
+    start(&a.program)
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Grant {
+    pub id: String,
+    pub args: Vec<(String, Option<String>)>,
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+pub fn area_ok(_: &str) -> bool {
+    false
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn granted(a: &Admitted) -> bool {
+    a.grants.len() as u64 == a.permissions && broker::rights(&a.grants).is_some()
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+fn granted(a: &Admitted) -> bool {
+    a.permissions == 0
+}
+
+#[cfg(test)]
 fn load_with(
     container: &[u8],
     verify: impl FnOnce(&[u8]) -> Result<Admitted, Refusal>,
@@ -117,7 +187,7 @@ fn admit(a: &Admitted) -> Result<(), Refusal> {
         ),
         (a.kind == "program", "starting anything but a program"),
         (a.profile == "server", "profiles other than server"),
-        (a.permissions == 0, "programs with permissions"),
+        (granted(a), "programs with permissions"),
         (a.dependencies == 0, "programs with dependencies"),
         (a.bridges == 0, "programs with bridges"),
         (a.hardening_off == 0, "programs with hardening turned off"),

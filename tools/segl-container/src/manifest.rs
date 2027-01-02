@@ -34,6 +34,18 @@ pub fn encode_manifest(m: &Manifest, permissions_empty: bool) -> Vec<u8> {
 }
 
 pub fn encode_manifest_for(m: &Manifest, permissions_empty: bool, hash: [u8; 64], segl: &str, backend: &str) -> Vec<u8> {
+    let _ = permissions_empty;
+    encode_manifest_with(m, &[], hash, segl, backend)
+}
+
+/// A permission as this tool writes it.
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct PermissionEntry {
+    pub id: String,
+    pub area: Option<String>,
+}
+
+pub fn encode_manifest_with(m: &Manifest, permissions: &[PermissionEntry], hash: [u8; 64], segl: &str, backend: &str) -> Vec<u8> {
     let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
     pairs.push(text_pair("format", "segl-manifest-2"));
     pairs.push(text_pair("purpose", &m.purpose));
@@ -50,8 +62,21 @@ pub fn encode_manifest_for(m: &Manifest, permissions_empty: bool, hash: [u8; 64]
     pairs.push(text_pair("profile", &m.profile));
     pairs.push((text_key("permissions"), {
         let mut v = Vec::new();
-        encode_array_header(&mut v, 0);
-        let _ = permissions_empty;
+        encode_array_header(&mut v, permissions.len() as u64);
+        for p in permissions {
+            encode_map_header(&mut v, 2);
+            encode_text(&mut v, "id");
+            encode_text(&mut v, &p.id);
+            encode_text(&mut v, "args");
+            match &p.area {
+                Some(a) => {
+                    encode_map_header(&mut v, 1);
+                    encode_text(&mut v, "area");
+                    encode_text(&mut v, a);
+                }
+                None => encode_map_header(&mut v, 0),
+            }
+        }
         v
     }));
     pairs.push((text_key("dependencies"), {

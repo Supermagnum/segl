@@ -1,8 +1,8 @@
 # Proposal: Linux sandbox
 
-This document has two parts. The first part is accepted. The second part is still a proposal.
+This document has two parts. The first part is accepted. In the second part the broker for console and storage is accepted for test builds only. The rest of that part is still a proposal.
 
-Changes to sections 9 to 12 need approval from two maintainers (`Z3`). This document is mainly about sections 8.3, 13.2 and 14.7.
+Changes to sections 9 to 12 need approval from two maintainers (`Z3`). This document is mainly about sections 8.3, 13.2, 14.7 and 14.9.
 
 ## Part 1: Programs without permissions
 
@@ -83,11 +83,68 @@ Descriptor 3 is marked close-on-exec. The kernel closes it when the program star
 
 ## Part 2: Programs with permissions
 
-**Status:** Waiting for the owner's decision
+**Status:** The broker for `console.write`, `console.read`, `storage.read` and `storage.write` is accepted for test builds only. Every other permission is still refused.
 
-This part is not part of the specification. `segl-test run` refuses every container that lists a permission.
+The earlier draft gave the program itself more system calls. seccomp sees only numbers, so it cannot check a path, an address or a device. This design keeps the program's sandbox almost unchanged and moves the access into a separate process, the broker. The rules are `A8` to `A11` and `J38` to `J52` in the specification.
 
-The earlier draft allowed a longer list of common calls. A later design should take its calls from what the runtime really uses, as part 1 does.
+### The broker
+
+The broker is a separate process that the loader starts before the program. It gets its permissions only from the manifest that the loader verified. The program cannot add to them.
+
+The loader opens one Unix stream socket pair. The program finds its end at descriptor 4. The only calls added to the program's allowlist are `read` and `write` on descriptor 4. The program still cannot open a file, create a socket or receive a descriptor. The loader closes its own copies of both ends, and the broker closes the program's end.
+
+A program without permissions gets no broker and no extra system calls.
+
+### Sandbox of the broker
+
+The broker runs in its own user, mount, PID, network and IPC namespaces with an empty read-only root. Before it enters them, the loader opens each permitted folder, and the broker keeps those descriptors. It reaches files only below them. Landlock grants rights only on those folders: reading files where `storage.read` is given, and writing, creating and removing files where `storage.write` is given. The broker has `no_new_privs`, resource limits and its own seccomp allowlist without `socket`, `connect`, `execve` or `fork`. `openat` is allowed only to reopen, for reading, a file that the broker has already looked at. The loader checks that the filter is active before it starts the program. If a layer is missing, the start is refused with `L-SANDBOX`.
+
+### Requests
+
+Each request has a 32-byte header with a fixed mark, an operation, lengths, a limit and a timeout, followed by the area, the file name and the data. Each answer has a 12-byte header. The broker checks every length before it reads the rest. A damaged request or a length above the fixed maximum ends the program. A request without permission gets the answer `Denied` and changes nothing.
+
+If the broker stops, `read` returns end of input and `write` fails with `EPIPE`, because the loader ignores `SIGPIPE` in the program. The runtime then answers `Unavailable`. Nothing else opens up.
+
+### Bounds on resources
+
+The broker serves one request at a time. Further bytes wait in the kernel buffer of the socket, which has a fixed size. Each request holds at most about 1 MiB. The broker keeps one descriptor per area, at most 16, and at most four more while it serves a request. One run may move 256 MiB, make 1,000,000 requests and write 1,000 files.
+
+### Areas and files
+
+An area is a name such as `notes`. The person who starts the program connects it to a folder with `--area notes=<folder>`. A missing area, or an area that the manifest does not list, stops the start. In this version `area` is required.
+
+File names are relative, with `/` between parts. Each part has 1 to 255 bytes. `.`, `..`, zero bytes and other control characters are refused. Every open uses `openat2` with `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS`, `RESOLVE_NO_MAGICLINKS` and `RESOLVE_NO_XDEV`. If `openat2` is missing, the loader refuses to start.
+
+To read, the broker first looks at the entry without opening it for reading, checks that it is an ordinary file with one link, and only then opens that same file. To write, it creates a new temporary file in the same folder, writes and flushes it, and renames it. A new file never replaces an existing one. `storage.write` gives no way to read content.
+
+### Console
+
+The broker replaces control characters, including the escape character that starts terminal sequences, and characters that change text direction. New line and tab stay. Every line from the program starts with `| `, and every write ends with a new line. For programs with a broker, descriptors 1 and 2 lead to a pipe, and the loader passes that text on to standard error in the same cleaned form, so a hand-made program cannot get around the cleaning.
+
+### How this answers Q9
+
+`Q9` asked for a Linux allowlist for programs with permissions. The answer is that the program's allowlist stays the same for every permission: `read` and `write` on one connection. The checks that seccomp cannot do, on paths, addresses and devices, happen in the broker, which reads the whole request and compares it with the verified manifest. A new permission adds operations to the broker and no system calls to the program.
+
+### Network and USB later
+
+These are not built.
+
+- `net.connect`: a request names a host and port. A broker for the network looks up the name, checks host, port and protocol against the manifest (`A5`), connects itself and passes data over the same connection. The program never holds a socket. Landlock can limit that broker to the permitted ports.
+- `usb.host` and `usb.device`: a broker for USB opens only the device that matches class, vendor and product, and makes the `ioctl` calls itself. The program sends fixed requests for transfers.
+- Each kind of access should get its own broker process, so that the storage broker keeps no network.
+
+### Limits of the broker
+
+- Nobody has reviewed this design independently.
+- The limits apply to one run. Starting a program again starts new limits.
+- `storage.write` shows whether a name exists, because a new file fails when the name is taken. Replacing a file removes the old content.
+- A file operation that has started is not interrupted by the timeout.
+- The broker trusts the kernel's `openat2` and Landlock. A file moved out of the folder by another process while the broker holds its parent folder can still be reached.
+- Programs without permissions can still write any bytes to descriptors 1 and 2.
+
+### Earlier table
+
+This table is the earlier design. Its rows for storage are replaced by the broker. The other rows show why direct access was not accepted.
 
 ### Permission rules
 
@@ -112,6 +169,6 @@ An omitted argument means "any" (`A2`) and still needs a matching rule. The load
 - A container with `storage.read` cannot write.
 - A host name in `net.connect` is enforced by the network bridge, not only by the kernel (`A5`).
 
-### Why this part is not in the specification yet
+### What is still open
 
-The owner has accepted the sandbox only for programs without permissions. A wrong allowlist can deny a valid program or allow a call that a permission should block. Two maintainers should review it before it becomes a rule.
+Only the broker for console and storage is in the specification, as a draft for test builds. Two maintainers should review it before it becomes a rule.

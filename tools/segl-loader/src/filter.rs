@@ -103,6 +103,55 @@ const HELPER_RULES: &[Rule] = &[
     (318, &[]),
 ];
 
+/// The connection to the broker (`J40`).
+pub const LINK_FD: u32 = 4;
+
+/// Added for programs with a broker.
+const LINK_RULES: &[Rule] = &[
+    // read: answers of the broker.
+    (0, &[(0, &[LINK_FD])]),
+    // write: fault reports and requests to the broker.
+    (1, &[(0, &[1, 2, LINK_FD])]),
+];
+
+/// Where the broker keeps a view of its own descriptors.
+pub const OWN_FD: u32 = 250;
+
+/// For the broker (`J41`). No sockets, no new programs or processes.
+const BROKER_RULES: &[Rule] = &[
+    (0, &[]),               // read
+    (1, &[]),               // write
+    (3, &[]),               // close
+    (5, &[]),               // fstat
+    (74, &[]),              // fsync
+    (263, &[(2, &[0])]),    // unlinkat, files only
+    (271, &[]),             // ppoll
+    (316, &[(4, &[0, 1])]), // renameat2, plain or without replacing
+    (437, &[]),             // openat2
+    // openat: only to reopen a file that was looked at, for reading.
+    (257, &[(0, &[OWN_FD]), (2, &[0x80900])]),
+    (228, &[]), // clock_gettime
+    (318, &[]), // getrandom
+    (9, &[(2, &[0, 1, 3]), (3, &[0x22, 0x4022, 0x20022])]),
+    (10, &[(2, &[0, 1, 3])]),
+    (11, &[]),
+    (12, &[]),
+    (25, &[]),
+    (28, &[]),
+    (15, &[]),
+    (202, &[]),
+    (231, &[]),
+];
+
+pub fn brokered(tasks: bool) -> Vec<Insn> {
+    let more: &[Rule] = if tasks { TASK_RULES } else { &[] };
+    compile(LINK_RULES.iter().chain(&RULES[1..]).chain(more))
+}
+
+pub fn broker() -> Vec<Insn> {
+    compile(BROKER_RULES.iter())
+}
+
 pub fn build(tasks: bool) -> Vec<Insn> {
     let more: &[Rule] = if tasks { TASK_RULES } else { &[] };
     compile(RULES.iter().chain(more))

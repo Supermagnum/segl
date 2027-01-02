@@ -709,19 +709,24 @@ on_fault = "restart"
 | `usb.device`, `usb.host` | `class`, `vendor`, `product` |
 | `net.connect`, `net.listen` | `host`, `port`, `protocol` |
 | `gui.window` | None |
-| `storage.read`, `storage.write` | `area` |
+| `console.write`, `console.read` | None (`A8`) |
+| `storage.read`, `storage.write` | `area`, required in this version (`A9`) |
 | `token.use` | `kind` |
 | `boot.state` | None (read only) |
 | `service.call` | `name` |
 | `disk.control` | `name`, required. Planned (`DK17`) |
 
 - **A1.** Access is denied unless the manifest lists it.
-- **A2.** An omitted argument means "any". The compiler warns about it, and `segl verify` shows it to the user.
+- **A2.** An omitted argument means "any", except where `A9` or `DK17` requires it. The compiler warns about it, and `segl verify` shows it to the user.
 - **A3.** The compiler rejects use of a bridge without its permission. The operating system enforces the same limit at run time.
 - **A4.** A library's permissions MUST also be listed by the container that uses it.
 - **A5.** On Linux, `net.connect` with a host name is enforced by the network bridge, because the kernel only filters addresses and ports.
 - **A6.** The warning for an omitted permission argument is `W0001`.
 - **A7.** A library permission that the using container does not list is `E0603`.
+- **A8.** `console.write` lets a program show text on the console. `console.read` lets it read lines from the console. Neither takes arguments.
+- **A9.** `storage.read` and `storage.write` each need exactly the argument `area`, a text literal. An area name has 1 to 64 characters from `a` to `z`, `0` to `9` and `_`, and starts with a letter. It is a name and never a path. In this version an omitted `area` is refused and does not mean "any". `storage.write` gives no right to read.
+- **A10.** The person who starts a program connects each area to a folder. A program may name at most 16 different areas. The same permission with the same arguments may be listed once.
+- **A11.** In this version only the test loader grants these four permissions, through a broker (section 14.9).
 
 ### 8.4 Program start and end
 
@@ -1701,7 +1706,7 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 | `segl verify <file> --policy <p> --root-key <k> [--target T]` | Do steps 1, 2a, 3, 4, 5, 7 and 8 without starting |
 | `segl verify-source <folder> --container <file> --policy <p> --root-key <k>` | Check the container, then compare an unpacked source tree with the signed `source_hash` |
 | `segl run <file> --policy <p>` | Verify and start |
-| `segl-test run <file> --policy <p> --root-key <k>` | Test build only. Verify and start a program without permissions in a sandbox (section 14.7) |
+| `segl-test run <file> --policy <p> --root-key <k> [--area <name>=<folder>]...` | Test build only. Verify and start a program in a sandbox (sections 14.7 and 14.9) |
 | `segl seal <file> --policy <seal.toml> [--out <file>] [--force] [--allow-single-group]` | Add encryption |
 | `segl unseal <file> [--out <file>] [--force]` | Remove encryption |
 | `segl slot add <file> --policy <seal.toml> --slot <id> [--force]` | Add an unlock slot |
@@ -1839,7 +1844,7 @@ This section is a draft for test builds. It changes nothing in sections 9 to 12.
 - **J22.** `segl-test run <file> --policy <p> --root-key <k>` requires both options. A missing or unknown option is exit code 2. The release program `segl` has no `run` command (`J12`).
 - **J23.** The loader reads the container once into private memory and does loading steps 1, 2a, 3, 4, 5, 7 and 8 with the same checks and codes as `segl verify`. A sealed container is refused as `segl verify` refuses it. Step 2 is not supported.
 - **J24.** No version counter is stored. In place of steps 6 and 11 the loader writes to standard error that rollback protection is unavailable (`L4`).
-- **J25.** After step 8 the loader refuses, with exit code 2 and no code, a container that is not a `program` with profile `server`, or that lists permissions, dependencies, `unsafe_bridges` or `hardening_off`, or has more than one build for the target. Step 9 is not needed. A build that is not a static, position-independent ELF file for `linux-x86_64` is then refused with `L-TARGET` and exit code 3. A build with a segment that is both writable and executable is refused with exit code 2 and no code.
+- **J25.** After step 8 the loader refuses, with exit code 2 and no code, a container that is not a `program` with profile `server`, or that lists a permission other than those `J38` accepts, dependencies, `unsafe_bridges` or `hardening_off`, or has more than one build for the target. Step 9 is not needed. A build that is not a static, position-independent ELF file for `linux-x86_64` is then refused with `L-TARGET` and exit code 3. A build with a segment that is both writable and executable is refused with exit code 2 and no code.
 - **J26.** The loader copies the verified program into a `memfd` and seals it (`L6`, `L8`). It never writes the program to disk. The program gets no environment variables and no arguments from the caller.
 - **J27.** The process runs in new user, mount, PID, network and IPC namespaces with an empty read-only root, `no_new_privs`, Landlock that grants no access, and a seccomp allowlist. Only descriptors 1 and 2 stay open. Address space is limited to 4 GiB, new processes to none and core dumps off (`RLIMIT_CORE` of 1, which also stops piped core handlers). If a layer is missing, blocked or not in effect, the loader refuses with `L-SANDBOX` and exit code 3. No option skips or weakens a layer.
 - **J28.** The allowlist is `write` to descriptor 1 or 2, `mmap` of private anonymous memory that is readable and writable, `mprotect` to no access, `munmap`, `exit_group`, and `execveat` with `AT_EMPTY_PATH` on the one descriptor that holds the program. That descriptor is closed when the program starts. Any other call ends the process.
@@ -1857,6 +1862,39 @@ This section is a draft for test builds (`K28`).
 - **J35.** `segl-test-signer` is a separate test-only program. It signs only with listed test keys. GnuPG makes the OpenPGP part in a temporary home folder, and Botan makes the XMSS part. `segl-test sign` checks `J11` and passes the work to it. `segl-test-signer init <key id> [--state <folder>]` creates the state once. `segl-test-signer sign <key id> container|policy <lowest number> [--state <folder>]` reads the unsigned body and writes one entry. The default folder is `$XDG_STATE_HOME/segl-test` or `~/.local/state/segl-test`.
 - **J36.** The signer holds an exclusive lock on `<name>.lock` for the whole operation. A second signer is refused. `<name>.state` holds the next number and `<name>.witness` holds a second copy, each with the key identifier and a SHA3-512 check value. The signer writes the next number to a new file, flushes it, renames it, flushes the folder and reads it back before it makes the signature. It releases the signature only if it carries the reserved number.
 - **J37.** The signer refuses when the state is missing or damaged, when it is lower than the witness, than `first_number` in the test key list or than a number already used by that key in the container or in an earlier signature file at the same path, and when all 65,536 numbers are used. A refusal is exit code 3.
+
+### 14.9 Broker for test programs (draft)
+
+This section is a draft for test builds only. It changes nothing in sections 9 to 12. `docs/proposals/linux-sandbox.md` explains the design.
+
+- **J38.** `segl-test run` accepts the permissions `console.write` and `console.read` with empty `args`, and `storage.read` and `storage.write` with exactly `{"area": <text>}` following `A9` and `A10`. Any other permission, argument or form, and a repeated entry, is refused as in `J25`. A program without permissions gets no broker and no calls beyond `J28` and `J30`.
+- **J39.** `--area <name>=<folder>` may be given once for each area. A malformed or repeated option is exit code 2. After `J25`, an area of the manifest without `--area`, an `--area` that the manifest does not list, and a folder that cannot be opened as a folder are refused with `L-SANDBOX` and exit code 3. Nothing is started.
+- **J40.** The broker is a separate process that the loader starts before the program. It takes its permissions only from the verified manifest. The program has one connection to it, a Unix stream socket at descriptor 4, open when the program starts. Its allowlist adds only `read` and `write` on descriptor 4. `SIGPIPE` is ignored, so a write to a stopped broker fails with an error.
+- **J41.** The broker runs in its own user, mount, PID, network and IPC namespaces with an empty read-only root, `no_new_privs`, limits on memory, descriptors, processes and core dumps, and a seccomp allowlist that has no call to create sockets, connect, start programs or create processes. Landlock grants access only below the connected folders: reading files for `storage.read`, and writing, creating and removing files for `storage.write`. The loader checks that the filter is active before the program starts. A missing layer is `L-SANDBOX`.
+- **J42.** A request is a 32-byte header followed by the area, the name and the data. Numbers are little-endian.
+
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 4 | `SGB1` |
+| 4 | 1 | Operation: 1 write text, 2 read line, 3 read file, 4 write new file, 5 replace file |
+| 5 | 3 | Zero |
+| 8 | 2 | Length of the area, at most 64 |
+| 10 | 2 | Length of the name, at most 1024 |
+| 12 | 4 | Length of the data, at most 65,536 for operation 1 and 1,048,576 for 4 and 5 |
+| 16 | 4 | Limit for the answer, at most 65,536 for operation 2 and 1,048,576 for 3 |
+| 20 | 4 | Zero |
+| 24 | 8 | Timeout in nanoseconds |
+
+- **J43.** Fields that an operation does not use are zero. Operations 1 and 2 have no area and no name. An answer is `SGR1`, a 4-byte status and a 4-byte length, followed by that many bytes of data. Only status 0 of operations 2 and 3 carries data. The statuses are 0 success, 1 `Denied`, 2 `Timeout`, 3 `Too_Large`, 4 `Invalid_Text`, 5 `Invalid_Name`, 6 `Not_Found`, 7 `Exists`, 8 `Not_A_File`, 9 `No_Space`, 10 `Limit`, 11 `End_Of_Input`, 12 `Unavailable` and 13 `Failed`. The broker never sends 12. A runtime uses it when the connection is closed or the answer is malformed.
+- **J44.** A wrong mark, an unknown operation, a nonzero reserved field, a field that the operation does not use, a length or limit above `J42`, or a request cut off in the middle ends the program. The loader reports this on standard error and exits with 5. The broker checks the header before it reads the rest.
+- **J45.** The broker serves one request at a time and keeps no queue of its own. It holds one descriptor for each area and at most four more during a request. One run may carry at most 256 MiB of data in both directions together, 1,000,000 requests and 1,000 written files. A request beyond one of these limits gets `Limit`.
+- **J46.** The broker checks in this order: permission (`Denied`), limits of `J45`, file name (`Invalid_Name`), whether the data is UTF-8 (`Invalid_Text`), and then does the operation. A file that is longer than the limit of the request gives `Too_Large`, and content that is not UTF-8 gives `Invalid_Text`. A full disk or quota gives `No_Space`.
+- **J47.** A file name is UTF-8 with `/` between parts. It has 1 to 1024 bytes, and each part has 1 to 255 bytes. The parts `.` and `..`, control characters, and a last part that starts with `.segl-` are refused. A leading `/` gives an empty part and is refused.
+- **J48.** Every open below an area uses `openat2` with `RESOLVE_BENEATH`, `RESOLVE_NO_SYMLINKS`, `RESOLVE_NO_MAGICLINKS` and `RESOLVE_NO_XDEV`. If `openat2` is not available, the loader refuses with `L-SANDBOX`. Only ordinary files and folders are opened. A symbolic link, device, pipe or socket, a folder in place of a file, a file in place of a folder, a mount point, and a file with more than one hard link give `Not_A_File`. The broker checks the kind of a file before it opens that file for reading, and then opens the same file.
+- **J49.** To write, the broker creates a new temporary file with mode `0600` in the folder of the target, writes all data, flushes it and renames it to the target. Operation 4 never replaces an existing entry (`Exists`). Operation 5 replaces an ordinary file or creates one. After a failure the temporary file is removed and the old file stays. The broker does not create folders. No write operation returns file content.
+- **J50.** Before text is shown, every control character except new line and tab, and the characters U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069, become U+FFFD. Each line starts with `| `. A write that does not end with a new line gets one. The text goes to standard output. For a program with a broker, descriptors 1 and 2 of the program lead to a pipe. The loader cleans that text in the same way, replaces bytes that are not UTF-8, and writes it to standard error. After 1 MiB the rest is dropped.
+- **J51.** Operation 2 reads from standard input up to a new line and returns the line without it. A carriage return before the new line is removed. The last line needs no new line. At the end of input the answer is `End_Of_Input`. A line longer than the limit gives `Too_Large` and the rest of that line is skipped. After `Timeout` the bytes already read are kept for the next request.
+- **J52.** The timeout bounds the wait for console input and output. A timeout of 0 tries once. A file operation that has started runs to its end. If the broker stops, the program gets no further access. The loader ends the broker when the program ends.
 
 ---
 
@@ -2381,7 +2419,7 @@ These tests use the rules in section 14.7.
 | RUN-2 | `main` returns `Err` | Exit code 1 |
 | RUN-3 | `main` faults | Exit code 1 and the fault report |
 | RUN-4 | Any container that `verify` refuses | Same code, nothing started |
-| RUN-5 | Container with a permission, dependency or bridge, or a service or library | Exit code 2, nothing started |
+| RUN-5 | Container with a permission that `J38` does not accept, a dependency or a bridge, or a service or library | Exit code 2, nothing started |
 | RUN-6 | Program opens a file, creates a socket or process, starts another program, uses `ptrace`, maps writable and executable memory, or writes to an inherited descriptor | Ended by the sandbox, exit code 5 |
 | RUN-7 | Program looks at its environment and arguments | None |
 | RUN-8 | One sandbox layer missing | `L-SANDBOX`, exit code 3 |
@@ -2391,6 +2429,27 @@ These tests use the rules in section 14.7.
 | RUN-12 | Program with the task note creates a process, or a program without the note creates a thread | Ended by the sandbox |
 | RUN-13 | Tasks exchange messages through a channel and `select` | Exit code 0 |
 | RUN-14 | `examples/two_tasks` with the stored test policy | Exit code 0 |
+
+### 16.10 Broker
+
+These tests use the rules in section 14.9.
+
+| ID | Case | Expected |
+|---|---|---|
+| BR-1 | Each operation without its permission, sent by a hand-made program | `Denied` |
+| BR-2 | `..`, absolute path, empty part, zero byte, part over 255 bytes | `Invalid_Name` |
+| BR-3 | Symbolic link, device, pipe or socket | `Not_A_File` |
+| BR-4 | A file is exchanged with a symbolic link while it is read | Content outside the area is never returned |
+| BR-5 | Full disk | `No_Space`, old file unchanged |
+| BR-6 | File over the limit, text that is not UTF-8 | `Too_Large`, `Invalid_Text` |
+| BR-7 | Terminal escape sequences | Replaced, each line starts with `| ` |
+| BR-8 | Damaged or too large request | Program ended, exit code 5 |
+| BR-9 | Broker stops during a request | End of input or an error on the connection |
+| BR-10 | Missing area, unlisted area | `L-SANDBOX`, nothing started |
+| BR-11 | Program without permissions uses descriptor 4 | Ended by the sandbox |
+| BR-12 | One layer of the broker sandbox missing | `L-SANDBOX` |
+| BR-13 | `storage.write` only, then a read | `Denied` |
+| BR-14 | Limits of `J45` passed | `Limit` |
 
 ---
 
