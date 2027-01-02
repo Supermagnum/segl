@@ -1,6 +1,9 @@
 //! `segl-test run` with programs built by `seglc` (section 16.9).
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+#[path = "../../segl-container/tests/common/mod.rs"]
+mod fixtures;
+
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -8,10 +11,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use segl_container::cbor::{encode_map_header, encode_text};
-use segl_container::container::{align4096, encode_signatures, parse_header, write_header};
+use segl_container::container::parse_header;
 use segl_container::load::load_file;
 use segl_container::manifest::{encode_manifest_for, parse_manifest, Manifest};
-use segl_container::openpgp::{load_secret_key, sign_detached};
 use segl_container::pack::{manifest_bytes, pack_project};
 use segl_container::verify::{verify, VerifyInput};
 use segl_container::{BuildKind, Registry};
@@ -23,10 +25,6 @@ fn root() -> PathBuf {
 fn key(n: &str) -> Vec<u8> {
     fs::read(root().join("tests/keys").join(n)).unwrap()
 }
-fn sign(who: &str, b: &[u8]) -> Vec<u8> {
-    sign_detached(&load_secret_key(&key(who)).unwrap(), b).unwrap()
-}
-
 struct Tmp(PathBuf);
 impl Drop for Tmp {
     fn drop(&mut self) {
@@ -34,19 +32,8 @@ impl Drop for Tmp {
     }
 }
 
-fn assemble(manifest: &[u8], sig: Vec<u8>, payload: &[u8]) -> Vec<u8> {
-    let sigs = encode_signatures(&[sig]);
-    let mut out = write_header(
-        manifest.len() as u64,
-        sigs.len() as u64,
-        payload.len() as u64,
-    )
-    .unwrap();
-    out.extend_from_slice(manifest);
-    out.extend_from_slice(&sigs);
-    out.resize(align4096(out.len() as u64).unwrap() as usize, 0);
-    out.extend_from_slice(payload);
-    out
+fn assemble(manifest: &[u8], who: &str, payload: &[u8]) -> Vec<u8> {
+    fixtures::signed(who, manifest, payload)
 }
 
 impl Tmp {
@@ -75,11 +62,7 @@ impl Tmp {
         let b = fs::read(&f).unwrap();
         let m = manifest_bytes(&b).unwrap().to_vec();
         let h = parse_header(&b).unwrap();
-        fs::write(
-            &f,
-            assemble(&m, sign("test-a.sec.asc", &m), &b[h.payload_off as usize..]),
-        )
-        .unwrap();
+        fs::write(&f, assemble(&m, "test-a", &b[h.payload_off as usize..])).unwrap();
         Tmp(d)
     }
     fn sbx(&self) -> PathBuf {
@@ -104,11 +87,7 @@ impl Tmp {
             "none",
         ));
         let h = parse_header(&b).unwrap();
-        assemble(
-            &mb,
-            sign("test-a.sec.asc", &mb),
-            &b[h.payload_off as usize..],
-        )
+        assemble(&mb, "test-a", &b[h.payload_off as usize..])
     }
 }
 
@@ -118,7 +97,7 @@ fn go(f: &Path, hook: &dyn Fn()) -> Result<Outcome, Refusal> {
         f,
         &key("test-policy.cbor"),
         &key("test-policy.cbor.sig"),
-        &key("test-a.pub.asc"),
+        &key("test-a.pair"),
         &reg,
         hook,
     )
@@ -148,7 +127,7 @@ fn run1_to_run3_exit_codes() {
         let t = Tmp::new(from, to);
         expect(n, go(&t.sbx(), &|| ()), Outcome::Exit(want));
         let k = root().join("tests/keys");
-        let (p, r) = (k.join("test-policy.cbor"), k.join("test-a.pub.asc"));
+        let (p, r) = (k.join("test-policy.cbor"), k.join("test-a.pair"));
         let f = t.sbx();
         let a = [
             "run",
@@ -212,8 +191,8 @@ fn run4_same_code_as_verify() {
     let mut flip = good.clone();
     flip[h.payload_off as usize + 10] ^= 1;
     cases.push(flip);
-    cases.push(assemble(&m, sign("test-b.sec.asc", &m), pay));
-    cases.push(assemble(b"x", sign("test-a.sec.asc", b"x"), pay));
+    cases.push(assemble(&m, "test-b", pay));
+    cases.push(assemble(b"x", "test-a", pay));
     cases.push(t.remake(|m| m.purpose = "release".into(), |b| b));
     cases.push(t.remake(|m| m.builds[0].target = "linux-arm64".into(), |b| b));
     let reg = Registry::embedded().unwrap();
@@ -222,7 +201,7 @@ fn run4_same_code_as_verify() {
             container: &c,
             policy: &key("test-policy.cbor"),
             policy_sig: &key("test-policy.cbor.sig"),
-            root_key: &key("test-a.pub.asc"),
+            root_key: &key("test-a.pair"),
             target: None,
             kind: BuildKind::Test,
             registry: &reg,
@@ -375,14 +354,10 @@ fn run14_two_tasks_example() {
     let b = fs::read(&f).unwrap();
     let m = manifest_bytes(&b).unwrap().to_vec();
     let h = parse_header(&b).unwrap();
-    fs::write(
-        &f,
-        assemble(&m, sign("test-a.sec.asc", &m), &b[h.payload_off as usize..]),
-    )
-    .unwrap();
+    fs::write(&f, assemble(&m, "test-a", &b[h.payload_off as usize..])).unwrap();
     expect("run14", go(&f, &|| ()), Outcome::Exit(0));
     let k = root().join("tests/keys");
-    let (p, r) = (k.join("test-policy.cbor"), k.join("test-a.pub.asc"));
+    let (p, r) = (k.join("test-policy.cbor"), k.join("test-a.pair"));
     let c = cli(
         BuildKind::Test,
         &[

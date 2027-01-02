@@ -187,3 +187,95 @@ fn start(program: &[u8]) -> Result<Outcome, Refusal> {
 fn start(_: &[u8]) -> Result<Outcome, Refusal> {
     Err(Refusal::Sandbox("only linux-x86_64 has a sandbox".into()))
 }
+
+// Shared with `segl-crypto-helper` and its caller (section 14.8).
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod helper {
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+
+    use crate::{sys, Refusal};
+
+    /// Confines this process for good: no files, no network, no new processes.
+    pub fn confine_helper() -> Result<(), Refusal> {
+        sys::confine().map_err(|l| Refusal::Sandbox(l.name().into()))
+    }
+
+    /// Ends this process without running exit handlers.
+    pub fn end_helper(code: u8) -> ! {
+        sys::end(code)
+    }
+
+    /// Reads descriptor 0 and writes descriptor 1.
+    pub struct HelperPipe;
+
+    impl Read for HelperPipe {
+        fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+            sys::pipe_read(b).ok_or(io::ErrorKind::Other.into())
+        }
+    }
+
+    impl Write for HelperPipe {
+        fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+            if sys::pipe_write(b) {
+                Ok(b.len())
+            } else {
+                Err(io::ErrorKind::Other.into())
+            }
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Copies a program into a sealed `memfd` and returns it with a path that starts it.
+    pub fn sealed_program(program: &[u8]) -> Option<(File, String)> {
+        use std::os::fd::AsRawFd;
+        let f = sys::sealed_file(program)?;
+        let path = format!("/proc/self/fd/{}", f.as_raw_fd());
+        Some((f, path))
+    }
+
+    /// Whether the child `pid` runs under one more seccomp filter than this process.
+    pub fn helper_is_confined(pid: u32) -> bool {
+        sys::is_filtered(pid)
+    }
+}
+
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+mod helper {
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+
+    use crate::Refusal;
+
+    pub fn confine_helper() -> Result<(), Refusal> {
+        Err(Refusal::Sandbox("only linux-x86_64 has a sandbox".into()))
+    }
+    pub fn end_helper(code: u8) -> ! {
+        std::process::exit(code.into())
+    }
+    pub struct HelperPipe;
+    impl Read for HelperPipe {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+    }
+    impl Write for HelperPipe {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::Unsupported.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    pub fn sealed_program(_: &[u8]) -> Option<(File, String)> {
+        None
+    }
+    pub fn helper_is_confined(_: u32) -> bool {
+        false
+    }
+}
+
+pub use helper::*;

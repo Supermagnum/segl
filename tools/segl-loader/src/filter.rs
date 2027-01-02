@@ -78,10 +78,43 @@ fn jeq(k: u32, jt: u8, jf: u8) -> Insn {
     }
 }
 
+/// For the signature helper (`J33`). No files, no network, no new processes.
+const HELPER_RULES: &[Rule] = &[
+    // read: the request.
+    (0, &[(0, &[0])]),
+    // write: the answer.
+    (1, &[(0, &[1])]),
+    // mmap: private anonymous memory without execute permission.
+    (9, &[(2, &[0, 1, 3]), (3, &[0x22, 0x4022, 0x20022])]),
+    // mprotect: never executable.
+    (10, &[(2, &[0, 1, 3])]),
+    // munmap, brk, mremap, madvise: the memory allocator of the C library.
+    (11, &[]),
+    (12, &[]),
+    (25, &[]),
+    (28, &[]),
+    // rt_sigreturn: returns from a signal handler.
+    (15, &[]),
+    // futex: locks inside the C and C++ libraries.
+    (202, &[]),
+    // exit_group: ends the helper.
+    (231, &[]),
+    // getrandom: randomness that Botan may ask for.
+    (318, &[]),
+];
+
 pub fn build(tasks: bool) -> Vec<Insn> {
-    let mut f = vec![op(LOAD, 4), jeq(X86_64, 1, 0), op(RET, KILL)];
     let more: &[Rule] = if tasks { TASK_RULES } else { &[] };
-    for (nr, args) in RULES.iter().chain(more) {
+    compile(RULES.iter().chain(more))
+}
+
+pub fn helper() -> Vec<Insn> {
+    compile(HELPER_RULES.iter())
+}
+
+fn compile<'a>(rules: impl Iterator<Item = &'a Rule>) -> Vec<Insn> {
+    let mut f = vec![op(LOAD, 4), jeq(X86_64, 1, 0), op(RET, KILL)];
+    for (nr, args) in rules {
         let mut body = Vec::new();
         for (i, values) in *args {
             let at = 16 + 8 * i;

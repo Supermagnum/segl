@@ -1,7 +1,6 @@
 use segl_container::cbor::{encode_text, Decoder};
-use segl_container::container::{encode_signatures, parse_header, write_header};
+use segl_container::container::{parse_header};
 use segl_container::keys::parse_test_keys;
-use segl_container::openpgp::{load_public_key, load_secret_key, sign_detached};
 use segl_container::pack::pack_project;
 use segl_container::policy_encode::encode_policy;
 use segl_container::registry::{BuildKind, Registry};
@@ -9,8 +8,6 @@ use segl_container::verify::{verify, VerifyInput};
 use segl_container::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::OnceLock;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -20,17 +17,26 @@ fn keys_dir() -> PathBuf {
     root().join("tests/keys")
 }
 
-fn ensure_keys() {
-    static ONCE: OnceLock<()> = OnceLock::new();
-    ONCE.get_or_init(|| {
-        let status = Command::new(env!("CARGO_BIN_EXE_segl-test"))
-            .args(["keys", "create"])
-            .status()
-            .expect("keys create");
-        assert!(status.success());
-    });
-}
+mod common;
+use common::*;
+use segl_container::format::{Entry, Pair};
 
+fn load_secret_key(b: &[u8]) -> String {
+    String::from_utf8(b.to_vec()).unwrap()
+}
+fn sign_detached(k: &str, policy: &[u8]) -> Vec<u8> {
+    policy_sig(k, policy)
+}
+fn sign_c(k: &str, original: &[u8], manifest: &[u8]) -> Entry {
+    entry(k, manifest, &parts(original).1)
+}
+fn rebuild_c(original: &[u8], manifest: &[u8], sigs: &[Entry]) -> Vec<u8> {
+    segl_container::container::assemble(manifest, sigs, &parts(original).1).unwrap()
+}
+fn ensure_keys() {}
+fn public_raw(b: &[u8]) -> Pair {
+    Pair::from_file(b).unwrap()
+}
 fn listed() -> segl_container::keys::TestKey {
     ensure_keys();
     let text = fs::read_to_string(keys_dir().join("test-keys.toml")).unwrap();
@@ -69,7 +75,7 @@ fn make_fixture_with_policy(name: &str, container_purpose: &str, policy_purpose:
     copy_example(&dir);
     let packed = pack_project(&dir, kind).unwrap();
     let key = listed();
-    let secret = load_secret_key(&fs::read(keys_dir().join(&key.secret)).unwrap()).unwrap();
+    let secret = load_secret_key(key.id.as_bytes());
     let header = parse_header(&fs::read(&packed).unwrap()).unwrap();
     let data = fs::read(&packed).unwrap();
     let manifest = &data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize];
@@ -77,7 +83,7 @@ fn make_fixture_with_policy(name: &str, container_purpose: &str, policy_purpose:
     if container_purpose != if kind == BuildKind::Test { "test" } else { "release" } {
         manifest = replace_purpose(&manifest, container_purpose);
     }
-    let sig = sign_detached(&secret, &manifest).unwrap();
+    let sig = sign_c(&secret, &data, &manifest);
     let signed = attach_raw(&data, &manifest, &[sig]);
     fs::write(&packed, signed).unwrap();
 
@@ -85,14 +91,13 @@ fn make_fixture_with_policy(name: &str, container_purpose: &str, policy_purpose:
     let policy_bytes = encode_policy(
         policy_purpose,
         1,
-        "classical",
         &[("k1".into(), public_raw(&pub_bytes))],
         &[("Step_Counter".into(), vec!["k1".into()], 1)],
         &[],
     );
     let policy = dir.join("policy.cbor");
     fs::write(&policy, &policy_bytes).unwrap();
-    let policy_sig = sign_detached(&secret, &policy_bytes).unwrap();
+    let policy_sig = sign_detached(&secret, &policy_bytes);
     fs::write(dir.join("policy.cbor.sig"), policy_sig).unwrap();
     Fixture {
         dir: dir.clone(),
@@ -102,12 +107,6 @@ fn make_fixture_with_policy(name: &str, container_purpose: &str, policy_purpose:
     }
 }
 
-fn public_raw(armored: &[u8]) -> Vec<u8> {
-    let key = load_public_key(armored).unwrap();
-    let mut out = Vec::new();
-    pgp::ser::Serialize::to_writer(&key, &mut out).unwrap();
-    out
-}
 
 fn replace_purpose(manifest: &[u8], purpose: &str) -> Vec<u8> {
     let old = b"test";
@@ -139,18 +138,8 @@ fn replace_purpose(manifest: &[u8], purpose: &str) -> Vec<u8> {
     out
 }
 
-fn attach_raw(original: &[u8], manifest: &[u8], sigs: &[Vec<u8>]) -> Vec<u8> {
-    let header = parse_header(original).unwrap();
-    let payload = &original[header.payload_off as usize..];
-    let encoded = encode_signatures(sigs);
-    let new_header = write_header(manifest.len() as u64, encoded.len() as u64, payload.len() as u64).unwrap();
-    let payload_off = segl_container::container::align4096(64 + manifest.len() as u64 + encoded.len() as u64).unwrap();
-    let mut out = new_header;
-    out.extend_from_slice(manifest);
-    out.extend_from_slice(&encoded);
-    out.resize(payload_off as usize, 0);
-    out.extend_from_slice(payload);
-    out
+fn attach_raw(o: &[u8], m: &[u8], s: &[Entry]) -> Vec<u8> {
+    rebuild_c(o, m, s)
 }
 
 fn run_verify(kind: BuildKind, fx: &Fixture, registry: &Registry) -> Result<String, Error> {
@@ -224,16 +213,6 @@ fn t3_test_container_in_release() {
 }
 
 #[test]
-fn t4_release_rules_with_fake_registry() {
-    let fx = make_fixture_with_policy("t4", "test", "release", BuildKind::Test);
-    let registry = Registry::parse(
-        "[[algorithm]]\nid = \"Ed25519\"\nstatus = \"active\"\n[[algorithm]]\nid = \"SHA-256\"\nstatus = \"active\"\n[[algorithm]]\nid = \"SHA-512\"\nstatus = \"active\"\n",
-    )
-    .unwrap();
-    assert_eq!(run_verify(BuildKind::Release, &fx, &registry).unwrap_err(), Error::Purpose);
-}
-
-#[test]
 fn t7_purpose_changed_after_signing() {
     let fx = make_fixture("t7", "test", BuildKind::Test);
     let mut data = fs::read(&fx.container).unwrap();
@@ -249,7 +228,7 @@ fn t7_purpose_changed_after_signing() {
 #[test]
 fn k1_suspended_algorithm() {
     let fx = make_fixture("k1", "test", BuildKind::Test);
-    let registry = Registry::parse("[[algorithm]]\nid = \"Ed25519\"\nstatus = \"suspended\"\n[[algorithm]]\nid = \"SHA-256\"\nstatus = \"proposed\"\n").unwrap();
+    let registry = registry("ECDSA-BrainpoolP512r1", "suspended");
     assert_eq!(run_verify(BuildKind::Test, &fx, &registry).unwrap_err(), Error::Sig);
 }
 

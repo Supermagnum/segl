@@ -1,74 +1,115 @@
 #![cfg(all(test, feature = "test-signing"))]
 
-use crate::container::{encode_signatures, parse_header, write_header};
-use crate::keys::parse_test_keys;
-use crate::openpgp::{load_public_key, load_secret_key, sign_detached};
-use crate::pack::pack_project;
+use crate::container::*;
+use crate::format::*;
+use crate::helper::{built_path, Helper, HelperError};
 use crate::policy_encode::encode_policy;
 use crate::registry::{BuildKind, Registry};
-use crate::verify::{verify, VerifyInput};
+use crate::verify::{verify, VerifyInput, ALGORITHMS};
 use crate::Error;
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
-fn root() -> PathBuf {
+fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+fn stored(n: &str) -> Vec<u8> {
+    fs::read(repo().join("tests/containers").join(n)).unwrap()
+}
+fn pair(n: &str) -> Pair {
+    Pair::from_file(&fs::read(repo().join("tests/keys").join(n)).unwrap()).unwrap()
+}
+fn tmp(n: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("segl-t4-{n}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+fn made_up(status: &str) -> Registry {
+    let t: String = ALGORITHMS.iter().map(|(i, m)| format!("[[algorithm]]\nid = \"{i}\"\nstatus = \"{status}\"\ncipher_set = \"{m}\"\n")).collect();
+    Registry::parse(&t).unwrap()
 }
 
 #[test]
 fn t4_release_rules_with_made_up_registry() {
-    let dir = std::env::temp_dir().join(format!("segl-t4-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let src = root().join("examples/step_counter");
-    for name in ["segl.toml", "step_counter.spec.segl", "step_counter.segl"] {
-        fs::copy(src.join(name), dir.join(name)).unwrap();
-    }
-    let packed = pack_project(&dir, BuildKind::Test).unwrap();
-    let list = parse_test_keys(&fs::read_to_string(root().join("tests/keys/test-keys.toml")).unwrap()).unwrap();
-    let key = list.iter().find(|k| k.id == "test-a").unwrap();
-    let secret = load_secret_key(&fs::read(root().join("tests/keys").join(&key.secret)).unwrap()).unwrap();
-    let data = fs::read(&packed).unwrap();
-    let header = parse_header(&data).unwrap();
-    let manifest = data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize].to_vec();
-    let sig = sign_detached(&secret, &manifest).unwrap();
-    let encoded = encode_signatures(&[sig]);
-    let payload = &data[header.payload_off as usize..];
-    let new_header = write_header(manifest.len() as u64, encoded.len() as u64, payload.len() as u64).unwrap();
-    let payload_off = crate::container::align4096(64 + manifest.len() as u64 + encoded.len() as u64).unwrap();
-    let mut container = new_header;
-    container.extend_from_slice(&manifest);
-    container.extend_from_slice(&encoded);
-    container.resize(payload_off as usize, 0);
-    container.extend_from_slice(payload);
+    let a = pair("test-a.pair");
+    let policy = encode_policy("release", 1, &[("k1".into(), a.clone())], &[("Step_Counter".into(), vec!["k1".into()], 1)], &[]);
+    let c = stored("base.sbx");
+    let root = a.to_file();
+    let run = |r: &Registry| verify(VerifyInput { container: &c, policy: &policy, policy_sig: &[], root_key: &root, target: None, kind: BuildKind::Release, registry: r });
+    assert_eq!(run(&made_up("active")), Err(Error::Purpose));
+    assert_eq!(run(&made_up("proposed")), Err(Error::Sig));
+}
 
-    let pub_bytes = fs::read(root().join("tests/keys").join(&key.public)).unwrap();
-    let parsed = load_public_key(&pub_bytes).unwrap();
-    let mut raw = Vec::new();
-    pgp::ser::Serialize::to_writer(&parsed, &mut raw).unwrap();
-    let policy = encode_policy(
-        "release",
-        1,
-        "classical",
-        &[("k1".into(), raw)],
-        &[("Step_Counter".into(), vec!["k1".into()], 1)],
-        &[],
-    );
-    let policy_sig = sign_detached(&secret, &policy).unwrap();
-    let registry = Registry::parse(
-        "[[algorithm]]\nid = \"Ed25519\"\nstatus = \"active\"\n[[algorithm]]\nid = \"SHA-256\"\nstatus = \"active\"\n[[algorithm]]\nid = \"SHA-512\"\nstatus = \"active\"\n",
-    )
-    .unwrap();
-    let err = verify(VerifyInput {
-        container: &container,
-        policy: &policy,
-        policy_sig: &policy_sig,
-        root_key: &pub_bytes,
-        target: None,
-        kind: BuildKind::Release,
-        registry: &registry,
-    })
-    .unwrap_err();
-    assert_eq!(err, Error::Purpose);
-    let _ = fs::remove_dir_all(&dir);
+// The helper.
+
+fn script(body: &str) -> Vec<u8> {
+    format!("#!/bin/sh\n{body}\n").into_bytes()
+}
+fn ask(h: &Helper) -> Result<bool, HelperError> {
+    let c = stored("base.sbx");
+    let hd = parse_header(&c).unwrap();
+    let e = parse_signatures(&c, &hd).unwrap().remove(0);
+    let msg = signed_bytes(CONTAINER_XMSS, &c[..hd.sigs_off as usize]);
+    h.xmss(&pair("test-a.pair").xmss, &msg, &e.xmss)
+}
+fn stand_in(body: &str, secs: u64, sandbox: bool) -> Helper {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let d = tmp(&format!("s{}", N.fetch_add(1, Ordering::SeqCst)));
+    let f = d.join("fake");
+    fs::write(&f, script(body)).unwrap();
+    fs::set_permissions(&f, fs::Permissions::from_mode(0o700)).unwrap();
+    Helper::stand_in(&f, Duration::from_secs(secs), sandbox)
+}
+fn fake(body: &str) -> Helper {
+    stand_in(body, 2, false)
+}
+
+#[test]
+fn ch1_helper_crashes() {
+    assert!(ask(&fake("kill -SEGV $$")).is_err());
+    assert!(ask(&fake("printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD; exit 1")).is_err());
+}
+#[test]
+fn ch2_helper_hangs() {
+    assert_eq!(ask(&fake("exec sleep 30")), Err(HelperError::Timeout));
+    assert_eq!(ask(&fake("printf SEGLRDY1; exec sleep 30")), Err(HelperError::Timeout));
+}
+#[test]
+fn ch3_helper_returns_too_much() {
+    assert!(ask(&fake("printf SEGLRDY1; cat >/dev/null; printf SEGLGOODX")).is_err());
+    assert!(ask(&fake("printf SEGLRDY1; exec cat /dev/zero")).is_err());
+}
+#[test]
+fn ch4_helper_wrong_answer() {
+    for a in ["", "SEGLGOO", "yes", "SEGLGOODSEGLGOOD"] {
+        assert!(ask(&fake(&format!("printf SEGLRDY1; cat >/dev/null; printf '{a}'"))).is_err());
+    }
+    assert_eq!(ask(&fake("printf SEGLRDY1; cat >/dev/null; printf 'SEGLBAD!'")), Ok(false));
+    // The control case shows that the refusals above come from the fault.
+    assert_eq!(ask(&fake("printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD")), Ok(true));
+}
+#[test]
+fn ch5_helper_missing_or_replaced() {
+    let d = tmp("ch5");
+    let f = d.join("segl-crypto-helper");
+    assert_eq!(Helper::open(&f).err(), Some(HelperError::Missing));
+    let mut real = fs::read(built_path("segl-crypto-helper")).unwrap();
+    fs::write(&f, &real).unwrap();
+    assert_eq!(ask(&Helper::open(&f).unwrap()), Ok(true));
+    let last = real.len() - 1;
+    real[last] ^= 1;
+    fs::write(&f, &real).unwrap();
+    assert_eq!(Helper::open(&f).err(), Some(HelperError::Replaced));
+    fs::write(&f, script("printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD")).unwrap();
+    assert_eq!(Helper::open(&f).err(), Some(HelperError::Replaced));
+    let _ = fs::remove_dir_all(d);
+}
+#[test]
+fn ch6_helper_without_sandbox() {
+    let h = stand_in("printf SEGLRDY1; cat >/dev/null; printf SEGLGOOD", 5, true);
+    assert_eq!(ask(&h), Err(HelperError::NoSandbox));
 }

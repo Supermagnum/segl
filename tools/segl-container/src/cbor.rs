@@ -92,11 +92,12 @@ pub fn encode_map_header(out: &mut Vec<u8>, len: u64) {
 pub struct Decoder<'a> {
     data: &'a [u8],
     pos: usize,
+    depth: u32,
 }
 
 impl<'a> Decoder<'a> {
     pub fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+        Self { data, pos: 0, depth: 0 }
     }
 
     pub fn remaining(&self) -> usize {
@@ -230,6 +231,17 @@ impl<'a> Decoder<'a> {
     }
 
     pub fn skip_value(&mut self) -> Result<()> {
+        // Bounds the stack for nested values.
+        if self.depth >= 32 {
+            return Err(Error::Manifest);
+        }
+        self.depth += 1;
+        let r = self.skip_inner();
+        self.depth -= 1;
+        r
+    }
+
+    fn skip_inner(&mut self) -> Result<()> {
         let ib = self.peek()?;
         match ib >> 5 {
             0 | 1 => {

@@ -385,6 +385,10 @@ fn empty(fd: usize) -> bool {
 
 /// Whether every open descriptor is 1, 2, 3 or `dir` itself.
 fn only_ours(dir: usize) -> bool {
+    only_between(dir, 1, FD)
+}
+
+fn only_between(dir: usize, low: usize, high: usize) -> bool {
     let mut b = [0u8; 2048];
     loop {
         // SAFETY: `b` is writable for its length.
@@ -403,7 +407,7 @@ fn only_ours(dir: usize) -> bool {
                 for c in b[i + 19..].iter().take_while(|c| c.is_ascii_digit()) {
                     v = v * 10 + (c - b'0') as usize;
                 }
-                if !(1..=FD).contains(&v) && v != dir {
+                if !(low..=high).contains(&v) && v != dir {
                     return false;
                 }
             }
@@ -575,12 +579,7 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
     }
 
     if on(Layer::Seccomp) {
-        let prog = Prog {
-            len: plan.filter.len() as u16,
-            insns: plan.filter.as_ptr(),
-        };
-        // SAFETY: `prog` describes a live array of instructions.
-        if unsafe { sc(317, 1, 0, &prog as *const Prog as usize, 0, 0) } != 0 {
+        if !install(plan.filter) {
             return Layer::Seccomp;
         }
     }
@@ -617,4 +616,144 @@ pub fn sealed_is_fixed(b: &[u8]) -> bool {
     let t = call(77, fd, 0, 0);
     close(fd);
     w == -1 && t == -1
+}
+
+fn install(f: &[Insn]) -> bool {
+    let prog = Prog {
+        len: f.len() as u16,
+        insns: f.as_ptr(),
+    };
+    // SAFETY: `prog` describes a live array of instructions.
+    unsafe { sc(317, 1, 0, &prog as *const Prog as usize, 0, 0) == 0 }
+}
+
+/// Whether the child `pid` has one more filter than this process.
+pub fn is_filtered(pid: u32) -> bool {
+    filtered(pid as usize)
+}
+
+/// A sealed copy of `program`. The descriptor is closed when a program starts.
+pub fn sealed_file(program: &[u8]) -> Option<std::fs::File> {
+    use std::os::fd::FromRawFd;
+    let fd = sealed(program)?;
+    // SAFETY: `sealed` returns a new descriptor that nothing else owns.
+    Some(unsafe { std::fs::File::from_raw_fd(fd as i32) })
+}
+
+/// Confines the calling process, which must have one thread (`J33`).
+pub fn confine() -> Result<(), Layer> {
+    confine_with(None, &filter::helper())
+}
+
+/// Whether this process has one thread and reports its number of filters.
+/// The caller checks from outside that the filter is in place.
+fn one_thread() -> bool {
+    let mut b = [0u8; 4096];
+    let fd = open(c"/proc/self/status", 0);
+    if fd < 0 {
+        return false;
+    }
+    // SAFETY: `b` is writable for its length.
+    let n = unsafe { sc(0, fd as usize, b.as_mut_ptr() as usize, b.len(), 0, 0) };
+    close(fd as usize);
+    let Ok(text) = std::str::from_utf8(&b[..n.max(0) as usize]) else {
+        return false;
+    };
+    let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)).map(str::trim);
+    get("Threads:") == Some("1") && get("Seccomp_filters:").is_some()
+}
+
+fn confine_with(skip: Option<Layer>, f: &[Insn]) -> Result<(), Layer> {
+    let skip = Skip(if cfg!(test) { skip } else { None });
+    let on = |l| skip.on(l);
+    if !one_thread() {
+        return Err(Layer::Start);
+    }
+    // End with the caller.
+    if call(157, 1, 9, 0) != 0 {
+        return Err(Layer::Start);
+    }
+    let limits = [(RLIMIT_AS, 1u64 << 30), (RLIMIT_NPROC, 0), (RLIMIT_CORE, 1)];
+    for (w, v) in limits {
+        if on(Layer::Limits) && limit(w, Some(v)).is_none() {
+            return Err(Layer::Limits);
+        }
+        if limit(w, None) != Some([v, v]) {
+            return Err(Layer::Limits);
+        }
+    }
+    let dir = open(c"/proc/self/fd", 0x10000);
+    if dir < 0 {
+        return Err(Layer::Descriptors);
+    }
+    let dir = dir as usize;
+    if on(Layer::Descriptors) {
+        close(2);
+        if dir > 3 {
+            call(436, 3, dir - 1, 0);
+        }
+        call(436, dir + 1, u32::MAX as usize, 0);
+    }
+    let closed = only_between(dir, 0, 1);
+    close(dir);
+    if !closed {
+        return Err(Layer::Descriptors);
+    }
+    if on(Layer::NoNewPrivs) && call(157, 38, 1, 0) != 0 {
+        return Err(Layer::NoNewPrivs);
+    }
+    if call(157, 39, 0, 0) != 1 {
+        return Err(Layer::NoNewPrivs);
+    }
+    if on(Layer::Landlock) && !landlock() {
+        return Err(Layer::Landlock);
+    }
+    if open(c"/", 0x10000) != -13 {
+        return Err(Layer::Landlock);
+    }
+    if on(Layer::Seccomp) && !install(f) {
+        return Err(Layer::Seccomp);
+    }
+    Ok(())
+}
+
+pub fn pipe_read(b: &mut [u8]) -> Option<usize> {
+    loop {
+        // SAFETY: `b` is writable for its length.
+        let n = unsafe { sc(0, 0, b.as_mut_ptr() as usize, b.len(), 0, 0) };
+        if n != -4 {
+            return usize::try_from(n).ok();
+        }
+    }
+}
+
+pub fn pipe_write(b: &[u8]) -> bool {
+    write_all(1, b)
+}
+
+pub fn end(code: u8) -> ! {
+    loop {
+        call(231, code as usize, 0, 0);
+    }
+}
+
+/// Confines a forked child and makes one call there. Returns the wait status.
+#[cfg(test)]
+pub fn confined_try(skip: Option<Layer>, n: usize, a: [usize; 4]) -> u32 {
+    let f = filter::helper();
+    let fd = open(c"/", 0x10000);
+    call(33, fd as usize, 200, 0);
+    close(fd as usize);
+    // SAFETY: the child only sets up the sandbox and exits.
+    let pid = unsafe { sc(57, 0, 0, 0, 0, 0) };
+    if pid == 0 {
+        if confine_with(skip, &f).is_err() {
+            end(100);
+        }
+        // SAFETY: the test passes no pointers.
+        unsafe { sc(n, a[0], a[1], a[2], a[3], 0) };
+        end(0);
+    }
+    close(200);
+    wait4(pid as usize, 0).unwrap()
 }

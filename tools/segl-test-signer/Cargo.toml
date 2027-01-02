@@ -1,0 +1,12 @@
+[package]
+name = "segl-test-signer"
+version = "0.13.0"
+edition = "2021"
+publish = false
+description = "Signs with published Segl test keys and keeps their XMSS state. Test use only."
+license = "GPL-3.0-or-later"
+
+[dependencies]
+botan = { version = "=0.14.1", features = ["vendored"] }
+botan-sys = { version = "=1.20261104.0", features = ["vendored"] }
+sha3 = "=0.12.0"

@@ -6,6 +6,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum Error {
     Usage(String),
     Header,
+    /// A container of the withdrawn format 1 (`B5`).
+    OldFormat,
     Sig,
     Manifest,
     Purpose,
@@ -19,7 +21,7 @@ pub enum Error {
 impl Error {
     pub fn code(&self) -> Option<&'static str> {
         match self {
-            Self::Header => Some("L-HEADER"),
+            Self::Header | Self::OldFormat => Some("L-HEADER"),
             Self::Sig => Some("L-SIG"),
             Self::Manifest => Some("L-MANIFEST"),
             Self::Purpose => Some("L-PURPOSE"),
@@ -52,6 +54,7 @@ impl fmt::Display for Error {
                     write!(f, "L-SOURCE\n{detail}")
                 }
             }
+            Self::OldFormat => write!(f, "L-HEADER\ncontainer format 1 is no longer supported; build and sign the container again in format 2"),
             other => write!(f, "{}", other.code().unwrap_or("error")),
         }
     }

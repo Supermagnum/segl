@@ -12,6 +12,10 @@ GPL-3.0-or-later
   tools/segl-compiler/
   tools/segl-container/
   tools/segl-loader/
+  tools/segl-crypto-helper/
+  tools/segl-test-signer/
+  tools/helper_protocol.rs
+  tools/pair_format.rs
   tools/segl-keyholder/
   tools/segl-crypto-trial/ (except tests/vectors/)
   tools/build_record.rs
@@ -21,6 +25,7 @@ GPL-3.0-or-later
   tests/run/
   tests/projects/
   tests/keys/
+  tests/containers/
 
 Apache-2.0 WITH LLVM-exception
   The Apache License, version 2.0, with the LLVM exception.

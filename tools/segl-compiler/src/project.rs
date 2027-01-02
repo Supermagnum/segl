@@ -20,7 +20,7 @@ pub struct Source {
     pub targets: Vec<String>,
     pub dir: PathBuf,
     /// SHA-256 of each file that was read.
-    pub read: Vec<(String, [u8; 32])>,
+    pub read: Vec<(String, [u8; 64])>,
 }
 
 fn one(code: &'static str, msg: impl Into<String>, path: &Path) -> Vec<Error> {
@@ -40,14 +40,14 @@ pub fn parse(path: &Path) -> Result<File, Vec<Error>> {
     Ok(parse_bytes(&path.display().to_string(), &read(path)?)?.file)
 }
 
-fn parse_kept(path: &Path, kept: &mut Vec<(String, [u8; 32])>) -> Result<File, Vec<Error>> {
+fn parse_kept(path: &Path, kept: &mut Vec<(String, [u8; 64])>) -> Result<File, Vec<Error>> {
     let b = read(path)?;
     let n = path
         .file_name()
         .unwrap_or_default()
         .to_string_lossy()
         .to_string();
-    kept.push((n, crate::build_record::sha256(&b)));
+    kept.push((n, crate::build_record::sha3_512(&b)));
     Ok(parse_bytes(&path.display().to_string(), &b)?.file)
 }
 
@@ -171,10 +171,10 @@ fn load_dir(dir: &Path, from_spec: bool) -> Result<Source, Vec<Error>> {
 
 fn read_toml(
     path: &Path,
-    kept: &mut Vec<(String, [u8; 32])>,
+    kept: &mut Vec<(String, [u8; 64])>,
 ) -> Result<(Kind, Vec<String>), Vec<Error>> {
     let bytes = read(path)?;
-    kept.push(("segl.toml".into(), crate::build_record::sha256(&bytes)));
+    kept.push(("segl.toml".into(), crate::build_record::sha3_512(&bytes)));
     let text = String::from_utf8(bytes).map_err(|_| one("", "segl.toml is not UTF-8", path))?;
     if text.contains('\r') {
         return Err(one("", "segl.toml must use LF line endings", path));

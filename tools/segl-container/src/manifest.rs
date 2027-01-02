@@ -7,7 +7,7 @@ pub struct FileEntry {
     pub path: String,
     pub offset: u64,
     pub size: u64,
-    pub sha256: [u8; 32],
+    pub sha3_512: [u8; 64],
 }
 
 #[derive(Clone, Debug)]
@@ -26,16 +26,16 @@ pub struct Manifest {
     pub builds: Vec<BuildEntry>,
     pub files: Vec<FileEntry>,
     pub unsafe_bridges: Vec<String>,
-    pub source_hash: [u8; 32],
+    pub source_hash: [u8; 64],
 }
 
 pub fn encode_manifest(m: &Manifest, permissions_empty: bool) -> Vec<u8> {
-    encode_manifest_for(m, permissions_empty, [0u8; 32], crate::VERSION, "none")
+    encode_manifest_for(m, permissions_empty, [0u8; 64], crate::VERSION, "none")
 }
 
-pub fn encode_manifest_for(m: &Manifest, permissions_empty: bool, hash: [u8; 32], segl: &str, backend: &str) -> Vec<u8> {
+pub fn encode_manifest_for(m: &Manifest, permissions_empty: bool, hash: [u8; 64], segl: &str, backend: &str) -> Vec<u8> {
     let mut pairs: Vec<(Vec<u8>, Vec<u8>)> = Vec::new();
-    pairs.push(text_pair("format", "segl-manifest-1"));
+    pairs.push(text_pair("format", "segl-manifest-2"));
     pairs.push(text_pair("purpose", &m.purpose));
     pairs.push(text_pair("name", &m.name));
     pairs.push((text_key("version"), {
@@ -93,9 +93,9 @@ pub fn encode_manifest_for(m: &Manifest, permissions_empty: bool, hash: [u8; 32]
                     encode_text(&mut x, &f.path);
                     x
                 }),
-                (text_key("sha256"), {
+                (text_key("sha3_512"), {
                     let mut x = Vec::new();
-                    encode_bytes(&mut x, &f.sha256);
+                    encode_bytes(&mut x, &f.sha3_512);
                     x
                 }),
                 (text_key("size"), {
@@ -197,7 +197,7 @@ pub fn parse_manifest(bytes: &[u8], kind: BuildKind) -> Result<Manifest> {
     )?;
 
     let format = read_text(bytes, &keys, "format")?;
-    if format != "segl-manifest-1" {
+    if format != "segl-manifest-2" {
         return Err(Error::Manifest);
     }
     let purpose = read_text(bytes, &keys, "purpose")?;
@@ -225,10 +225,10 @@ pub fn parse_manifest(bytes: &[u8], kind: BuildKind) -> Result<Manifest> {
     let unsafe_bridges = read_text_array(bytes, &keys, "unsafe_bridges")?;
     let _ = read_text_array(bytes, &keys, "hardening_off")?;
     let source_hash_bytes = read_digest(bytes, &keys, "source_hash")?;
-    if source_hash_bytes.len() != 32 {
+    if source_hash_bytes.len() != 64 {
         return Err(Error::Manifest);
     }
-    let mut source_hash = [0u8; 32];
+    let mut source_hash = [0u8; 64];
     source_hash.copy_from_slice(source_hash_bytes);
     check_toolchain(bytes, &keys)?;
 
@@ -339,21 +339,21 @@ fn read_files(bytes: &[u8], keys: &[(String, usize)]) -> Result<Vec<FileEntry>> 
     let mut out = Vec::new();
     for _ in 0..len {
         let inner = dec.map_start()?;
-        require_keys(&inner, &["path", "offset", "size", "sha256"], &[])?;
+        require_keys(&inner, &["path", "offset", "size", "sha3_512"], &[])?;
         let path = read_text_at(bytes, map_get(&inner, "path").ok_or(Error::Manifest)?)?;
         let offset = read_uint_at(bytes, map_get(&inner, "offset").ok_or(Error::Manifest)?)?;
         let size = read_uint_at(bytes, map_get(&inner, "size").ok_or(Error::Manifest)?)?;
-        let digest = read_bytes_at(bytes, map_get(&inner, "sha256").ok_or(Error::Manifest)?)?;
-        if digest.len() != 32 {
+        let digest = read_bytes_at(bytes, map_get(&inner, "sha3_512").ok_or(Error::Manifest)?)?;
+        if digest.len() != 64 {
             return Err(Error::Manifest);
         }
-        let mut sha256 = [0u8; 32];
-        sha256.copy_from_slice(digest);
+        let mut sha3_512 = [0u8; 64];
+        sha3_512.copy_from_slice(digest);
         out.push(FileEntry {
             path,
             offset,
             size,
-            sha256,
+            sha3_512,
         });
     }
     Ok(out)
@@ -435,7 +435,7 @@ fn valid_path(path: &str) -> bool {
     true
 }
 
-pub fn set_source_hash(manifest_bytes: &mut Vec<u8>, hash: [u8; 32]) -> Result<()> {
+pub fn set_source_hash(manifest_bytes: &mut Vec<u8>, hash: [u8; 64]) -> Result<()> {
     // Re-encode is simpler than patching. Caller rebuilds the manifest.
     let _ = (manifest_bytes, hash);
     Ok(())

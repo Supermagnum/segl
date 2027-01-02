@@ -1,4 +1,4 @@
-use sha2::{Digest, Sha256};
+use crate::sha3_512;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -81,14 +81,12 @@ pub fn verify_source(input: SourceInput<'_>) -> Result<String> {
 fn library_diffs(manifest: &Manifest, files: &[(String, Vec<u8>)]) -> String {
     let mut expected = BTreeMap::new();
     for file in &manifest.files {
-        expected.insert(file.path.clone(), file.sha256);
+        expected.insert(file.path.clone(), file.sha3_512);
     }
     let mut found = BTreeMap::new();
     for (path, data) in files {
-        let digest = Sha256::digest(data);
-        let mut sha = [0u8; 32];
-        sha.copy_from_slice(&digest);
-        found.insert(path.clone(), sha);
+        let digest = sha3_512(data);
+        found.insert(path.clone(), digest);
     }
     let mut names = BTreeSet::new();
     names.extend(expected.keys().cloned());
@@ -111,19 +109,16 @@ fn library_diffs(manifest: &Manifest, files: &[(String, Vec<u8>)]) -> String {
     }
 }
 
-fn source_tree_hash(files: &[(String, Vec<u8>)]) -> [u8; 32] {
+fn source_tree_hash(files: &[(String, Vec<u8>)]) -> [u8; 64] {
     let mut encoded = Vec::new();
     encode_array_header(&mut encoded, files.len() as u64);
     for (path, data) in files {
         encode_array_header(&mut encoded, 2);
         encode_text(&mut encoded, path);
-        let digest = Sha256::digest(data);
+        let digest = sha3_512(data);
         encode_bytes(&mut encoded, &digest);
     }
-    let hash = Sha256::digest(&encoded);
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&hash);
-    out
+    sha3_512(&encoded)
 }
 
 fn t17_stem(name: &str) -> String {

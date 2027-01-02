@@ -1,11 +1,8 @@
 #![cfg(feature = "test-signing")]
 
-use pgp::composed::{ArmorOptions, KeyType, SecretKeyParamsBuilder, SignedPublicKey};
-use pgp::types::KeyVersion;
 use segl_container::cbor::{encode_text, Decoder};
-use segl_container::container::{encode_signatures, parse_header, write_header};
+use segl_container::container::{parse_header};
 use segl_container::keys::parse_test_keys;
-use segl_container::openpgp::{load_public_key, load_secret_key, public_fingerprint, sign_detached};
 use segl_container::pack::pack_project;
 use segl_container::policy_encode::encode_policy;
 use segl_container::registry::{BuildKind, Registry};
@@ -14,7 +11,6 @@ use segl_container::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -24,17 +20,26 @@ fn keys_dir() -> PathBuf {
     root().join("tests/keys")
 }
 
-fn ensure_keys() {
-    static ONCE: OnceLock<()> = OnceLock::new();
-    ONCE.get_or_init(|| {
-        let status = Command::new(env!("CARGO_BIN_EXE_segl-test"))
-            .args(["keys", "create"])
-            .status()
-            .expect("keys create");
-        assert!(status.success());
-    });
-}
+mod common;
+use common::*;
+use segl_container::format::{Entry, Pair, CONTAINER_ECDSA, CONTAINER_XMSS};
 
+fn load_secret_key(b: &[u8]) -> String {
+    String::from_utf8(b.to_vec()).unwrap()
+}
+fn sign_detached(k: &str, policy: &[u8]) -> Vec<u8> {
+    policy_sig(k, policy)
+}
+fn sign_c(k: &str, original: &[u8], manifest: &[u8]) -> Entry {
+    entry(k, manifest, &parts(original).1)
+}
+fn rebuild_c(original: &[u8], manifest: &[u8], sigs: &[Entry]) -> Vec<u8> {
+    segl_container::container::assemble(manifest, sigs, &parts(original).1).unwrap()
+}
+fn ensure_keys() {}
+fn public_raw(b: &[u8]) -> Pair {
+    Pair::from_file(b).unwrap()
+}
 fn listed(id: &str) -> segl_container::keys::TestKey {
     ensure_keys();
     let text = fs::read_to_string(keys_dir().join("test-keys.toml")).unwrap();
@@ -60,12 +65,6 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-fn public_raw(armored: &[u8]) -> Vec<u8> {
-    let key = load_public_key(armored).unwrap();
-    let mut out = Vec::new();
-    pgp::ser::Serialize::to_writer(&key, &mut out).unwrap();
-    out
-}
 
 fn hex_bytes(text: &str) -> Vec<u8> {
     (0..text.len())
@@ -84,18 +83,8 @@ struct Case {
     root: Vec<u8>,
 }
 
-fn rebuild(original: &[u8], manifest: &[u8], sigs: &[Vec<u8>]) -> Vec<u8> {
-    let header = parse_header(original).unwrap();
-    let payload = &original[header.payload_off as usize..];
-    let encoded = encode_signatures(sigs);
-    let new_header = write_header(manifest.len() as u64, encoded.len() as u64, payload.len() as u64).unwrap();
-    let payload_off = segl_container::container::align4096(64 + manifest.len() as u64 + encoded.len() as u64).unwrap();
-    let mut out = new_header;
-    out.extend_from_slice(manifest);
-    out.extend_from_slice(&encoded);
-    out.resize(payload_off as usize, 0);
-    out.extend_from_slice(payload);
-    out
+fn rebuild(o: &[u8], m: &[u8], s: &[Entry]) -> Vec<u8> {
+    rebuild_c(o, m, s)
 }
 
 fn signed_case(name: &str) -> Case {
@@ -114,7 +103,7 @@ fn signed_case_with(
     copy_example(&dir);
     let packed = pack_project(&dir, pack_kind).unwrap();
     let key = listed(key_id);
-    let secret = load_secret_key(&fs::read(keys_dir().join(&key.secret)).unwrap()).unwrap();
+    let secret = load_secret_key(key.id.as_bytes());
     let data = fs::read(&packed).unwrap();
     let header = parse_header(&data).unwrap();
     let mut manifest =
@@ -122,18 +111,17 @@ fn signed_case_with(
     if container_purpose != if pack_kind == BuildKind::Test { "test" } else { "release" } {
         manifest = replace_purpose(&manifest, container_purpose);
     }
-    let sig = sign_detached(&secret, &manifest).unwrap();
+    let sig = sign_c(&secret, &data, &manifest);
     let container = rebuild(&data, &manifest, &[sig]);
     let pub_bytes = fs::read(keys_dir().join(&key.public)).unwrap();
     let policy = encode_policy(
         policy_purpose,
         1,
-        "classical",
         &[("k1".into(), public_raw(&pub_bytes))],
         &[("Step_Counter".into(), vec!["k1".into()], 1)],
         &[],
     );
-    let policy_sig = sign_detached(&secret, &policy).unwrap();
+    let policy_sig = sign_detached(&secret, &policy);
     Case {
         dir,
         container,
@@ -161,8 +149,8 @@ fn replace_purpose(manifest: &[u8], purpose: &str) -> Vec<u8> {
 
 fn resign(case: &mut Case, manifest: Vec<u8>) {
     let key = listed("test-a");
-    let secret = load_secret_key(&fs::read(keys_dir().join(&key.secret)).unwrap()).unwrap();
-    let sig = sign_detached(&secret, &manifest).unwrap();
+    let secret = load_secret_key(key.id.as_bytes());
+    let sig = sign_c(&secret, &case.container, &manifest);
     case.container = rebuild(&case.container, &manifest, &[sig]);
 }
 
@@ -241,9 +229,9 @@ fn s1_manifest_bit() {
 fn s2_key_not_in_policy() {
     let mut case = signed_case("s2");
     let other = make_unlisted_key();
-    let secret = load_secret_key(&other.secret).unwrap();
+    let secret = load_secret_key(&other.secret);
     let manifest = manifest_of(&case);
-    let sig = sign_detached(&secret, &manifest).unwrap();
+    let sig = sign_c(&secret, &case.container, &manifest);
     case.container = rebuild(&case.container, &manifest, &[sig]);
     assert_eq!(check(&case, BuildKind::Test).unwrap_err(), Error::Sig);
 }
@@ -252,45 +240,13 @@ fn s2_key_not_in_policy() {
 fn s3_sha1() {
     let mut case = signed_case("s3");
     let manifest = manifest_of(&case);
-    let home = case.dir.join("gnupg-s3");
-    fs::create_dir_all(&home).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).unwrap();
-    }
-    let secret = keys_dir().join("test-a.sec.asc");
-    let import = Command::new("gpg")
-        .env("GNUPGHOME", &home)
-        .args(["--batch", "--yes", "--import", secret.to_str().unwrap()])
-        .output()
-        .unwrap();
-    assert!(import.status.success(), "{}", String::from_utf8_lossy(&import.stderr));
-    let manifest_path = case.dir.join("s3-manifest.bin");
-    fs::write(&manifest_path, &manifest).unwrap();
-    let sig_path = case.dir.join("s3-manifest.bin.sig");
-    let sign = Command::new("gpg")
-        .env("GNUPGHOME", &home)
-        .args([
-            "--batch",
-            "--yes",
-            "--pinentry-mode",
-            "loopback",
-            "--passphrase",
-            "",
-            "--digest-algo",
-            "SHA1",
-            "--detach-sign",
-            "--output",
-            sig_path.to_str().unwrap(),
-            manifest_path.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
-    assert!(sign.status.success(), "{}", String::from_utf8_lossy(&sign.stderr));
-    let sig = fs::read(&sig_path).unwrap();
+    // GnuPG refuses to make a SHA-1 signature with this curve, so the hash
+    // field of a valid signature is set to SHA-1.
+    let mut sig = sign_c("test-a", &case.container, &manifest);
+    assert_eq!(sig.pgp[5], 10);
+    sig.pgp[5] = 2;
+    assert!(segl_container::openpgp::parse(&sig.pgp).is_err());
     case.container = rebuild(&case.container, &manifest, &[sig]);
-    let _ = fs::remove_dir_all(&home);
     assert_eq!(check(&case, BuildKind::Test).unwrap_err(), Error::Sig);
 }
 
@@ -332,23 +288,22 @@ fn n4_case_duplicate_paths() {
     fs::write(dir.join("assets/a.txt"), b"a").unwrap();
     let packed = pack_project(&dir, BuildKind::Test).unwrap();
     let key = listed("test-a");
-    let secret = load_secret_key(&fs::read(keys_dir().join(&key.secret)).unwrap()).unwrap();
+    let secret = load_secret_key(key.id.as_bytes());
     let data = fs::read(&packed).unwrap();
     let header = parse_header(&data).unwrap();
     let manifest =
         data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize].to_vec();
-    let sig = sign_detached(&secret, &manifest).unwrap();
+    let sig = sign_c(&secret, &data, &manifest);
     let container = rebuild(&data, &manifest, &[sig]);
     let pub_bytes = fs::read(keys_dir().join(&key.public)).unwrap();
     let policy = encode_policy(
         "test",
         1,
-        "classical",
         &[("k1".into(), public_raw(&pub_bytes))],
         &[("Step_Counter".into(), vec!["k1".into()], 1)],
         &[],
     );
-    let policy_sig = sign_detached(&secret, &policy).unwrap();
+    let policy_sig = sign_detached(&secret, &policy);
     let case = Case {
         dir,
         container,
@@ -394,10 +349,12 @@ fn p1_threshold_two() {
 fn p2_same_key_twice() {
     let mut case = signed_case("p2");
     let key = listed("test-a");
-    let secret = load_secret_key(&fs::read(keys_dir().join(&key.secret)).unwrap()).unwrap();
+    let secret = load_secret_key(key.id.as_bytes());
     let manifest = manifest_of(&case);
-    let sig1 = sign_detached(&secret, &manifest).unwrap();
-    let sig2 = sign_detached(&secret, &manifest).unwrap();
+    let sig1 = sign_c(&secret, &case.container, &manifest);
+    let body = segl_container::container::signed_body(&manifest, parts(&case.container).1.len() as u64).unwrap();
+    let sig2 = entry_with("test-a#2", CONTAINER_ECDSA, CONTAINER_XMSS, &body);
+    assert_ne!(sig1, sig2);
     case.container = rebuild(&case.container, &manifest, &[sig1, sig2]);
     rewrite_policy(&mut case, 2, &[]);
     assert_eq!(check(&case, BuildKind::Test).unwrap_err(), Error::Policy);
@@ -407,17 +364,14 @@ fn p2_same_key_twice() {
 fn p3_revoked() {
     let mut case = signed_case("p3");
     let key = listed("test-a");
-    rewrite_policy(&mut case, 1, &[hex_bytes(&key.fingerprint)]);
+    rewrite_policy(&mut case, 1, &[hex_bytes(&key.key_id)]);
     assert_eq!(check(&case, BuildKind::Test).unwrap_err(), Error::Policy);
 }
 
 #[test]
 fn k1_suspended() {
     let case = signed_case("k1");
-    let registry = Registry::parse(
-        "[[algorithm]]\nid = \"Ed25519\"\nstatus = \"suspended\"\n[[algorithm]]\nid = \"SHA-256\"\nstatus = \"proposed\"\n",
-    )
-    .unwrap();
+    let registry = registry("ECDSA-BrainpoolP512r1", "suspended");
     assert_eq!(
         check_with_registry(&case, BuildKind::Test, &registry).unwrap_err(),
         Error::Sig
@@ -479,21 +433,20 @@ fn t7_purpose_changed_after_sign() {
 fn t8_unlisted_key_in_policy() {
     let other = make_unlisted_key();
     let mut case = signed_case("t8");
-    let secret = load_secret_key(&other.secret).unwrap();
+    let secret = load_secret_key(&other.secret);
     let manifest = manifest_of(&case);
-    let sig = sign_detached(&secret, &manifest).unwrap();
+    let sig = sign_c(&secret, &case.container, &manifest);
     case.container = rebuild(&case.container, &manifest, &[sig]);
     let listed_key = listed("test-a");
-    let listed_secret = load_secret_key(&fs::read(keys_dir().join(&listed_key.secret)).unwrap()).unwrap();
+    let listed_secret = load_secret_key(listed_key.id.as_bytes());
     case.policy = encode_policy(
         "test",
         1,
-        "classical",
         &[("k1".into(), public_raw(&other.public))],
         &[("Step_Counter".into(), vec!["k1".into()], 1)],
         &[],
     );
-    case.policy_sig = sign_detached(&listed_secret, &case.policy).unwrap();
+    case.policy_sig = sign_detached(&listed_secret, &case.policy);
     assert_eq!(check(&case, BuildKind::Test).unwrap_err(), Error::Sig);
 }
 
@@ -501,16 +454,15 @@ fn t8_unlisted_key_in_policy() {
 fn t9_release_policy() {
     let mut case = signed_case("t9");
     let key = listed("test-a");
-    let secret = load_secret_key(&fs::read(keys_dir().join(&key.secret)).unwrap()).unwrap();
+    let secret = load_secret_key(key.id.as_bytes());
     case.policy = encode_policy(
         "release",
         1,
-        "classical",
         &[("k1".into(), public_raw(&case.root))],
         &[("Step_Counter".into(), vec!["k1".into()], 1)],
         &[],
     );
-    case.policy_sig = sign_detached(&secret, &case.policy).unwrap();
+    case.policy_sig = sign_detached(&secret, &case.policy);
     assert_eq!(check(&case, BuildKind::Test).unwrap_err(), Error::Policy);
 }
 
@@ -527,17 +479,22 @@ fn byte_flip_outside_signatures() {
     let header = parse_header(&case.container).unwrap();
     let sig_start = header.sigs_off as usize;
     let sig_end = sig_start + header.sigs_len as usize;
-    for i in 0..case.container.len() {
-        if i >= sig_start && i < sig_end {
-            continue;
+    std::thread::scope(|scope| {
+        for t in 0..8 {
+            let case = &case;
+            scope.spawn(move || {
+                let mut changed = case.clone();
+                for i in (t..case.container.len()).step_by(8) {
+                    if i >= sig_start && i < sig_end {
+                        continue;
+                    }
+                    changed.container[i] ^= 1;
+                    assert!(check(&changed, BuildKind::Test).is_err(), "byte {i} was accepted");
+                    changed.container[i] ^= 1;
+                }
+            });
         }
-        let mut changed = case.clone();
-        changed.container[i] ^= 1;
-        assert!(
-            check(&changed, BuildKind::Test).is_err(),
-            "byte {i} was accepted"
-        );
-    }
+    });
 }
 
 #[test]
@@ -585,7 +542,7 @@ fn sign_refuses_unlisted_key() {
     copy_example(&dir);
     let packed = pack_project(&dir, BuildKind::Test).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_segl-test"))
-        .args(["sign", packed.to_str().unwrap(), "--key", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"])
+        .args(["sign", packed.to_str().unwrap(), "--key", &"A".repeat(128)])
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(3));
@@ -605,16 +562,15 @@ fn test_build_banner_and_version() {
 
 fn rewrite_policy(case: &mut Case, threshold: u64, revoked: &[Vec<u8>]) {
     let key = listed("test-a");
-    let secret = load_secret_key(&fs::read(keys_dir().join(&key.secret)).unwrap()).unwrap();
+    let secret = load_secret_key(key.id.as_bytes());
     case.policy = encode_policy(
         "test",
         1,
-        "classical",
         &[("k1".into(), public_raw(&case.root))],
         &[("Step_Counter".into(), vec!["k1".into()], threshold)],
         revoked,
     );
-    case.policy_sig = sign_detached(&secret, &case.policy).unwrap();
+    case.policy_sig = sign_detached(&secret, &case.policy);
 }
 
 struct Unlisted {
@@ -623,25 +579,7 @@ struct Unlisted {
 }
 
 fn make_unlisted_key() -> Unlisted {
-    let mut rng = rand::rng();
-    let params = SecretKeyParamsBuilder::default()
-        .version(KeyVersion::V6)
-        .key_type(KeyType::Ed25519)
-        .can_sign(true)
-        .can_certify(true)
-        .primary_user_id("SEGL TEST KEY - DO NOT TRUST".to_string())
-        .build()
-        .unwrap();
-    let secret_key = params.generate(&mut rng).unwrap();
-    let public_key = SignedPublicKey::from(secret_key.clone());
-    let _ = public_fingerprint(&public_key);
-    Unlisted {
-        public: public_key.to_armored_string(ArmorOptions::default()).unwrap().into_bytes(),
-        secret: secret_key
-            .to_armored_string(ArmorOptions::default())
-            .unwrap()
-            .into_bytes(),
-    }
+    Unlisted { public: stored("unlisted.pair"), secret: b"unlisted".to_vec() }
 }
 
 fn remove_purpose(manifest: &[u8]) -> Vec<u8> {

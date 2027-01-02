@@ -2,12 +2,16 @@
 
 [[key]]
 id = "test-a"
-fingerprint = "284D2C7F7A026448E51E3A52D65CDB2287A7337F"
-public = "test-a.pub.asc"
+key_id = "9F0FD4B5BA6D6AA9FA1D829B568F0E164C563258B529D26F0235D7636BCABD911A44AB90377379D07710C4652AA0AB7609309DD5E6C1234842E871CA58AB1B00"
+public = "test-a.pair"
 secret = "test-a.sec.asc"
+xmss_secret = "test-a.xmss"
+first_number = "4096"
 
 [[key]]
 id = "test-b"
-fingerprint = "A59CB2DAC9A3256546E5DA64BB9B2D50DFD87FB583407445BD69EC902C948B1A"
-public = "test-b.pub.asc"
+key_id = "BBE36FA8D8009AAEA80804946612113610E99D56B37FA0083EDAD5BACA4B7BB1C17268671C2045E149E9063376CE997567C330DFDC87E9E4893545414C421094"
+public = "test-b.pair"
 secret = "test-b.sec.asc"
+xmss_secret = "test-b.xmss"
+first_number = "4096"

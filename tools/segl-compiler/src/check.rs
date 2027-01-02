@@ -38,7 +38,7 @@ pub struct Checked {
     pub program: Program,
     pub targets: Vec<String>,
     pub dir: std::path::PathBuf,
-    pub read: Vec<(String, [u8; 32])>,
+    pub read: Vec<(String, [u8; 64])>,
 }
 
 pub fn check_path(path: &Path) -> Result<Checked, Vec<Error>> {

@@ -213,7 +213,7 @@ pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
     // The record must describe the bytes that were compiled.
     let tree = build_record::tree(&c.dir, &stem).map_err(|m| one(prog, "", m))?;
     for (n, h) in &c.read {
-        if tree.get(n).map(|b| build_record::sha256(b)) != Some(*h) {
+        if tree.get(n).map(|b| build_record::sha3_512(b)) != Some(*h) {
             return Err(one(prog, "", format!("{n} changed during the build")));
         }
     }
@@ -223,7 +223,7 @@ pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
         version: prog.version.clone(),
         target: b.target().into(),
         source_hash: build_record::hex(&build_record::tree_hash(&tree)),
-        program_sha256: "0".repeat(64),
+        program_sha3_512: "0".repeat(128),
         seglc: crate::VERSION.into(),
         cranelift: b.name().rsplit(' ').next().unwrap_or("").into(),
     };
@@ -231,11 +231,14 @@ pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
     crate::check_sir(prog)?;
     crate::on_big_stack(|| crate::recheck(prog))?;
     let bytes = link(prog, &[Entry(main)], RUNTIME)?;
-    rec.program_sha256 = build_record::hex(&build_record::sha256(&bytes));
+    rec.program_sha3_512 = build_record::hex(&build_record::sha3_512(&bytes));
     let text = rec.text().map_err(|m| one(prog, "", m))?;
     replaceable(&out, b"\x7fELF")?;
     let magic = format!("format = \"{}\"\n", build_record::FORMAT);
-    replaceable(&rec_path, magic.as_bytes())?;
+    // A record of the withdrawn first format may also be replaced.
+    if replaceable(&rec_path, b"format = \"segl-build-1\"\n").is_err() {
+        replaceable(&rec_path, magic.as_bytes())?;
+    }
     put(&c.dir, &out, &bytes, 0o755)?;
     put(&c.dir, &rec_path, text.as_bytes(), 0o644)?;
     Ok(out)

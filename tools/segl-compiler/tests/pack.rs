@@ -1,6 +1,9 @@
 //! Programs built by `seglc` and packed into test containers (section 14.6).
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
+#[path = "../../segl-container/tests/common/mod.rs"]
+mod fixtures;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -11,9 +14,15 @@ use segl_container::keys::{parse_test_keys, TestKey};
 use segl_container::manifest::{parse_manifest, Manifest};
 use segl_container::pack::manifest_bytes;
 use segl_container::BuildKind;
-use sha2::{Digest, Sha256};
+use sha3::{Digest, Sha3_512};
 
-const FPR: &str = "284D2C7F7A026448E51E3A52D65CDB2287A7337F";
+/// Attaches the stored signature, or a new one from the test signer.
+fn sign(f: &Path) {
+    let (m, p) = fixtures::parts(&fs::read(f).unwrap());
+    let sig = format!("{}.sig", s(f));
+    fs::write(&sig, fixtures::entry("test-a", &m, &p).encode()).unwrap();
+    assert_eq!(cli(BuildKind::Test, &["attach", s(f), &sig]), 0);
+}
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -25,7 +34,7 @@ fn s(p: &Path) -> &str {
     p.to_str().unwrap()
 }
 fn hex(b: &[u8]) -> String {
-    Sha256::digest(b)
+    Sha3_512::digest(b)
         .iter()
         .map(|x| format!("{x:02x}"))
         .collect()
@@ -74,16 +83,14 @@ impl Tmp {
         let t = Tmp::built();
         assert_eq!(t.pack(), 0);
         let f = t.sbx();
-        assert_eq!(cli(BuildKind::Test, &["sign", s(&f), "--key", FPR]), 0);
-        let sig = format!("{}.sig", s(&f));
-        assert_eq!(cli(BuildKind::Test, &["attach", s(&f), &sig]), 0);
+        sign(&f);
         t
     }
     fn verify(&self, kind: BuildKind, extra: &[&str]) -> i32 {
         let (f, p, k) = (
             self.sbx(),
             keys().join("test-policy.cbor"),
-            keys().join("test-a.pub.asc"),
+            keys().join("test-a.pair"),
         );
         let mut a = vec!["verify", s(&f), "--policy", s(&p), "--root-key", s(&k)];
         a.extend(extra);
@@ -93,7 +100,7 @@ impl Tmp {
         let (f, p, k) = (
             self.sbx(),
             keys().join("test-policy.cbor"),
-            keys().join("test-a.pub.asc"),
+            keys().join("test-a.pair"),
         );
         cli(
             BuildKind::Test,
@@ -113,7 +120,7 @@ impl Tmp {
         let e = segl_container::pack::pack_project(&self.0, BuildKind::Test).unwrap_err();
         assert!(e.to_string().contains(why), "{e}");
         let code = match why {
-            "program_sha256" | "source_hash" | "target" | "name" | "version" => "E1102",
+            "program_sha3_512" | "source_hash" | "target" | "name" | "version" => "E1102",
             "ELF" => "E1103",
             "service" => "E1104",
             "segl.toml" => "E1105",
@@ -156,7 +163,7 @@ impl Tmp {
             container: &c,
             policy: &fs::read(keys().join("test-policy.cbor")).unwrap(),
             policy_sig: &fs::read(keys().join("test-policy.cbor.sig")).unwrap(),
-            root_key: &fs::read(keys().join("test-a.pub.asc")).unwrap(),
+            root_key: &fs::read(keys().join("test-a.pair")).unwrap(),
             target,
             kind,
             registry: &reg,
@@ -192,15 +199,15 @@ fn build_record_has_every_field() {
             "version",
             "target",
             "source_hash",
-            "program_sha256",
+            "program_sha3_512",
             "seglc",
             "cranelift"
         ]
     );
-    assert!(text.contains("format = \"segl-build-1\"\nname = \"First_Program\"\n"));
+    assert!(text.contains("format = \"segl-build-2\"\nname = \"First_Program\"\n"));
     assert!(text.contains(&format!("seglc = \"{}\"", segl_compiler::VERSION)));
     let prog = fs::read(t.file("first_program")).unwrap();
-    assert!(text.contains(&format!("program_sha256 = \"{}\"", hex(&prog))));
+    assert!(text.contains(&format!("program_sha3_512 = \"{}\"", hex(&prog))));
 }
 
 #[test]
@@ -240,7 +247,7 @@ fn pb3_program_changed_before_packing() {
     let mut b = fs::read(&f).unwrap();
     b[100] ^= 1;
     fs::write(f, b).unwrap();
-    t.refused("program_sha256");
+    t.refused("program_sha3_512");
 }
 
 #[test]
@@ -276,14 +283,7 @@ fn pb7_verify_source() {
     assert_eq!(t.pack(), 0);
     assert_eq!(t.manifest().files[0].path, "assets/a.txt");
     let f = t.sbx();
-    assert_eq!(cli(BuildKind::Test, &["sign", s(&f), "--key", FPR]), 0);
-    assert_eq!(
-        cli(
-            BuildKind::Test,
-            &["attach", s(&f), &format!("{}.sig", s(&f))]
-        ),
-        0
-    );
+    sign(&f);
     assert_eq!(t.source(), 0);
 }
 
@@ -298,7 +298,7 @@ fn pb8_verify_changed_source() {
         container: &c,
         policy: &fs::read(keys().join("test-policy.cbor")).unwrap(),
         policy_sig: &fs::read(keys().join("test-policy.cbor.sig")).unwrap(),
-        root_key: &fs::read(keys().join("test-a.pub.asc")).unwrap(),
+        root_key: &fs::read(keys().join("test-a.pair")).unwrap(),
         kind: BuildKind::Test,
         registry: &reg,
     })
@@ -345,7 +345,7 @@ fn other_mismatches_are_refused() {
         let f = t.file("first_program");
         let mut b = fs::read(&f).unwrap();
         b[at] = v;
-        t.record("program_sha256", &hex(&b));
+        t.record("program_sha3_512", &hex(&b));
         fs::write(f, b).unwrap();
         t.refused("ELF");
     }
@@ -379,7 +379,9 @@ fn only_test_programs_are_packed_and_nothing_runs() {
     t.refused("service");
     let k: Vec<TestKey> =
         parse_test_keys(&fs::read_to_string(keys().join("test-keys.toml")).unwrap()).unwrap();
-    assert!(k.iter().any(|k| k.fingerprint == FPR));
+    assert!(k
+        .iter()
+        .any(|k| k.key_id == fixtures::test_key("test-a").key_id));
     for kind in [BuildKind::Test, BuildKind::Release] {
         assert_eq!(cli(kind, &["run", "x.sbx", "--policy", "p"]), 2);
     }

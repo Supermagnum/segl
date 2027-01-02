@@ -1,11 +1,11 @@
-use sha2::{Digest, Sha256};
+use crate::sha3_512;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::cbor::{encode_array_header, encode_bytes, encode_text};
-use crate::container::{align4096, encode_signatures, write_header};
+use crate::container::assemble;
 use crate::error::{Error, Result};
-use crate::manifest::{encode_manifest, FileEntry, Manifest};
+use crate::manifest::{FileEntry, Manifest};
 use crate::registry::BuildKind;
 
 pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
@@ -49,7 +49,7 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
     if container_kind != "library" {
         return Err(refusal("E1104", "this tool packs libraries only in the current draft"));
     }
-    let manifest_bytes = encode_manifest_with_hash(&manifest, source_hash);
+    let manifest_bytes = crate::manifest::encode_manifest_for(&manifest, true, source_hash, crate::VERSION, "none");
     write_container(dir, &manifest_bytes, &payload)
 }
 
@@ -58,14 +58,12 @@ fn lay_out(files: &[(String, Vec<u8>)]) -> (Vec<u8>, Vec<FileEntry>) {
     let mut entries = Vec::new();
     for (path, data) in files {
         let offset = payload.len() as u64;
-        let hash = Sha256::digest(data);
-        let mut sha256 = [0u8; 32];
-        sha256.copy_from_slice(&hash);
+        let sha3_512 = sha3_512(data);
         entries.push(FileEntry {
             path: path.clone(),
             offset,
             size: data.len() as u64,
-            sha256,
+            sha3_512,
         });
         payload.extend_from_slice(data);
         let pad = (4096 - (payload.len() % 4096)) % 4096;
@@ -80,20 +78,8 @@ fn lay_out(files: &[(String, Vec<u8>)]) -> (Vec<u8>, Vec<FileEntry>) {
 }
 
 fn write_container(dir: &Path, manifest_bytes: &[u8], payload: &[u8]) -> Result<PathBuf> {
-    let sigs = encode_signatures(&[]);
     // Unsigned pack uses count 0. Verify refuses it.
-    let header = write_header(
-        manifest_bytes.len() as u64,
-        sigs.len() as u64,
-        payload.len() as u64,
-    )?;
-    let payload_off = align4096(64 + manifest_bytes.len() as u64 + sigs.len() as u64)
-        .ok_or(Error::Header)?;
-    let mut out = header;
-    out.extend_from_slice(manifest_bytes);
-    out.extend_from_slice(&sigs);
-    out.resize(payload_off as usize, 0);
-    out.extend_from_slice(payload);
+    let out = assemble(manifest_bytes, &[], payload)?;
 
     let folder = dir
         .file_name()
@@ -104,32 +90,16 @@ fn write_container(dir: &Path, manifest_bytes: &[u8], payload: &[u8]) -> Result<
     Ok(out_path)
 }
 
-fn encode_manifest_with_hash(manifest: &Manifest, hash: [u8; 32]) -> Vec<u8> {
-    let mut bytes = encode_manifest(manifest, true);
-    // encode_manifest writes 32 zero bytes for source_hash. Replace the last digest occurrence.
-    if let Some(pos) = find_zero_digest(&bytes) {
-        bytes[pos..pos + 32].copy_from_slice(&hash);
-    }
-    bytes
-}
-
-fn find_zero_digest(bytes: &[u8]) -> Option<usize> {
-    bytes.windows(32).rposition(|w| w.iter().all(|b| *b == 0))
-}
-
-fn source_tree_hash(files: &[(String, Vec<u8>)]) -> [u8; 32] {
+fn source_tree_hash(files: &[(String, Vec<u8>)]) -> [u8; 64] {
     let mut encoded = Vec::new();
     encode_array_header(&mut encoded, files.len() as u64);
     for (path, data) in files {
         encode_array_header(&mut encoded, 2);
         encode_text(&mut encoded, path);
-        let digest = Sha256::digest(data);
+        let digest = sha3_512(data);
         encode_bytes(&mut encoded, &digest);
     }
-    let hash = Sha256::digest(&encoded);
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&hash);
-    out
+    sha3_512(&encoded)
 }
 
 fn collect_files(dir: &Path, kind: &str) -> Result<Vec<(String, Vec<u8>)>> {
@@ -446,8 +416,8 @@ fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
     if rec.source_hash != br::hex(&source_hash) {
         return other("source_hash in the build record does not match");
     }
-    if rec.program_sha256 != br::hex(&br::sha256(&program)) {
-        return other("program_sha256 in the build record does not match");
+    if rec.program_sha3_512 != br::hex(&br::sha3_512(&program)) {
+        return other("program_sha3_512 in the build record does not match");
     }
     if !elf_matches(&program, &rec.target) {
         return Err(refusal("E1103", "the program is not a static ELF file for this target"));

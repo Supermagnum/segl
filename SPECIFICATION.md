@@ -1,6 +1,6 @@
 # Segl Language Specification
 
-**Version:** 0.12.0 (draft)
+**Version:** 0.13.0 (draft)
 **Date:** 2 January 2027
 **Name:** "Segl" (Norwegian for "seal") is a working title.
 
@@ -696,7 +696,7 @@ on_fault = "restart"
 ### 8.2 Dependencies
 
 - **D1.** `use Sensors 1.4 signed_by "<key identifier>"` accepts version 1.4.0 or later within major version 1, signed by the key pair with that identifier (`K26`).
-- **D2.** `segl.lock` records the exact version and the SHA-256 of each dependency's manifest. A build fails if they don't match.
+- **D2.** `segl.lock` records the exact version and the SHA3-512 of each dependency's manifest. A build fails if they don't match.
 - **D3.** A library ships its source and is compiled into the importing container. A service ships native builds and runs as its own process.
 - **D4.** Cyclic dependencies are a compile error.
 - **D9.** `seglc build` reads the source of a library directly from its verified container each time, and compiles exactly the bytes it verified. It never compiles an unpacked copy. A container that fails the check stops the build with `E0701`.
@@ -766,11 +766,11 @@ end
 [[dependency]]
 name = "Sensors"
 version = "1.4.2"
-manifest_sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-signer = "00112233445566778899AABBCCDDEEFF00112233"
+manifest_sha3_512 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+signer = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"
 ```
 
-- **D5.** `version` is `SEMVER`. `manifest_sha256` is 64 lowercase hexadecimal digits. `signer` is the key identifier text in `K26`. Until migration, existing test tools use the fingerprint text in `L12`.
+- **D5.** `version` is `SEMVER`. `manifest_sha3_512` is 128 lowercase hexadecimal digits. `signer` is the key identifier text in `K26`.
 - **D6.** Dependencies are sorted by `name`. A duplicate name is refused.
 - **D7.** A cyclic dependency is `E0702`.
 
@@ -782,20 +782,20 @@ signer = "00112233445566778899AABBCCDDEEFF00112233"
 
 File extension: `.sbx`. All integers are little-endian.
 
-> **Transition:** the fixed cipher set in sections 11.6 to 11.9 is a draft (`Z3`). Until the migration in `docs/proposals/cipher-migration.md` is done, the formats in sections 9, 10 and 12 describe what the existing test tools read and write. Section 11.9 lists what must change.
+> **Draft:** format 2 in sections 9 and 10 uses the fixed cipher set of sections 11.6 to 11.9. It is a draft (`Z3`) and is built for test builds only (`K28`). Section 12 has not moved yet.
 
 ### 9.1 Header (64 bytes)
 
 | Offset | Size | Field | Value |
 |---|---|---|---|
 | 0 | 8 | `magic` | ASCII `SEGLBOX1` |
-| 8 | 2 | `major` | 1 |
+| 8 | 2 | `major` | 2 |
 | 10 | 2 | `minor` | 0 |
 | 12 | 4 | `flags` | 0 |
 | 16 | 8 | `manifest_off` | 64 |
 | 24 | 8 | `manifest_len` | At most 262,144 |
 | 32 | 8 | `sigs_off` | `manifest_off + manifest_len` |
-| 40 | 8 | `sigs_len` | At most 262,144 |
+| 40 | 8 | `sigs_len` | 32,768 |
 | 48 | 8 | `payload_off` | `sigs_off + sigs_len`, rounded up to a multiple of 4096 |
 | 56 | 8 | `payload_len` | Rest of the file |
 
@@ -803,21 +803,28 @@ File extension: `.sbx`. All integers are little-endian.
 - **B2.** `payload_off + payload_len` MUST equal the file size.
 - **B3.** All padding bytes MUST be zero.
 - **B4.** An unknown `major`, `minor` or flag is rejected.
+- **B5.** Format 1 (`major` 1) is withdrawn. It is refused with `L-HEADER` and a message that says so. `sigs_len` is fixed, so that adding a signature does not change the signed header.
 
 ### 9.2 Signature section
 
 ```text
-u32   count                    1 to 8
-count times:
-   u32   length
-   u8[]  one binary OpenPGP signature packet
+u32      count                 1 to 8. An unsigned container has 0
+count times one entry:
+   u8[64]    key_id            key identifier (K26)
+   u32       openpgp_len       1 to 512
+   u8[]      openpgp           one binary OpenPGP signature packet
+   u32       xmss_len          2,692
+   u8[2692]  xmss              one XMSS-SHAKE256_16_256 signature
+u8[]     zero bytes up to sigs_len
 ```
 
-- **S1.** Each signature is a detached OpenPGP signature of type 0x00 (binary document) over the exact manifest bytes.
-- **S2.** The signature hash MUST be SHA-256, SHA-384, SHA-512, SHA3-256 or SHA3-512, and MUST meet the requirements of the signature algorithm. SHA-384, SHA3-256 and SHA3-512 have their own registry entries. They stay `proposed` and MUST NOT be used until they are `active`.
-- **S3.** Allowed signature algorithms are those in [section 11](#11-cryptography-and-post-quantum-support).
-- **S4.** Data in the unhashed part of a signature packet MUST NOT affect any decision, except to help find the key.
-- **S5.** Release keys SHOULD be kept on a hardware token.
+- **S1.** The OpenPGP part is a detached OpenPGP signature of type 0x00 (binary document). Both parts cover the bytes that `K17` defines, each with its own purpose text.
+- **S2.** The hash inside the OpenPGP signature MUST be SHA-512 (`K18`). Every other hash is refused.
+- **S3.** The only algorithms are those of the fixed set (`K16`): ECDSA on brainpoolP512r1 and XMSS-SHAKE256_16_256.
+- **S4.** Data in the unhashed part of a signature packet MUST NOT affect any decision. `key_id` finds the key pair.
+- **S5.** Release keys SHOULD be kept on a hardware token that supports brainpoolP512r1 and XMSS.
+- **S6.** The OpenPGP packet is a version 4 signature with algorithm 19 and hash 10. The hashed area holds exactly one creation time and at most one issuer fingerprint. The unhashed area is empty or holds one issuer key identifier. Every other subpacket is refused, including an expiry time. `r` and `s` are minimally encoded numbers of 1 to 512 bits. Trailing bytes are refused. The issuer fields are not used to choose a key.
+- **S7.** An entry is valid only when both parts verify with the two keys of the one pair that `key_id` names. A missing part, parts from different pairs, a wrong length, a `count` outside 1 to 8, nonzero filler or an XMSS number of 65,536 or more is `L-SIG`. Lengths are checked before memory is reserved.
 
 ### 9.3 Manifest
 
@@ -825,7 +832,7 @@ The manifest is deterministic CBOR (RFC 8949, section 4.2.1). Its structure in C
 
 ```cddl
 manifest = {
-  "format":         "segl-manifest-1",
+  "format":         "segl-manifest-2",
   "purpose":        "release" / "test",
   "name":           name,
   "version":        [major: uint, minor: uint, patch: uint],
@@ -842,13 +849,13 @@ manifest = {
 }
 
 name       = tstr .regexp "[A-Za-z][A-Za-z0-9_]{0,63}"
-digest     = bstr .size 32
+digest     = bstr .size 64
 permission = { "id": tstr, "args": { * tstr => tstr / uint } }
 dependency = { "name": name, "version": [uint, uint, uint],
-               "manifest_sha256": digest, "signer": bstr }
+               "manifest_sha3_512": digest, "signer": digest }
 build      = { "target": tstr, "path": tstr }
 file       = { "path": tstr, "offset": uint, "size": uint,
-               "sha256": digest }
+               "sha3_512": digest }
 ```
 
 - **N1.** Duplicate keys, unknown keys, non-deterministic encoding and trailing bytes are rejected.
@@ -856,12 +863,12 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 - **N3.** `offset` counts from `payload_off`. Each file starts at the next multiple of 4096, and the payload ends with the last file.
 - **N4.** Paths are ASCII, use `/`, and are at most 255 bytes. Empty parts, `.`, `..`, a leading `/`, a backslash and duplicates are rejected. Names that differ only in case are duplicates.
 - **N5.** There are no symbolic links, devices or permission bits in a container.
-- **N6.** `source_hash` is the SHA-256 of the source tree, encoded as a deterministic CBOR array of `[path, sha256]` pairs sorted by path.
+- **N6.** `source_hash` is the SHA3-512 of the source tree, encoded as a deterministic CBOR array of `[path, sha3_512]` pairs sorted by path.
 - **N7.** Programs and services have at least one build. Libraries have none.
 - **N8.** A container has exactly one specification file and one body file. They are named after the container as `T17` says: `<stem>.spec.segl` and `<stem>.segl`. The source tree is `segl.toml`, `segl.lock` when it exists, those two files, and every regular file under `tests/`, `assets/` and `bridges/`. Any other `.segl` file in the top folder is refused. `verify-source` refuses it with `L-SOURCE`. The compiler refuses it with `E0405`. Other files are left out. Paths use the rules in `N4`.
 - **N9.** A library payload holds the source-tree files. It holds no native build. A program or service payload holds each build file named in `builds` and every file under `assets/`.
 - **N10.** A reader MUST refuse a manifest that does not match the CDDL in this section, including a wrong type or a missing required key.
-- **N11.** A fingerprint in `signer` is a CBOR byte string of the fingerprint octets. After migration, `signer` is the 64-byte key identifier of `K26`.
+- **N11.** `signer` is the 64-byte key identifier of `K26`.
 - **N12.** `"purpose"` is required. It MUST be `"release"` or `"test"`. A missing or other value is `L-MANIFEST`. Header `flags` stay 0.
 - **N13.** After rules N1 to N7 pass, a test build MUST refuse a purpose other than `"test"`, and a release build MUST refuse a purpose other than `"release"`. That refusal is `L-PURPOSE`.
 - **N14.** `segl verify-source` reads the source tree in the given folder as `N8` defines it, calculates `source_hash` as `N6` defines it, and compares that hash with the signed manifest. It compares exact bytes. Git can change line endings on checkout. A repository SHOULD keep a `.gitattributes` file that turns that conversion off for Segl source files and test data. A `.segl` file in the top folder that is not the specification file or the body file named by `N8` is `L-SOURCE`.
@@ -871,32 +878,32 @@ file       = { "path": tstr, "offset": uint, "size": uint,
 
 ## 10. Loading and trust
 
-> **Transition:** the fixed cipher set in sections 11.6 to 11.9 is a draft (`Z3`). Until the migration in `docs/proposals/cipher-migration.md` is done, the formats in sections 9, 10 and 12 describe what the existing test tools read and write. Section 11.9 lists what must change.
+> **Draft:** format 2 in sections 9 and 10 uses the fixed cipher set of sections 11.6 to 11.9. It is a draft (`Z3`) and is built for test builds only (`K28`). Section 12 has not moved yet.
 
 ### 10.1 Chain of trust
 
 | Stage | Checks | Signature type |
 |---|---|---|
 | Boot ROM or UEFI | Bootloader | The platform's own scheme |
-| Bootloader | Kernel, Segl loader and root key | Ed25519 or the platform's scheme |
-| Segl loader | Trust policy and containers | OpenPGP |
+| Bootloader | Kernel, Segl loader and root key | The platform's scheme (`K15`) |
+| Segl loader | Trust policy and containers | OpenPGP ECDSA together with XMSS |
 
 OpenPGP parsing stays out of the first two stages to keep them small. Without secure boot, an attacker with write access can replace the loader. The loader MUST report that state to the user.
 
 ### 10.2 Trust policy
 
-The device owner's root key signs the policy with a detached OpenPGP signature over its exact bytes.
+The device owner's root key pair signs the policy (`L10`).
 
 ```cddl
 policy = {
-  "format":  "segl-policy-1",
+  "format":  "segl-policy-2",
   "purpose": "release" / "test",
   "version": uint,
-  "crypto":  "classical" / "hybrid",  ; withdrawn by K13. Read only by existing test tools
-  "keys":    { * keyid => bstr },     ; OpenPGP public keys
+  "keys":    { * keyid => pair },
   "rules":   [* rule],
-  "revoked": [* bstr]                 ; fingerprints. Key identifiers of K26 after migration
+  "revoked": [* bstr .size 64]        ; key identifiers (K26)
 }
+pair  = { "openpgp": bstr .size 147, "xmss": bstr .size 68 }
 keyid = tstr
 rule  = { "containers": tstr,         ; exact name, or prefix ending in "*"
           "keys":       [+ keyid],
@@ -905,8 +912,8 @@ rule  = { "containers": tstr,         ; exact name, or prefix ending in "*"
 ```
 
 - **L1.** The rule with an exact name wins. Otherwise the longest matching prefix wins. With no match, the container is refused.
-- **L2.** `threshold` counts signatures from different keys. `unsafe_threshold` replaces it when `unsafe_bridges` isn't empty.
-- **L3.** A key is revoked by publishing a policy with a higher `version`. An older policy than the stored one is refused.
+- **L2.** `threshold` counts valid entries from different key pairs. `unsafe_threshold` replaces it when `unsafe_bridges` isn't empty.
+- **L3.** A key pair is revoked by publishing a policy with a higher `version`. An older policy than the stored one is refused.
 - **L4.** Version counters use storage that can't be rolled back, such as a TPM or on-chip counters. Where none exists, the loader MUST report rollback protection as unavailable.
 - **L5.** A device without a trusted clock ignores key expiry dates and relies on L3.
 
@@ -918,7 +925,7 @@ The loader does these in order, and any failure stops the load with the code sho
 |---|---|---|
 | 1 | Check the header and limits | `L-HEADER` |
 | 2 | If the container is sealed, unlock it (section 12) | `L-SEAL` |
-| 3 | Verify the signatures over the raw manifest bytes | `L-SIG` |
+| 3 | Verify both parts of every signature entry over the bytes of `K17` | `L-SIG` |
 | 4 | Parse the manifest and check rules N1 to N11, then the purpose | `L-MANIFEST`, then `L-PURPOSE` |
 | 5 | Apply the trust policy | `L-POLICY` |
 | 6 | Compare the version with the highest version seen | `L-ROLLBACK` |
@@ -929,18 +936,18 @@ The loader does these in order, and any failure stops the load with the code sho
 | 11 | Store the new highest version, then start | `L-COUNTER` |
 
 - **L6.** The bytes that run MUST be the bytes that were verified. They are held in private memory, or in storage locked against writing before step 3.
-- **L7.** Every refusal is logged with the container name (if step 4 passed), the error code and the key fingerprint. After migration, the key identifier of `K26` is logged.
+- **L7.** Every refusal is logged with the container name (if step 4 passed), the error code and the key identifier of `K26`.
 - **L8.** On Linux, a sealed `memfd` or fs-verity meets L6. On Xous, the image is mapped read-only and no other process can write to it.
 
-### 10.4 Policy files and fingerprints
+### 10.4 Policy files and key identifiers
 
 - **L9.** A trust policy is deterministic CBOR of the CDDL in section 10.2. A reader MUST refuse any other encoding, an unknown key, or trailing bytes.
-- **L10.** The policy signature is a detached OpenPGP signature over the exact policy bytes. The signature file is the policy path with `.sig` added.
+- **L10.** The policy signature is one entry in the layout of section 9.2. Each part signs its purpose text from `K17`, one zero byte and the exact policy bytes. The signature file is the policy path with `.sig` added.
 - **L11.** `segl verify` takes `--policy <p>` and `--root-key <k>`. There is no default path in this draft. A missing required option is exit code 2.
-- **L12.** A fingerprint in text is uppercase hexadecimal with no spaces. A version 4 fingerprint is 40 digits. A version 6 fingerprint is 64 digits. Any other text is refused. This applies only to existing test tools. After migration, `K26` replaces it.
-- **L13.** A policy `keys` value is a binary OpenPGP transferable public key. A reader MUST refuse any other packet form.
-- **L14.** Loading step 3 verifies each signature. A container signature from a key that is not in the policy `keys` is `L-SIG`. A valid signature that the rules, threshold or revoked list do not allow is `L-POLICY`.
-- **L15.** A release loader refuses a `proposed`, `suspended` or `removed` algorithm with `L-SIG`.
+- **L12.** A key identifier in text is exactly 128 uppercase hexadecimal digits with no spaces (`K26`). Any other text is refused.
+- **L13.** A policy `keys` value binds one OpenPGP key to one XMSS key. `openpgp` is the 147-byte body of a version 4 OpenPGP public key packet for ECDSA on brainpoolP512r1 with an uncompressed point. `xmss` is the 68-byte XMSS public key that starts with `0x00000011`. Any other form is refused. The same OpenPGP point or the same XMSS key in two entries is refused. A root key file is the ASCII text `SEGLKEY2` followed by these two values, 223 bytes in all.
+- **L14.** Loading step 3 verifies both parts of each entry (`S7`). A container signature from a key that is not in the policy `keys` is `L-SIG`. A valid signature that the rules, threshold or revoked list do not allow is `L-POLICY`.
+- **L15.** A release loader refuses a `proposed`, `suspended` or `removed` algorithm with `L-SIG`. Every loader checks `ECDSA-BrainpoolP512r1`, `XMSS-SHAKE256_16_256` and `SHA3-512`, which must be marked `member`, and `SHA-512`, which must be marked `openpgp-only`. Any other mark is `L-SIG`. This applies to the policy signature too, where a refusal is `L-POLICY`.
 - **L19.** `"purpose"` in a policy is required. A test program accepts only `"test"`. A release program accepts only `"release"`. A wrong or missing value is `L-POLICY`.
 - **L20.** The policy signature is in a file next to the policy, with `.sig` added to the name. A missing or invalid policy signature is `L-POLICY`. A policy file is at most 262,144 bytes.
 - **L21.** `segl verify` checks the policy signature with `--root-key`. In a test build, that root key MUST be a listed test key.
@@ -995,9 +1002,9 @@ An entry becomes `active` when two maintainers have opened both documents and co
 The project has one maintainer. No algorithm can become `active`, and no release container can be signed, until a second maintainer exists.
 
 - **K6.** Test support is the Cargo feature `test-signing`. It is off by default. No command option, setting or environment variable can enable it in a program that is already built.
-- **K7.** The release program is `segl`. The test program is `segl-test`. Only `segl-test` has `sign`.
+- **K7.** The release program is `segl`. The test program is `segl-test`. Only `segl-test` has `sign`. It hands the work to the separate test signer (`J35`).
 - **K8.** In a test build, a `proposed` algorithm is allowed only for a signature made by a listed test key. Any other signature is `L-SIG`. A `suspended`, `removed` or unlisted algorithm is always refused.
-- **K9.** Only for existing tests (`K24`). Ed25519 signatures use OpenPGP algorithm 27. Algorithm 22 is accepted only for a version 4 key on the Ed25519 curve.
+- **K9.** Withdrawn. Not reused.
 - **K10.** The test-key list is `tests/keys/test-keys.toml`. It is built into the test program at compile time. A later change to the file does not change a built program. A release program contains no test keys.
 - **K11.** `crypto/registry.toml` is built into both programs at compile time. A made-up registry that marks algorithms `active` MAY exist only in unit-test code.
 
@@ -1020,7 +1027,7 @@ This was the starting set before the fixed cipher set (`K16`). Of these entries 
 
 X25519 has left the set (`K24`).
 
-SHA-384, SHA3-256 and SHA3-512 are named in `S2`. Each has its own registry entry. They start as `proposed` and cannot be used until they are `active`.
+SHA-384, SHA3-256 and SHA3-512 each have their own registry entry. `S2` now allows only SHA-512 inside OpenPGP signatures.
 
 ### 11.3.1 Candidate entries from CESS
 
@@ -1041,7 +1048,7 @@ The entries below are candidates. They are not approvals. Review claims from CES
 
 A review of a block cipher does not cover a combination such as Camellia-256-CTR with Poly1305. Each combination needs its own entry and reviews before a file format may use it.
 
-The post-quantum signature is now XMSS (`K16`). ML-DSA is kept only for existing tests, and SLH-DSA is outside the set.
+The post-quantum signature is now XMSS (`K16`). ML-DSA is marked `only for existing tests` (`K24`), and SLH-DSA is outside the set.
 
 ### 11.4 Post-quantum modes
 
@@ -1065,7 +1072,7 @@ There is no choice of mode any more. `K13` replaces the modes and the RFC 9980 t
 
 ### 11.6 Fixed cipher set (draft)
 
-This is a draft (`Z3`). No tool implements it yet.
+This is a draft (`Z3`). Only the container signatures and SHA3-512 are built, for test builds (`K28`).
 
 - **K12.** Each version of this specification has one fixed set of algorithms. A container, a policy, a program or a command option can't choose other algorithms. "Fixed" does not mean secret. Every algorithm, parameter set and format is public.
 - **K13.** Every key agreement and every container signature combines one classical and one post-quantum algorithm. Both MUST succeed. There is no classical-only mode. `"crypto": "classical"` and `Q1` are withdrawn. A failure of either part refuses the whole operation. FrodoKEM answers a changed ciphertext with an unrelated secret, so the check that uses the combined key MUST fail in that case.
@@ -1124,10 +1131,11 @@ A maintainer must check that ISO/IEC 14888-4:2024 lists exactly this set.
 
 ### 11.8 Registry, migration and advice on curves (draft)
 
-- **K24.** Ed25519, X25519, ML-KEM, ML-DSA, AES and SHA-256 leave the set. Their registry entries stay `proposed` and are marked `only for existing tests` until the replacement works. Release programs MUST NOT accept them. Only the transition in existing test tools may use them.
+- **K24.** Ed25519, X25519, ML-KEM, ML-DSA, AES and SHA-256 leave the set. Their registry entries stay `proposed` and are marked `only for existing tests`. Release programs MUST NOT accept them. Format 2 does not use them.
 - **K25.** Every review in the registry is marked `opened = false` until a maintainer has opened it.
 - **K26.** A key pair is identified by SHA3-512 over these bytes: the purpose text `segl-key-2`, one zero byte, the length of the first public key as a 4-byte little-endian number, the first public key, and the second public key. For signing, the first key is the body of the OpenPGP public key packet of the signing key and the second is the 68-byte XMSS public key. For key agreement, the first is the body of the OpenPGP encryption key packet and the second is the FrodoKEM public key. In text the identifier is 128 uppercase hexadecimal digits. `D1`, `D5`, `N11`, `L7`, `L12`, the trust policy, sealing slots and every other place that pins a key use it. An OpenPGP fingerprint MAY be shown to help people. It MUST NOT decide whether a key is trusted.
 - **K27.** Camellia-256-XTS is used only by Linux disk encryption. Camellia and XTS mode have separate candidate reviews. The combination has none. Advice from a cryptographer is required before release use.
+- **K28.** Format 2 signatures are built for test builds only. The independent test vectors in `docs/proposals/cipher-migration.md` are accepted for test builds only. In this draft the release program has no signature helper and refuses every signature with `L-SIG`.
 
 | Algorithm | Candidate reviews | Note |
 |---|---|---|
@@ -1169,33 +1177,18 @@ All three put the move to post-quantum cryptography first. A [joint US statement
 | XMSS-SHAKE256_16_256 signature | 2,692 |
 | SHA3-512 digest | 64 |
 
+Format 2 covers sections 9 and 10, `D1`, `D2`, `D5`, `K9`, `K10`, `J16`, `J18` and the tests in 16.4, 16.8 and 16.9. These places remain:
+
 | Place | Needed change |
 |---|---|
-| 9.1 header | New `major`. `sigs_len` and `payload_off` depend on the signatures, so they can't be signed as they are. Fix their values or leave them out. Eight XMSS signatures need 21,536 bytes and fit in 262,144 |
-| 9.2, `S1` | Two slots per pair. Sign purpose text, header and manifest |
-| `S2` | Only SHA-512 |
-| `S3`, `S5` | Name the fixed set. The token must support brainpoolP512r1 and XMSS |
-| 9.3 manifest | New `format`. `digest` grows to 64 bytes. Rename `sha256` and `manifest_sha256`. `signer` must name the pair. The 262,144-byte limit holds fewer files |
-| `N6`, `N11`, `N14` | SHA3-512, and the identifier of a pair |
-| 10.1 | Replace Ed25519. Platform schemes are outside Segl's control |
-| 10.2 policy | Remove `crypto`. New `format`. Store key pairs. Two root signatures |
-| `L2`, `L3`, `L7` | Count, revoke and log pairs |
-| 10.3 step 3 | Verify both signatures over the new signed bytes |
-| `L10`, `L11`, `L20`, `L21`, `L24` | Second signature file and second root key |
-| `L12`, `L13`, `L14` | Identifier and encoding of an XMSS key. Check both signatures |
-| `L15` | Also refuse entries that are not members |
-| `L4`, `L17` | Covered by the exception for outside platforms (`K15`) |
-| `K8`, `K9`, `K10` | Test keys for both algorithms. Remove `K9` after migration |
 | 12.1, 12.2 | `openpgp` slots need a FrodoKEM part and a place for its key. `chip` depends on the chip |
 | 12.3 | New `version`. Remove `aead` 2. `slots_len` of 65,536 holds at most three FrodoKEM ciphertexts. `mac` and the `data` offset change if the MAC grows to 64 bytes |
 | 12.4 | HKDF-SHA3-512, HMAC-SHA3-512 and the combiner of `K19` |
 | `E9`, `E10`, `E11` | Add the FrodoKEM ciphertext. OpenPGP ECDH wraps with AES-256 and SHA-512. GnuPG 2.4 writes an OCB packet by default |
 | `U6` | SHA3-512 checksum |
 | `U13` | Fix Argon2id parameters |
-| Outside 9 to 12 | `D1`, `D2`, `D5`, 13.1 network and token bridges, 14.4, `segl manifest`, `segl attach`, `J16`, `J18`, `Z2` |
-| Tests 16.4 | `B-1` to `B-5`, `S-1` to `S-5`, `H-1`, `P-1` to `P-3`, `Q-1` to `Q-3`, `K-1`, `K-2`, `T-1` to `T-10`, `D-1`, `N-6`, `VS-1` to `VS-14`, the byte-change test and fuzzing of the XMSS parser |
+| Outside 9 to 12 | 13.1 network and token bridges, `Z2`, and a signature helper for release builds (`K28`) |
 | Tests 16.5 | `E-1` to `E-15`, `U-3`, `U-4`, `U-13`, `U-14`, `U-18` |
-| Tests 16.8, 16.9 | `PB-1` to `PB-10` and the `RUN` tests need newly signed containers |
 
 Open conflicts: the ETSI text for CatKDF does not list the algorithms of this set (`K19`), and ordinary OpenPGP and FIDO2 tokens can't compute HMAC-SHA3-512 (`U16`). `docs/proposals/cipher-migration.md` describes them.
 
@@ -1203,7 +1196,7 @@ Open conflicts: the ETSI text for CatKDF does not list the algorithms of this se
 
 ## 12. Sealed containers
 
-> **Transition:** the fixed cipher set in sections 11.6 to 11.9 is a draft (`Z3`). Until the migration in `docs/proposals/cipher-migration.md` is done, the formats in sections 9, 10 and 12 describe what the existing test tools read and write. Section 11.9 lists what must change.
+> **Transition:** the fixed cipher set in sections 11.6 to 11.9 is a draft (`Z3`). Section 12 still describes the earlier design. Section 11.9 lists what must change.
 
 Sealing is optional. A sealed container is encrypted on disk and can't be read or started until an enrolled key unlocks it. This replaces code obfuscation, because obfuscated code can still be copied and analysed.
 
@@ -1484,7 +1477,7 @@ bridges/usb_device/
 - **R1.** Each bridge runs as a service in its own process.
 - **R2.** The bridge declaration is the interface. The bridge program implements that interface. The Segl compiler does not generate Rust for a bridge.
 - **R3.** A bridge MUST check every length and value from outside before passing it on.
-- **R4.** `unsafe` is allowed only in bridge crates, in the compiler runtime library and in the loader `tools/segl-loader`. The runtime uses it only for system calls, start-up and memory. The loader uses it only for system calls and process start. Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
+- **R4.** `unsafe` is allowed only in bridge crates, in the compiler runtime library and in the loader `tools/segl-loader`. The runtime uses it only for system calls, start-up and memory. The loader uses it only for system calls and process start, including the shared sandbox code for the signature helper (`J33`). Every block needs a `// SAFETY:` comment, and the build runs with Clippy's `undocumented_unsafe_blocks` as an error.
 - **R5.** A bridge that contains `unsafe` is listed in `unsafe_bridges`.
 - **R6.** A bridge that is missing for a target is a compile error.
 - **R7.** The secure boot bridge can't change boot keys or turn off verification.
@@ -1669,7 +1662,7 @@ A check comes before the operation it guards. Every check MUST be its own instru
 | Lexing | Yes | The same small task repeated over the source text |
 | Parsing | Yes | Possible with a grammar suited to parallel parsing |
 | Name lookup and simple type checks | Optional | Parallel for each function |
-| SHA-256 of many files | Yes | Each file is independent |
+| SHA3-512 of many files | Yes | Each file is independent |
 | Ownership checking, SIR checks, machine-code generation | No | These stages stay on the CPU in this draft |
 | Signing, sealing, key handling | **Never** | GPU memory isn't protected well enough for secrets |
 
@@ -1696,9 +1689,9 @@ Running Segl programs themselves on a GPU is a different feature and isn't part 
 | `segl build [--target T] [--accel gpu]` | Run stages 1 to 8 |
 | `seglc test` | Run `test` blocks and files in `tests/` |
 | `segl pack` | Create an unsigned `.sbx` with purpose `release` |
-| `segl manifest <file>` | Write out the raw manifest bytes for an external signing tool |
-| `segl sign --key <fpr>` | Test build only. Sign a test container with a listed test key |
-| `segl attach <file> <sig>` | Add a signature made elsewhere |
+| `segl manifest <file>` | Write out the bytes that the OpenPGP part signs (`K17`) for an external signing tool |
+| `segl sign <file> --key <key id> [--state <folder>]` | Test build only. Sign a test container with a listed test key |
+| `segl attach <file> <sig>` | Add one signature entry with both parts (section 9.2) |
 | `segl verify <file> --policy <p> --root-key <k> [--target T]` | Do steps 1, 3, 4, 5, 7 and 8 without starting |
 | `segl verify-source <folder> --container <file> --policy <p> --root-key <k>` | Check the container, then compare an unpacked source tree with the signed `source_hash` |
 | `segl run <file> --policy <p>` | Verify and start |
@@ -1803,12 +1796,11 @@ A PIN or recovery key MUST NOT be accepted as an argument or an environment vari
 - **J8.** A PIN or recovery key MUST NOT be accepted as an argument or an environment variable. Such use is exit code 2.
 - **J9.** Seal and slot commands prompt on the terminal. They do not read a PIN or recovery key from redirected standard input.
 
-Signing by hand with GnuPG:
+The OpenPGP part can be made by hand with GnuPG. `attach` needs a whole entry, so the XMSS part must be joined to it first. In this draft `segl-test sign` makes both.
 
 ```sh
-segl manifest tank_control.sbx > manifest.cbor
-gpg --local-user <fingerprint> --detach-sign --output manifest.sig manifest.cbor
-segl attach tank_control.sbx manifest.sig
+segl-test manifest first_program.sbx > signed.bin
+gpg --local-user <fingerprint> --digest-algo SHA512 --detach-sign --output openpgp.sig signed.bin
 ```
 
 ### 14.6 Build records and packing programs
@@ -1816,20 +1808,20 @@ segl attach tank_control.sbx manifest.sig
 This section is a draft. It uses only the manifest fields and limits of section 9.
 
 ```toml
-format = "segl-build-1"
+format = "segl-build-2"
 name = "First_Program"
 version = "1.0.0"
 target = "linux-x86_64"
-source_hash = "<64 hex digits>"
-program_sha256 = "<64 hex digits>"
-seglc = "0.12.0"
+source_hash = "<128 hex digits>"
+program_sha3_512 = "<128 hex digits>"
+seglc = "0.13.0"
 cranelift = "0.139.1"
 ```
 
 - **J15.** `seglc build` writes the program as `<stem>` in the project folder and a build record as `<stem>.build` next to it. `<stem>` is the name `T17` gives. Neither file is part of the source tree (`N8`). An existing file at either path is replaced only when it looks like an earlier output.
-- **J16.** A build record is ASCII text of at most 4096 bytes. It has exactly the eight lines above, in that order. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-1`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`) and `program_sha256` are 64 lowercase hex digits.
+- **J16.** A build record is ASCII text of at most 4096 bytes. It has exactly the eight lines above, in that order. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-2`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`) and `program_sha3_512` are SHA3-512 digests written as 128 lowercase hex digits.
 - **J17.** `seglc` refuses to build when a file it compiled differs from the source tree it hashes, or when that tree holds a symbolic link, a device or a path that breaks `N4`.
-- **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2, a code from `E1101` to `E1105` and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha256` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
+- **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2, a code from `E1101` to `E1105` and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha3_512` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
 - **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `permissions`, `dependencies`, `unsafe_bridges` and `hardening_off` are empty. A program with `requires`, `use`, `bridge`, `segl.lock`, files under `bridges/` or a profile other than `server` is refused.
 - **J20.** A build record is not signed. It catches mistakes between building and packing. It does not prove that the program was built from the source.
 - **J21.** The release program `segl` does not pack programs. Services are not packed. `segl run` in the release program stays unsupported. Only `segl-test run` starts a program from a container (section 14.7).
@@ -1847,6 +1839,18 @@ This section is a draft for test builds. It changes nothing in sections 9 to 12.
 - **J28.** The allowlist is `write` to descriptor 1 or 2, `mmap` of private anonymous memory that is readable and writable, `mprotect` to no access, `munmap`, `exit_group`, and `execveat` with `AT_EMPTY_PATH` on the one descriptor that holds the program. That descriptor is closed when the program starts. Any other call ends the process.
 - **J29.** Exit codes follow `W10`. When the sandbox ends the process, the loader says so on standard error and exits with 5. This is not a Segl fault. Any other end of the process is also exit code 5.
 - **J30.** A build that carries the ELF note `Segl` of type 1, which `seglc` writes for programs with tasks, channels or a clock, also may call `clone` with exactly the flags for a thread, `futex` with the private wait and wake operations, `clock_gettime` and `clock_nanosleep` on the monotonic clock, `exit`, and `seccomp` to add a filter for all threads. For such a build the process limit is 65. Before `main` starts, the runtime adds a second filter that forbids `clone` and `seccomp`. A build without the note gets only the list in `J28`.
+
+### 14.8 Signature helper and test signer
+
+This section is a draft for test builds (`K28`).
+
+- **J31.** `segl-crypto-helper` verifies ECDSA on brainpoolP512r1 and XMSS-SHAKE256_16_256 with Botan in its own process. It has no code that reads or uses a private key. The caller reads the OpenPGP format and computes the SHA-512 digest.
+- **J32.** One process answers one request. The helper writes `SEGLRDY1` when its sandbox is in place. The request is `SEGLREQ1`, one operation byte (1 ECDSA, 2 XMSS), the message length as a 4-byte little-endian number, the key, the signature and the message, followed by end of input. ECDSA takes a 129-byte point, a 128-byte signature and a 64-byte digest. XMSS takes a 68-byte key, a 2,692-byte signature and at most 262,272 bytes. The answer is exactly `SEGLGOOD` or `SEGLBAD!`, followed by end of output and exit code 0. A missing or replaced helper, a crash, any other answer, or no answer within 10 seconds refuses the signature. The caller MAY remember accepted inputs within one process.
+- **J33.** Before it reads the request, the helper applies the shared code of `tools/segl-loader`: `no_new_privs`, Landlock with no access, limits of 1 GiB of memory, no new processes and no core dumps, only descriptors 0 and 1 open, and a seccomp allowlist. The list is `read` from 0, `write` to 1, private anonymous `mmap` and `mprotect` without execute permission, `munmap`, `brk`, `mremap`, `madvise`, `rt_sigreturn`, `futex`, `getrandom` and `exit_group`. The caller checks that the filter is in place before it sends the request. The helper gets no arguments and only the variable `BOTAN_THREAD_POOL_SIZE=none`. It does not use namespaces.
+- **J34.** Building the test program also builds the helper and the test signer and stores their SHA3-512 digests in the program. The caller reads the file once, compares the digest, copies the same bytes into a sealed `memfd` and starts that copy. It looks next to itself and then in the folder where it was built.
+- **J35.** `segl-test-signer` is a separate test-only program. It signs only with listed test keys. GnuPG makes the OpenPGP part in a temporary home folder, and Botan makes the XMSS part. `segl-test sign` checks `J11` and passes the work to it. `segl-test-signer init <key id> [--state <folder>]` creates the state once. `segl-test-signer sign <key id> container|policy <lowest number> [--state <folder>]` reads the unsigned body and writes one entry. The default folder is `$XDG_STATE_HOME/segl-test` or `~/.local/state/segl-test`.
+- **J36.** The signer holds an exclusive lock on `<name>.lock` for the whole operation. A second signer is refused. `<name>.state` holds the next number and `<name>.witness` holds a second copy, each with the key identifier and a SHA3-512 check value. The signer writes the next number to a new file, flushes it, renames it, flushes the folder and reads it back before it makes the signature. It releases the signature only if it carries the reserved number.
+- **J37.** The signer refuses when the state is missing or damaged, when it is lower than the witness, than `first_number` in the test key list or than a number already used by that key in the container or in an earlier signature file at the same path, and when all 65,536 numbers are used. A refusal is exit code 3.
 
 ---
 
@@ -1891,10 +1895,14 @@ segl-spec/
 ├── rust-toolchain.toml
 ├── tools/
 │   ├── build_record.rs
+│   ├── helper_protocol.rs
+│   ├── pair_format.rs
 │   ├── version.rs
 │   ├── segl-compiler/
 │   ├── segl-container/
+│   ├── segl-crypto-helper/
 │   ├── segl-loader/
+│   ├── segl-test-signer/
 │   └── segl-rt/
 └── tests/
     ├── compile-pass/
@@ -1922,13 +1930,14 @@ segl-spec/
 - **Z5.** Security problems are reported privately to the maintainers' published OpenPGP key.
 - **Z6.** The specification uses semantic versioning. Before 1.0, any version may break compatibility.
 
-### 15.3 State of the repository in 0.12.0
+### 15.3 State of the repository in 0.13.0
 
 - `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 9 in part. `docs/compiler-results.md` records its tests and limits.
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
 - `tools/segl-loader` holds the loader that `segl-test run` uses (section 14.7).
 - `tools/segl-keyholder` holds a test-only simulation of the key holder in section 12.7. `docs/manual/encrypted-disks.md` explains the design.
-- The fixed cipher set (sections 11.6 to 11.9) is not built. `docs/proposals/cipher-migration.md` gives the order of work.
+- `tools/segl-crypto-helper` verifies signatures and `tools/segl-test-signer` makes test signatures (section 14.8). `tests/containers/` holds stored test containers and signatures.
+- Of the fixed cipher set (sections 11.6 to 11.9) only container signatures and SHA3-512 are built, for test builds. `docs/proposals/cipher-migration.md` gives the order of work.
 - `tools/version.rs` holds the Segl version that `seglc` and the container tool both use.
 - `tools/build_record.rs` holds the build record format and source tree hash that both tools use.
 - `rust-toolchain.toml` pins the Rust version that builds the tools.
@@ -2191,29 +2200,29 @@ Start from one valid container signed with a test key, make one change, and run 
 | P-2 | Two signatures from the same key where the threshold is 2 | `L-POLICY` |
 | P-3 | Signing key listed in `revoked` | `L-POLICY` |
 | R-1 | Version lower than the highest seen | `L-ROLLBACK` |
-| Q-1 | Ed25519 signature with policy `hybrid` | `L-POLICY` |
-| Q-2 | Composite signature with a broken Ed25519 part | `L-SIG` |
-| Q-3 | Composite signature with a broken ML-DSA part | `L-SIG` |
+| Q-1 | Policy that still has the withdrawn `crypto` field | `L-POLICY` |
+| Q-2 | Entry with a broken ECDSA part | `L-SIG` |
+| Q-3 | Entry with a broken XMSS part | `L-SIG` |
 | K-1 | Algorithm marked `suspended` in the registry | `L-SIG` |
 | K-2 | Algorithm marked `proposed` in the registry, release loader | `L-SIG` |
 | L-1 | `segl run` with no `--policy` | Exit code 2 |
 | L-2 | Policy file that is not deterministic CBOR | `L-POLICY` |
 | N-5 | Library container that lists a build | `L-MANIFEST` |
 | N-6 | `source_hash` that omits `segl.toml` | `L-MANIFEST` |
-| D-1 | `segl.lock` whose `manifest_sha256` uses uppercase hex | Build refused, `E0701` |
+| D-1 | `segl.lock` whose `manifest_sha3_512` uses uppercase hex | Build refused, `E0701` |
 | F-1 | `segl.toml` with an unknown key | Build refused, exit code 1 |
 
 In addition, change every byte outside the signature section, one at a time. Every changed file MUST be refused. Fuzz the header, CBOR and OpenPGP parsers. They MUST never crash, hang or exceed their memory limits. Each container parser may use at most 16 MiB of memory in fuzz tests.
 
 | ID | Change | Expected |
 |---|---|---|
-| S-4 | Signature that uses SHA-384 while SHA-384 is `proposed` | `L-SIG` |
+| S-4 | Signature that uses SHA-384 | `L-SIG` |
 | L-3 | Linux build that is not a static PIE ELF file | `L-TARGET` |
 | L-4 | Release loader given a software test token | Refused |
 | L-5 | Linux loader with no TPM | Reports rollback protection as unavailable |
 | L-6 | Release container started in Xous hosted mode | Refused |
 | FZ-1 | Fuzz input that would make a parser use more than 16 MiB | Parser stops. The test fails if the limit is exceeded |
-| S-5 | Signature that uses SHA3-256 while SHA3-256 is `proposed` | `L-SIG` |
+| S-5 | Signature that uses SHA3-256 | `L-SIG` |
 | T-1 | Test container in `segl-test` | Accepted |
 | T-2 | Container marked `release`, signed with a test key, in `segl-test` | `L-PURPOSE` |
 | T-3 | Test container in the release program | `L-SIG` |
@@ -2240,6 +2249,32 @@ In addition, change every byte outside the signature section, one at a time. Eve
 | VS-12 | The folder before and after the check | Identical |
 | VS-13 | Unknown host without `--target` | Exit code 2 |
 | VS-14 | Extra `.segl` file in the top folder | `L-SOURCE`, and the file is named |
+
+Tests of format 2 and section 14.8. `tests/containers/base.sbx` is the base container.
+
+| ID | Change | Expected |
+|---|---|---|
+| SG-1 | Entry with only one part | `L-SIG` |
+| SG-2 | Parts from different key pairs | `L-SIG` |
+| SG-3 | Swapped or wrong purpose texts | `L-SIG`, or `L-POLICY` for a policy |
+| SG-4 | One changed bit in each part (`Q-2`, `Q-3`) | `L-SIG` |
+| SG-5 | Wrong parameter set, curve or algorithm | Refused |
+| SG-6 | Container of format 1 | `L-HEADER` with a message |
+| SG-7 | Signature that is too long, too many entries, nonzero filler | `L-SIG` |
+| SG-8 | Header changed after signing | `L-SIG` |
+| SG-9 | Two policy entries share a half | `L-POLICY` |
+| SG-10 | Policy signature with a broken or missing part, or a wrong root key | `L-POLICY` |
+| CH-1 | Helper crashes | Refused |
+| CH-2 | Helper hangs | Refused |
+| CH-3 | Helper returns too much data | Refused |
+| CH-4 | Helper gives a wrong answer | Refused |
+| CH-5 | Helper missing or replaced | Refused |
+| CH-6 | Helper without its sandbox | Refused |
+| XS-1 | Two signers at once | Second refused |
+| XS-2 | Stop between saving the state and releasing the signature | Number not used again |
+| XS-3 | Missing or damaged state | Refused |
+| XS-4 | State older than expected | Refused |
+| XS-5 | Key with no numbers left | Refused |
 
 ### 16.5 Sealed container tests to write first
 
@@ -2391,7 +2426,7 @@ Further questions from the 0.4.0 draft are in `docs/decisions.md`. The licences 
 | How are CatKDF inputs encoded for this set? | Fix the encoding with a cryptographer (`K19`) |
 | How does a Xous device talk to a token? | Confirm USB host support first. Many microcontrollers can only act as a USB device. The alternatives are a smartcard interface or a token chip on the board |
 | Which tokens support brainpoolP512r1 and XMSS? | Check before choosing hardware |
-| Which OpenPGP library should the loader use? | rPGP 0.23.1 does not support brainpoolP512r1. See `docs/proposals/cipher-migration.md` |
+| How should a release loader read OpenPGP? | The test build has its own small parser (`S6`). Have it reviewed or choose a library. See `docs/proposals/cipher-migration.md` |
 | Will the project meet Codeberg's rule on AI-generated code? | Decide how the code will be written before choosing the host |
 | Final name? | Search for existing projects and trademarks before choosing |
 

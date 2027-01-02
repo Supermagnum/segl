@@ -3,14 +3,12 @@ use crate::cbor::{encode_array_header, encode_bytes, encode_map_header, encode_t
 pub fn encode_policy(
     purpose: &str,
     version: u64,
-    crypto: &str,
-    keys: &[(String, Vec<u8>)],
+    keys: &[(String, crate::format::Pair)],
     rules: &[(String, Vec<String>, u64)],
     revoked: &[Vec<u8>],
 ) -> Vec<u8> {
     let mut pairs = vec![
-        text_pair("crypto", crypto),
-        text_pair("format", "segl-policy-1"),
+        text_pair("format", "segl-policy-2"),
         (text_key("keys"), {
             let mut sorted = keys.to_vec();
             sorted.sort_by(|a, b| text_key(&a.0).cmp(&text_key(&b.0)));
@@ -18,7 +16,11 @@ pub fn encode_policy(
             encode_map_header(&mut v, sorted.len() as u64);
             for (id, raw) in sorted {
                 v.extend_from_slice(&text_key(&id));
-                encode_bytes(&mut v, &raw);
+                encode_map_header(&mut v, 2);
+                v.extend_from_slice(&text_key("xmss"));
+                encode_bytes(&mut v, &raw.xmss);
+                v.extend_from_slice(&text_key("openpgp"));
+                encode_bytes(&mut v, &raw.pgp);
             }
             v
         }),

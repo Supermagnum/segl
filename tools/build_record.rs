@@ -1,13 +1,13 @@
 // The build record (section 14.6) and the source tree hash (N6, N8).
 // `seglc` and the container tool both include this file.
 
-use sha2::{Digest, Sha256};
+use sha3::{Digest, Sha3_512};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
 
-pub const FORMAT: &str = "segl-build-1";
+pub const FORMAT: &str = "segl-build-2";
 pub const MAX_RECORD: u64 = 4096;
 const KEYS: [&str; 8] = [
     "format",
@@ -15,7 +15,7 @@ const KEYS: [&str; 8] = [
     "version",
     "target",
     "source_hash",
-    "program_sha256",
+    "program_sha3_512",
     "seglc",
     "cranelift",
 ];
@@ -26,7 +26,7 @@ pub struct Record {
     pub version: String,
     pub target: String,
     pub source_hash: String,
-    pub program_sha256: String,
+    pub program_sha3_512: String,
     pub seglc: String,
     pub cranelift: String,
 }
@@ -35,9 +35,9 @@ pub fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-pub fn sha256(b: &[u8]) -> [u8; 32] {
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&Sha256::digest(b));
+pub fn sha3_512(b: &[u8]) -> [u8; 64] {
+    let mut out = [0u8; 64];
+    out.copy_from_slice(&Sha3_512::digest(b));
     out
 }
 
@@ -53,7 +53,7 @@ fn semver(v: &str) -> bool {
 }
 
 fn digest(v: &str) -> bool {
-    v.len() == 64 && v.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    v.len() == 128 && v.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 impl Record {
@@ -64,7 +64,7 @@ impl Record {
             &self.version,
             &self.target,
             &self.source_hash,
-            &self.program_sha256,
+            &self.program_sha3_512,
             &self.seglc,
             &self.cranelift,
         ]
@@ -86,7 +86,7 @@ impl Record {
                 "linux-x86_64" | "linux-arm64" | "linux-rv64"
             ),
             digest(&self.source_hash),
-            digest(&self.program_sha256),
+            digest(&self.program_sha3_512),
             semver(&self.seglc),
             semver(&self.cranelift),
         ];
@@ -137,7 +137,7 @@ impl Record {
             version: v[2].clone(),
             target: v[3].clone(),
             source_hash: v[4].clone(),
-            program_sha256: v[5].clone(),
+            program_sha3_512: v[5].clone(),
             seglc: v[6].clone(),
             cranelift: v[7].clone(),
         };
@@ -239,15 +239,15 @@ fn head(out: &mut Vec<u8>, major: u8, n: u64) {
 }
 
 /// `source_hash` as `N6` defines it. `BTreeMap` keeps the byte order of the paths.
-pub fn tree_hash(t: &Tree) -> [u8; 32] {
+pub fn tree_hash(t: &Tree) -> [u8; 64] {
     let mut out = Vec::new();
     head(&mut out, 4, t.len() as u64);
     for (p, b) in t {
         head(&mut out, 4, 2);
         head(&mut out, 3, p.len() as u64);
         out.extend(p.as_bytes());
-        head(&mut out, 2, 32);
-        out.extend(sha256(b));
+        head(&mut out, 2, 64);
+        out.extend(sha3_512(b));
     }
-    sha256(&out)
+    sha3_512(&out)
 }

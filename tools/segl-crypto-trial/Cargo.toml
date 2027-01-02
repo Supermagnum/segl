@@ -1,6 +1,6 @@
 [package]
 name = "segl-crypto-trial"
-version = "0.12.0"
+version = "0.13.0"
 edition = "2021"
 publish = false
 description = "Trial of Sequoia and Botan for the fixed cipher set. Not part of any release."

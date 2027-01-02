@@ -1,0 +1,12 @@
+[package]
+name = "segl-crypto-helper"
+version = "0.13.0"
+edition = "2021"
+publish = false
+description = "Verifies one signature per process with Botan, inside a sandbox. Never sees a private key."
+license = "GPL-3.0-or-later"
+
+[dependencies]
+botan = { version = "=0.14.1", features = ["vendored"] }
+botan-sys = { version = "=1.20261104.0", features = ["vendored"] }
+segl-loader = { path = "../segl-loader" }

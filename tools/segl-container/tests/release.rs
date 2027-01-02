@@ -135,3 +135,36 @@ fn k5_answers_of_0_13_are_in_the_registry() {
     assert!(registry_entry("AES-OpenPGP").contains("cipher_set = \"openpgp-only\""));
     assert!(registry_entry("Camellia-256-XTS").contains("cryptographer"));
 }
+
+#[test]
+fn release_refuses_format_2_signatures_and_format_1() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests");
+    let read = |n: &str| fs::read(root.join(n)).unwrap();
+    let registry = segl_container::Registry::embedded().unwrap();
+    let run = |c: &[u8]| {
+        segl_container::verify::verify(segl_container::verify::VerifyInput {
+            container: c,
+            policy: &read("keys/test-policy.cbor"),
+            policy_sig: &read("keys/test-policy.cbor.sig"),
+            root_key: &read("keys/test-a.pair"),
+            target: None,
+            kind: BuildKind::Release,
+            registry: &registry,
+        })
+    };
+    assert_eq!(run(&read("containers/base.sbx")), Err(segl_container::Error::Sig));
+    assert_eq!(run(&read("containers/format1.sbx")), Err(segl_container::Error::OldFormat));
+}
+
+#[test]
+fn sha3_512_known_answer_and_nesting_limit() {
+    // FIPS 202 example for the message "abc".
+    assert_eq!(
+        segl_container::armor::hex_upper(&segl_container::sha3_512(b"abc")),
+        "B751850B1A57168A5693CD924B6B096E08F621827444F70D884F5D0240D2712E10E116E9192AF3C91A7EC57647E3934057340B4CF408D5A56592F8274EEC53F0",
+    );
+    let mut deep = vec![0xa1, 0x61, b'a'];
+    deep.extend(vec![0x81; 100_000]);
+    deep.push(0);
+    assert!(segl_container::cbor::Decoder::new(&deep).map_start().is_err());
+}

@@ -1,7 +1,7 @@
 #![cfg(feature = "test-signing")]
 
-use segl_container::keys::parse_test_keys;
-use segl_container::openpgp::{load_secret_key, sign_detached};
+mod common;
+use common::*;
 use segl_container::pack::pack_project;
 use segl_container::policy_encode::encode_policy;
 use segl_container::registry::BuildKind;
@@ -19,11 +19,6 @@ fn gpg_signs_test_manifest() {
     if gpg.is_err() || !gpg.unwrap().status.success() {
         panic!("gpg is not installed");
     }
-    let _ = Command::new(env!("CARGO_BIN_EXE_segl-test"))
-        .args(["keys", "create"])
-        .status()
-        .unwrap();
-
     let dir = std::env::temp_dir().join(format!("segl-gpg-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
@@ -48,6 +43,7 @@ fn gpg_signs_test_manifest() {
         .output()
         .unwrap();
     assert!(manifest.status.success());
+    assert!(manifest.stdout.starts_with(b"segl-container-2 ecdsa\0SEGLBOX1"));
     fs::write(&manifest_path, &manifest.stdout).unwrap();
 
     let secret = root().join("tests/keys/test-a.sec.asc");
@@ -85,6 +81,17 @@ fn gpg_signs_test_manifest() {
         String::from_utf8_lossy(&sign.stderr)
     );
 
+    // The fresh OpenPGP part from GnuPG, with the stored XMSS part.
+    let (m, p) = parts(&fs::read(&packed).unwrap());
+    let mut e = entry("test-a", &m, &p);
+    // GnuPG also accepts the stored part that the test signer's path made.
+    let kept = dir.join("kept.sig");
+    fs::write(&kept, &e.pgp).unwrap();
+    let v = Command::new("gpg").env("GNUPGHOME", &home).args(["--batch", "--verify"]).arg(&kept).arg(&manifest_path).output().unwrap();
+    assert!(v.status.success(), "{}", String::from_utf8_lossy(&v.stderr));
+    e.pgp = fs::read(&sig_path).unwrap();
+    fs::write(&sig_path, e.encode()).unwrap();
+
     let attach = Command::new(env!("CARGO_BIN_EXE_segl-test"))
         .args(["attach", packed.to_str().unwrap(), sig_path.to_str().unwrap()])
         .output()
@@ -95,24 +102,17 @@ fn gpg_signs_test_manifest() {
         String::from_utf8_lossy(&attach.stderr)
     );
 
-    let list = parse_test_keys(&fs::read_to_string(root().join("tests/keys/test-keys.toml")).unwrap()).unwrap();
-    let key = list.iter().find(|k| k.id == "test-a").unwrap();
-    let pub_bytes = fs::read(root().join("tests/keys").join(&key.public)).unwrap();
-    let secret_key = load_secret_key(&fs::read(root().join("tests/keys").join(&key.secret)).unwrap()).unwrap();
-    let mut raw = Vec::new();
-    let parsed = segl_container::openpgp::load_public_key(&pub_bytes).unwrap();
-    pgp::ser::Serialize::to_writer(&parsed, &mut raw).unwrap();
+    let key = test_key("test-a");
     let policy = encode_policy(
         "test",
         1,
-        "classical",
-        &[("k1".into(), raw)],
+        &[("k1".into(), pair("test-a"))],
         &[("Step_Counter".into(), vec!["k1".into()], 1)],
         &[],
     );
     let policy_path = dir.join("policy.cbor");
     fs::write(&policy_path, &policy).unwrap();
-    fs::write(dir.join("policy.cbor.sig"), sign_detached(&secret_key, &policy).unwrap()).unwrap();
+    fs::write(dir.join("policy.cbor.sig"), policy_sig("test-a", &policy)).unwrap();
 
     let verify = Command::new(env!("CARGO_BIN_EXE_segl-test"))
         .args([
@@ -150,5 +150,39 @@ fn gpg_signs_test_manifest() {
     let err = String::from_utf8_lossy(&refused.stderr);
     assert!(err.contains("L-SIG"));
 
+    let _ = Command::new("gpgconf").env("GNUPGHOME", &home).args(["--kill", "all"]).status();
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// `segl-test sign` hands the work to the separate signer.
+#[test]
+fn live_signing_through_segl_test() {
+    let dir = std::env::temp_dir().join(format!("segl-live-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("c.sbx");
+    let (m, p) = parts(&stored("base.sbx"));
+    fs::write(&f, segl_container::container::assemble(&m, &[], &p).unwrap()).unwrap();
+    let id = test_key("test-b").key_id;
+    let run = |a: &[&str]| Command::new(env!("CARGO_BIN_EXE_segl-test")).args(a).output().unwrap();
+    let c = f.to_str().unwrap();
+    let none = dir.join("none");
+    assert_eq!(run(&["sign", c, "--key", &id, "--state", none.to_str().unwrap()]).status.code(), Some(3));
+    let st = state_dir();
+    let o = run(&["sign", c, "--key", &id, "--state", st.to_str().unwrap()]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(run(&["attach", c, &format!("{c}.sig")]).status.success());
+    let policy = encode_policy("test", 1, &[("b".into(), pair("test-b"))], &[("Step_Counter".into(), vec!["b".into()], 1)], &[]);
+    let r = segl_container::verify::verify(segl_container::verify::VerifyInput {
+        container: &fs::read(&f).unwrap(),
+        policy: &policy,
+        policy_sig: &policy_sig("test-a", &policy),
+        root_key: &key_file("test-a.pair"),
+        target: None,
+        kind: BuildKind::Test,
+        registry: &segl_container::Registry::embedded().unwrap(),
+    });
+    assert!(r.is_ok(), "{r:?}");
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&st);
 }

@@ -329,3 +329,34 @@ fn run12_task_calls_need_the_note_and_stay_limited() {
         }
     });
 }
+
+#[test]
+fn helper_sandbox_forbids_files_network_and_processes() {
+    let t = |n, a| sys::confined_try(None, n, a);
+    assert_eq!(t(12, [0; 4]), 0, "brk is allowed");
+    for (n, a) in [
+        (2, [0; 4]),             // open
+        (257, [0; 4]),           // openat
+        (41, [2, 1, 0, 0]),      // socket
+        (56, [17, 0, 0, 0]),     // clone
+        (57, [0; 4]),            // fork
+        (59, [0; 4]),            // execve
+        (101, [0; 4]),           // ptrace
+        (62, [0; 4]),            // kill
+        (1, [2, 0, 0, 0]),       // write elsewhere
+        (0, [200, 0, 0, 0]),     // read elsewhere
+        (9, [0, 4096, 7, 0x22]), // executable memory
+        (10, [0, 4096, 5, 0]),   // executable memory
+    ] {
+        assert_eq!(t(n, a) & 0x7f, 31, "call {n}");
+    }
+    for l in [
+        Layer::Limits,
+        Layer::Descriptors,
+        Layer::NoNewPrivs,
+        Layer::Landlock,
+    ] {
+        assert_eq!(sys::confined_try(Some(l), 12, [0; 4]) >> 8, 100, "{l:?}");
+    }
+    assert!(!crate::helper_is_confined(std::process::id()));
+}

@@ -10,7 +10,8 @@ use crate::error::{Error, Result};
 use crate::manifest::parse_manifest;
 use crate::pack::manifest_bytes;
 use crate::registry::{BuildKind, Registry};
-use crate::verify::{read_file, verify, VerifyInput};
+use crate::format::{MAX_ENTRY, PAIR_FILE};
+use crate::verify::{read_file, read_limited, verify, VerifyInput};
 
 fn refused(e: Error) -> Refusal {
     Refusal::Verify { text: e.to_string(), exit: e.exit_code() }
@@ -90,9 +91,9 @@ pub fn command(args: &[String]) -> i32 {
     let r = (|| {
         let (file, policy, root) = parse(args).map_err(refused)?;
         let container = read_file(Path::new(file)).map_err(refused)?;
-        let p = read_file(Path::new(policy)).map_err(refused)?;
-        let sig = read_file(Path::new(&format!("{policy}.sig"))).map_err(|_| refused(Error::Policy))?;
-        let k = read_file(Path::new(root)).map_err(refused)?;
+        let p = read_limited(Path::new(policy), crate::MAX_POLICY).map_err(refused)?;
+        let sig = read_limited(Path::new(&format!("{policy}.sig")), MAX_ENTRY).map_err(|_| refused(Error::Policy))?;
+        let k = read_limited(Path::new(root), PAIR_FILE).map_err(refused)?;
         let registry = Registry::embedded().map_err(refused)?;
         load_bytes(
             VerifyInput { container: &container, policy: &p, policy_sig: &sig, root_key: &k, target: None, kind: BuildKind::Test, registry: &registry },

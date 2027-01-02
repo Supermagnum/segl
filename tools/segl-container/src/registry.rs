@@ -17,6 +17,7 @@ pub enum AlgStatus {
 #[derive(Clone, Debug)]
 pub struct Registry {
     entries: Vec<(String, AlgStatus)>,
+    sets: Vec<(String, String)>,
 }
 
 impl Registry {
@@ -28,6 +29,7 @@ impl Registry {
         let mut entries = Vec::new();
         let mut current_id: Option<String> = None;
         let mut test_only: Vec<String> = Vec::new();
+        let mut sets = Vec::new();
         for raw in text.lines() {
             let line = raw.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -45,6 +47,7 @@ impl Registry {
                 let id = current_id.clone().ok_or_else(|| {
                     Error::Internal("registry cipher_set without id".to_string())
                 })?;
+                sets.push((id.clone(), unquote(rest)?));
                 match unquote(rest)?.as_str() {
                     "member" | "openpgp-only" | "outside" => {}
                     "only for existing tests" => test_only.push(id),
@@ -82,28 +85,15 @@ impl Registry {
                 "registry entry only for existing tests cannot be active".to_string(),
             ));
         }
-        Ok(Self { entries })
+        Ok(Self { entries, sets })
+    }
+
+    pub fn cipher_set(&self, id: &str) -> Option<&str> {
+        self.sets.iter().find(|(name, _)| name == id).map(|(_, s)| s.as_str())
     }
 
     pub fn status(&self, id: &str) -> Option<&AlgStatus> {
         self.entries.iter().find(|(name, _)| name == id).map(|(_, s)| s)
-    }
-
-    #[cfg(test)]
-    pub fn with_active(ids: &[&str]) -> Self {
-        Self {
-            entries: ids
-                .iter()
-                .map(|id| ((*id).to_string(), AlgStatus::Active))
-                .collect(),
-        }
-    }
-
-    #[cfg(test)]
-    pub fn with_status(id: &str, status: AlgStatus) -> Self {
-        Self {
-            entries: vec![(id.to_string(), status)],
-        }
     }
 }
 
@@ -113,16 +103,5 @@ fn unquote(value: &str) -> Result<String> {
         Ok(value[1..value.len() - 1].to_string())
     } else {
         Err(Error::Internal("registry value is not quoted".to_string()))
-    }
-}
-
-pub fn hash_id(name: &str) -> Option<&'static str> {
-    match name {
-        "sha256" | "SHA-256" => Some("SHA-256"),
-        "sha512" | "SHA-512" => Some("SHA-512"),
-        "sha384" | "SHA-384" => Some("SHA-384"),
-        "sha3-256" | "SHA3-256" => Some("SHA3-256"),
-        "sha3-512" | "SHA3-512" => Some("SHA3-512"),
-        _ => None,
     }
 }

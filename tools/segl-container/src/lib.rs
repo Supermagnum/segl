@@ -7,8 +7,11 @@ pub mod cbor;
 pub mod cli;
 pub mod container;
 pub mod error;
+#[path = "../../pair_format.rs"]
+pub mod format;
+#[cfg(feature = "test-signing")]
+pub mod helper;
 pub mod keys;
-pub mod keys_create;
 #[cfg(feature = "test-signing")]
 pub mod load;
 pub mod manifest;
@@ -28,6 +31,11 @@ pub use registry::{BuildKind, Registry};
 
 include!("../../version.rs");
 pub const MAX_MANIFEST: usize = 262_144;
-pub const MAX_SIGS: usize = 262_144;
+/// Fixed, so that the whole header can be signed (`K17`).
+pub const SIGS_LEN: usize = 32_768;
 pub const MAX_POLICY: usize = 262_144;
 pub const MAX_SIG_COUNT: u32 = 8;
+
+pub fn sha3_512(b: &[u8]) -> [u8; 64] {
+    format::sha3_512(&[b])
+}

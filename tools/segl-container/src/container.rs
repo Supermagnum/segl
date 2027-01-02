@@ -1,5 +1,6 @@
 use crate::error::{Error, Result};
-use crate::{MAX_MANIFEST, MAX_SIGS};
+use crate::format::Entry;
+use crate::{MAX_MANIFEST, SIGS_LEN};
 
 #[derive(Clone, Debug)]
 pub struct Header {
@@ -9,11 +10,6 @@ pub struct Header {
     pub sigs_len: u64,
     pub payload_off: u64,
     pub payload_len: u64,
-}
-
-#[derive(Clone, Debug)]
-pub struct SignatureBlob {
-    pub bytes: Vec<u8>,
 }
 
 pub fn parse_header(data: &[u8]) -> Result<Header> {
@@ -26,7 +22,10 @@ pub fn parse_header(data: &[u8]) -> Result<Header> {
     let major = u16::from_le_bytes([data[8], data[9]]);
     let minor = u16::from_le_bytes([data[10], data[11]]);
     let flags = u32::from_le_bytes(data[12..16].try_into().map_err(|_| Error::Header)?);
-    if major != 1 || minor != 0 || flags != 0 {
+    if major == 1 {
+        return Err(Error::OldFormat);
+    }
+    if major != 2 || minor != 0 || flags != 0 {
         return Err(Error::Header);
     }
     let manifest_off = read_u64(data, 16)?;
@@ -41,7 +40,7 @@ pub fn parse_header(data: &[u8]) -> Result<Header> {
     if manifest_len == 0 || manifest_len > MAX_MANIFEST as u64 {
         return Err(Error::Header);
     }
-    if sigs_len > MAX_SIGS as u64 {
+    if sigs_len != SIGS_LEN as u64 {
         return Err(Error::Header);
     }
     let manifest_end = manifest_off.checked_add(manifest_len).ok_or(Error::Header)?;
@@ -75,34 +74,36 @@ pub fn parse_header(data: &[u8]) -> Result<Header> {
     })
 }
 
-pub fn parse_signatures(data: &[u8], header: &Header) -> Result<Vec<SignatureBlob>> {
+fn section<'a>(data: &'a [u8], header: &Header) -> Result<(u32, &'a [u8])> {
     let start = header.sigs_off as usize;
     let end = start + header.sigs_len as usize;
     let section = data.get(start..end).ok_or(Error::Header)?;
-    if section.len() < 4 {
+    let (count, rest) = section.split_at_checked(4).ok_or(Error::Sig)?;
+    let count = u32::from_le_bytes(count.try_into().map_err(|_| Error::Sig)?);
+    if count > crate::MAX_SIG_COUNT {
         return Err(Error::Sig);
     }
-    let count = u32::from_le_bytes(section[0..4].try_into().map_err(|_| Error::Sig)?);
-    if count == 0 || count > crate::MAX_SIG_COUNT {
-        return Err(Error::Sig);
-    }
-    let mut pos = 4usize;
+    Ok((count, rest))
+}
+
+/// Reads the entries. An unsigned container gives an empty list.
+pub fn read_entries(data: &[u8], header: &Header) -> Result<Vec<Entry>> {
+    let (count, mut rest) = section(data, header)?;
     let mut out = Vec::new();
     for _ in 0..count {
-        if pos.checked_add(4).ok_or(Error::Sig)? > section.len() {
-            return Err(Error::Sig);
-        }
-        let len = u32::from_le_bytes(section[pos..pos + 4].try_into().map_err(|_| Error::Sig)?) as usize;
-        pos += 4;
-        if len == 0 || pos.checked_add(len).ok_or(Error::Sig)? > section.len() {
-            return Err(Error::Sig);
-        }
-        out.push(SignatureBlob {
-            bytes: section[pos..pos + len].to_vec(),
-        });
-        pos += len;
+        let (e, r) = Entry::read(rest).ok_or(Error::Sig)?;
+        out.push(e);
+        rest = r;
     }
-    if pos != section.len() {
+    if rest.iter().any(|b| *b != 0) {
+        return Err(Error::Sig);
+    }
+    Ok(out)
+}
+
+pub fn parse_signatures(data: &[u8], header: &Header) -> Result<Vec<Entry>> {
+    let out = read_entries(data, header)?;
+    if out.is_empty() {
         return Err(Error::Sig);
     }
     Ok(out)
@@ -110,15 +111,18 @@ pub fn parse_signatures(data: &[u8], header: &Header) -> Result<Vec<SignatureBlo
 
 pub fn write_header(
     manifest_len: u64,
-    sigs_len: u64,
     payload_len: u64,
 ) -> Result<Vec<u8>> {
+    if manifest_len == 0 || manifest_len > MAX_MANIFEST as u64 {
+        return Err(Error::Header);
+    }
+    let sigs_len = SIGS_LEN as u64;
     let manifest_off = 64u64;
     let sigs_off = manifest_off + manifest_len;
     let payload_off = align4096(sigs_off + sigs_len).ok_or(Error::Header)?;
     let mut out = vec![0u8; 64];
     out[0..8].copy_from_slice(b"SEGLBOX1");
-    out[8..10].copy_from_slice(&1u16.to_le_bytes());
+    out[8..10].copy_from_slice(&2u16.to_le_bytes());
     out[10..12].copy_from_slice(&0u16.to_le_bytes());
     out[16..24].copy_from_slice(&manifest_off.to_le_bytes());
     out[24..32].copy_from_slice(&manifest_len.to_le_bytes());
@@ -138,12 +142,28 @@ fn read_u64(data: &[u8], off: usize) -> Result<u64> {
     Ok(u64::from_le_bytes(slice.try_into().map_err(|_| Error::Header)?))
 }
 
-pub fn encode_signatures(sigs: &[Vec<u8>]) -> Vec<u8> {
-    let mut out = Vec::new();
-    out.extend_from_slice(&(sigs.len() as u32).to_le_bytes());
-    for sig in sigs {
-        out.extend_from_slice(&(sig.len() as u32).to_le_bytes());
-        out.extend_from_slice(sig);
+/// Header and manifest, the part both signatures cover after the purpose text (`K17`).
+pub fn signed_body(manifest: &[u8], payload_len: u64) -> Result<Vec<u8>> {
+    let mut out = write_header(manifest.len() as u64, payload_len)?;
+    out.extend_from_slice(manifest);
+    Ok(out)
+}
+
+pub fn assemble(manifest: &[u8], entries: &[Entry], payload: &[u8]) -> Result<Vec<u8>> {
+    if entries.len() > crate::MAX_SIG_COUNT as usize {
+        return Err(Error::Sig);
     }
-    out
+    let mut out = signed_body(manifest, payload.len() as u64)?;
+    let start = out.len();
+    out.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for e in entries {
+        out.extend_from_slice(&e.encode());
+    }
+    if out.len() - start > SIGS_LEN {
+        return Err(Error::Sig);
+    }
+    let off = align4096((start + SIGS_LEN) as u64).ok_or(Error::Header)?;
+    out.resize(off as usize, 0);
+    out.extend_from_slice(payload);
+    Ok(out)
 }

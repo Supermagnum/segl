@@ -2,7 +2,6 @@
 
 use segl_container::container::parse_header;
 use segl_container::keys::parse_test_keys;
-use segl_container::openpgp::{load_public_key, load_secret_key, sign_detached};
 use segl_container::pack::pack_project;
 use segl_container::policy_encode::encode_policy;
 use segl_container::registry::BuildKind;
@@ -14,7 +13,6 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -24,17 +22,26 @@ fn keys_dir() -> PathBuf {
     root().join("tests/keys")
 }
 
-fn ensure_keys() {
-    static ONCE: OnceLock<()> = OnceLock::new();
-    ONCE.get_or_init(|| {
-        let status = Command::new(env!("CARGO_BIN_EXE_segl-test"))
-            .args(["keys", "create"])
-            .status()
-            .expect("keys create");
-        assert!(status.success());
-    });
-}
+mod common;
+use common::*;
+use segl_container::format::{Entry, Pair};
 
+fn load_secret_key(b: &[u8]) -> String {
+    String::from_utf8(b.to_vec()).unwrap()
+}
+fn sign_detached(k: &str, policy: &[u8]) -> Vec<u8> {
+    policy_sig(k, policy)
+}
+fn sign_c(k: &str, original: &[u8], manifest: &[u8]) -> Entry {
+    entry(k, manifest, &parts(original).1)
+}
+fn rebuild_c(original: &[u8], manifest: &[u8], sigs: &[Entry]) -> Vec<u8> {
+    segl_container::container::assemble(manifest, sigs, &parts(original).1).unwrap()
+}
+fn ensure_keys() {}
+fn public_raw(b: &[u8]) -> Pair {
+    Pair::from_file(b).unwrap()
+}
 fn listed() -> segl_container::keys::TestKey {
     ensure_keys();
     let text = fs::read_to_string(keys_dir().join("test-keys.toml")).unwrap();
@@ -60,12 +67,6 @@ fn temp_dir(name: &str) -> PathBuf {
     dir
 }
 
-fn public_raw(armored: &[u8]) -> Vec<u8> {
-    let key = load_public_key(armored).unwrap();
-    let mut out = Vec::new();
-    pgp::ser::Serialize::to_writer(&key, &mut out).unwrap();
-    out
-}
 
 struct Fixture {
     dir: PathBuf,
@@ -90,26 +91,25 @@ fn make_fixture_with(name: &str, with_assets: bool) -> Fixture {
     }
     let packed = pack_project(&dir, BuildKind::Test).unwrap();
     let key = listed();
-    let secret = load_secret_key(&fs::read(keys_dir().join(&key.secret)).unwrap()).unwrap();
+    let secret = load_secret_key(key.id.as_bytes());
     let data = fs::read(&packed).unwrap();
     let header = parse_header(&data).unwrap();
     let manifest =
         data[header.manifest_off as usize..(header.manifest_off + header.manifest_len) as usize].to_vec();
-    let sig = sign_detached(&secret, &manifest).unwrap();
+    let sig = sign_c(&secret, &data, &manifest);
     let signed = attach_raw(&data, &manifest, &[sig]);
     fs::write(&packed, signed).unwrap();
     let pub_bytes = fs::read(keys_dir().join(&key.public)).unwrap();
     let policy_bytes = encode_policy(
         "test",
         1,
-        "classical",
         &[("k1".into(), public_raw(&pub_bytes))],
         &[("Step_Counter".into(), vec!["k1".into()], 1)],
         &[],
     );
     let policy = dir.join("policy.cbor");
     fs::write(&policy, &policy_bytes).unwrap();
-    let policy_sig = sign_detached(&secret, &policy_bytes).unwrap();
+    let policy_sig = sign_detached(&secret, &policy_bytes);
     fs::write(dir.join("policy.cbor.sig"), policy_sig).unwrap();
     Fixture {
         dir: dir.clone(),
@@ -119,21 +119,8 @@ fn make_fixture_with(name: &str, with_assets: bool) -> Fixture {
     }
 }
 
-fn attach_raw(original: &[u8], manifest: &[u8], sigs: &[Vec<u8>]) -> Vec<u8> {
-    let header = parse_header(original).unwrap();
-    let payload = &original[header.payload_off as usize..];
-    let encoded = segl_container::container::encode_signatures(sigs);
-    let new_header =
-        segl_container::container::write_header(manifest.len() as u64, encoded.len() as u64, payload.len() as u64)
-            .unwrap();
-    let payload_off =
-        segl_container::container::align4096(64 + manifest.len() as u64 + encoded.len() as u64).unwrap();
-    let mut out = new_header;
-    out.extend_from_slice(manifest);
-    out.extend_from_slice(&encoded);
-    out.resize(payload_off as usize, 0);
-    out.extend_from_slice(payload);
-    out
+fn attach_raw(o: &[u8], m: &[u8], s: &[Entry]) -> Vec<u8> {
+    rebuild_c(o, m, s)
 }
 
 fn check_source(fx: &Fixture, kind: BuildKind) -> Result<String, Error> {
