@@ -109,6 +109,7 @@ fn list(d: &Path) -> Vec<PathBuf> {
 fn stored_tests_agree_in_every_order() {
     let mut files = list(&root().join("tests/run"));
     files.extend(list(&root().join("tests/projects")));
+    files.push(root().join("examples/two_tasks"));
     let mut seen = 0;
     for f in files {
         let Ok(p) = lower_path(&f) else { continue };

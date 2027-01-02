@@ -106,6 +106,18 @@ echo '-- changed' >> "$dir/first_program.segl"
 
 The result is `L-SOURCE` and exit code 3. The release program `segl` refuses this test container with `L-SIG`.
 
+## A program with two tasks
+
+`examples/two_tasks` has two tasks. `Producer` sends the numbers 1 to 10 into the channel `Numbers`. `Squarer` receives them and sends their squares into `Squares`. `main` adds the squares and waits for each one with `select`.
+
+```sh
+"$seglc" test examples/two_tasks
+```
+
+Each `test` block runs in the place of `main`, with both tasks started again (`P29`). The interpreter runs the tasks in one fixed order.
+
+You can build, pack and sign a copy of this folder as in steps 2 to 5. The stored test policy allows only the name `First_Program`, so `verify` and `run` refuse this container with `L-POLICY`. `RUN-11` and `RUN-13` in `tools/segl-compiler/tests/loader.rs` start programs with tasks and channels in the sandbox.
+
 ## What this does not do
 
 - Only `segl-test run` starts a program, and only a test program without permissions, dependencies or bridges. The release program `segl` has no `run`. Nobody independent has reviewed the sandbox. [The sandbox description](proposals/linux-sandbox.md) lists its limits.

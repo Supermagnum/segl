@@ -1,12 +1,12 @@
 # Compiler test results
 
-Results for `seglc` and specification 0.10.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
+Results for `seglc` and specification 0.11.0 (draft), recorded on 2 January 2027. An AI tool ran these tests.
 
 ## Versions
 
 | Part | Version |
 |---|---|
-| `seglc` | 0.10.0 |
+| `seglc` | 0.11.0 |
 | `rustc` and `cargo` | 1.101.0, pinned in `rust-toolchain.toml` |
 | Machine-code generator | Cranelift 0.139.1 |
 | Linker for Segl programs | GNU ld 2.42, found as `ld` in `PATH` |
@@ -57,6 +57,7 @@ All 110 Rust tests passed. None was ignored.
 |---|---|---|
 | `examples/first_program` | 2 passed | 2 passed |
 | `examples/step_counter` | 3 passed | 3 passed |
+| `examples/two_tasks` | 2 passed | 2 passed |
 | `examples/porting/c/sum_list` | 1 passed | 1 passed |
 | `examples/porting/cmake/clamp` | 1 passed | 1 passed |
 | `examples/porting/cpp/level_box` | 2 passed | 2 passed |
@@ -69,7 +70,7 @@ All 110 Rust tests passed. None was ignored.
 | `examples/porting/opencv/grey_image` | 1 passed | 1 passed |
 | `examples/porting/python/clamp` | 1 passed | 1 passed |
 
-No example needs an unsupported feature. `examples/first_program` is a program. The others are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
+No example needs an unsupported feature. `examples/first_program` and `examples/two_tasks` are programs. The others are libraries, so `seglc build` does not build them. The compiler tests link their `test` blocks as native code.
 
 ## Programs in test containers
 
@@ -148,7 +149,7 @@ These give `not supported yet` with a position and exit code 1.
 - A second, separate check in `src/recheck.rs` runs after the ownership checker and stops with an internal error. The ownership checker also checks unreachable code. The interpreter counts allocations.
 - The ownership checker has only been tested with the stored tests. It has had no independent review. `docs/ownership-review.md` lists where each rule is enforced and the known weaknesses.
 - `seglc` refuses more than 1000 copies of generics, copies nested more than 32 deep and a copied type with more than 10000 parts (`V128`).
-- `tools/segl-compiler/tests/tasks.rs` runs each stored test with tasks, channels or a clock in six fixed orders in the interpreter and five times as machine code, with a limit of 10 seconds per run. This does not prove that there are no race conditions.
+- `tools/segl-compiler/tests/tasks.rs` runs each stored test and example with tasks, channels or a clock in six fixed orders in the interpreter and five times as machine code, with a limit of 10 seconds per run. This does not prove that there are no race conditions.
 - In native programs with tasks, memory held by stopped tasks is left to the operating system and leaks are not counted. The interpreter counts them.
 - `priority` is checked and otherwise ignored. The interpreter's clock moves only when every task waits, so a busy loop on `Instant.now()` never ends there. The interpreter does not apply the `stack` size.
 - `seglc` accepts at most 64 tasks, 1 GiB of task stacks, a channel capacity of 65536 and 16 MiB for all channels. In native code all channels share one lock.

@@ -143,6 +143,7 @@ fn projects_and_examples_agree() {
     let mut dirs = list(&root().join("tests/projects"));
     dirs.push(root().join("examples/step_counter"));
     dirs.push(root().join("examples/first_program"));
+    dirs.push(root().join("examples/two_tasks"));
     for lang in list(&root().join("examples/porting")) {
         if lang.is_dir() {
             dirs.extend(

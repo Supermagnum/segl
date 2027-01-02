@@ -1,6 +1,6 @@
 # Segl Language Specification
 
-**Version:** 0.10.0 (draft)
+**Version:** 0.11.0 (draft)
 **Date:** 1 January 2027
 **Name:** "Segl" (Norwegian for "seal") is a working title.
 
@@ -1611,7 +1611,7 @@ version = "1.0.0"
 target = "linux-x86_64"
 source_hash = "<64 hex digits>"
 program_sha256 = "<64 hex digits>"
-seglc = "0.10.0"
+seglc = "0.11.0"
 cranelift = "0.139.1"
 ```
 
@@ -1710,9 +1710,9 @@ segl-spec/
 - **Z5.** Security problems are reported privately to the maintainers' published OpenPGP key.
 - **Z6.** The specification uses semantic versioning. Before 1.0, any version may break compatibility.
 
-### 15.3 State of the repository in 0.10.0
+### 15.3 State of the repository in 0.11.0
 
-- `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 8 in part. `docs/compiler-results.md` records its tests and limits.
+- `tools/segl-compiler` holds the first compiler, `seglc`. It covers build steps 6 to 9 in part. `docs/compiler-results.md` records its tests and limits.
 - `tools/segl-rt` holds the runtime that `seglc` links into programs.
 - `tools/segl-loader` holds the loader that `segl-test run` uses (section 14.7).
 - `tools/version.rs` holds the Segl version that `seglc` and the container tool both use.

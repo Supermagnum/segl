@@ -2,7 +2,7 @@
 
 This page tells AI tools such as Cursor and Claude how to plan, write and judge leak tests, tests of illegal operations, and fuzzing. It is text only. It is not a fuzzer.
 
-`seglc` exists in part. Tests that need tasks, channels, `Secret<T>` or other unsupported features cannot run yet. The container tool can be tested today.
+`seglc` exists in part. Tests that need services, channels between containers, `Secret<T>` or other unsupported features cannot run yet. The container tool can be tested today.
 
 ## 1. Status and permission
 
@@ -16,7 +16,7 @@ Test only code and containers that belong to the project, on a local machine or 
 |---|---|
 | Container pack, sign, attach, verify and verify-source | Yes. Use `tools/segl-container` and the published test keys. |
 | Segl lexer, parser, type checker, SIR and machine code | Yes, with `tools/segl-compiler`. Machine code exists for `linux-x86_64` only. |
-| Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks, channels and `Secret<T>` are not supported. |
+| Segl programs, tasks, channels and `Secret<T>` | Only for features `seglc` supports. Tasks and channels inside one program are supported. `Secret<T>` and channels between containers are not. |
 | Test loader and sandbox | Yes, for test programs without permissions on `linux-x86_64`. Use `tools/segl-loader` and `segl-test run`. |
 | Sealed containers, release loaders and bridges | No. Those parts are not built. |
 
@@ -35,7 +35,7 @@ Measuring is done by the test system from outside. Do not add a language functio
 
 ### Tests for Segl programs
 
-The `M18` files in `tests/run` cover the first five rows in short form, and `VEC-12` covers `clear`. `clear` keeps its buffer until the `Vec` is dropped. The test runtime and the interpreter count allocations and fail when any are left. `drops_run_in_reverse_order` in `tools/segl-compiler/tests/recheck.rs` records the order of drops. The other rows are plans.
+The `M18` files in `tests/run` cover the first five rows in short form, and `VEC-12` covers `clear`. `clear` keeps its buffer until the `Vec` is dropped. The test runtime and the interpreter count allocations and fail when any are left. `drops_run_in_reverse_order` in `tools/segl-compiler/tests/recheck.rs` records the order of drops. `values_left_in_channels_are_freed` in `tools/segl-compiler/tests/tasks.rs` covers channels. The native test runtime does not count leaks in programs with tasks, so use the interpreter for those. The other rows are plans.
 
 | Test | Steps | Expected result |
 |---|---|---|
@@ -45,8 +45,8 @@ The `M18` files in `tests/run` cover the first five rows in short form, and `VEC
 | Early `?` | Use `?` on `Err` or `None` | Same as early `return` |
 | Drop after move | Move a value, then leave the new owner's block | The value is dropped once (`M18`). Memory returns or stays below the limit |
 | Fill and clear a `Vec` | `push` many times, then `clear` | After `clear`, memory returns or stays below the limit |
-| Close a full channel | Fill a channel, drop the sender or receiver | Waiting messages are released. Memory returns or stays below the limit |
-| End a task | Start a task that finishes | Task memory is released |
+| Full channel | Fill a channel, send once more and end with messages left | The refused value is dropped (`P20`). Waiting messages are released at the end |
+| End a task | Start a task that finishes, and one that still waits when `main` returns | The interpreter finds no leaked memory. The native runtime keeps the stack of a finished task until the process ends |
 | Bridge error | Call a bridge that returns an error | Handles and buffers from that call are released |
 
 In the `embedded` profile, the free pool must be the same before and after each test (`M11`).
@@ -85,6 +85,8 @@ Link to section 16. Do not repeat or renumber those tests.
 | Wrong types | `E0201` | `T5-1`, `G12-1`, `G15-3`, `T26-2` |
 | Missing `match` case | `E0203` | `T7-1` |
 | Unused `Result` | `E0204` | `T13-1` |
+| Wait inside a protected object | `E0503` | `P3-1`, `P3-2` |
+| Reference in a channel | `E0201` | `P16-1` |
 | Use without permission | `E0601` | `A3-1` |
 
 ### Stops the process
@@ -99,13 +101,14 @@ Test the last valid value and the first invalid value.
 | Bounds | `F-BOUNDS` | `M7-1`, `G14-2`, `G14-3` |
 | Broken `pre` or `post` | `F-PRE`, `F-POST` | `C1-1`, `C1-2` |
 | Failed `assert` | `F-ASSERT` | `Y1-2` |
+| Fault in a task | `F-ASSERT` | `P26-2` |
 | Exhausted pool | `F-POOL` | `VEC-40` |
 
 ### Operations Segl source cannot express
 
 Segl source has no `unsafe` (`M6`). There is no null (`T1`). A local needs a value. So Segl source cannot free twice, read uninitialised memory, or follow a null reference. A test that tries to write those operations must see a compile error, not a run.
 
-Bridges and the compiler runtime may use `unsafe` (`R4`). Those crates still need tests for double free, uninitialised reads and null pointers.
+Bridges, the compiler runtime and the test loader may use `unsafe` (`R4`). Those crates still need tests for double free, uninitialised reads and null pointers.
 
 ### After a fault
 
@@ -127,9 +130,20 @@ Check that:
 | Write to an inherited descriptor | Same |
 | Call `execveat` again on the descriptor that held the program | The call fails, because that descriptor is closed |
 | Look for environment variables and arguments | There are none |
+| Create a process in a program with tasks, or a thread in a program without them | The sandbox ends the process (`RUN-12`) |
 | Leave out one sandbox layer | `L-SANDBOX`, exit code 3 |
 
 A sandbox violation is not a Segl fault. Do not change system settings to make these tests run. When the computer does not allow the sandbox, report them as not run.
+
+### Tasks
+
+`tools/segl-compiler/tests/tasks.rs` holds the tests for tasks and channels.
+
+- Run each test in the interpreter in all orders of `Order::ALL` with `run_in_order`. The same order gives the same result.
+- Compare the interpreter with native code only where the specification gives one possible result. Otherwise check a rule that holds in every order, such as a correct total.
+- Run native tests a fixed number of times with a time limit. The stored tests use five runs and 10 seconds.
+- The interpreter's clock moves only when every task waits. Wait with `loop every`, a channel or `select`, and not with a busy loop on `Instant.now()`.
+- Passing tests do not prove that there are no race conditions.
 
 ## 4. Fuzzing
 

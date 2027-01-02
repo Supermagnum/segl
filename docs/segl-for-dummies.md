@@ -8,7 +8,7 @@ A programming language is a way for people to write instructions that a computer
 
 "Segl" is the Norwegian word for "seal", as in the wax seal on a letter. The name is a working title.
 
-Segl is still a draft, version 0.10.0. This page describes how it is designed. Many parts have not been built yet. The [README](../README.md) says what works today.
+Segl is still a draft, version 0.11.0. This page describes how it is designed. Many parts have not been built yet. The [README](../README.md) says what works today.
 
 ## The main idea
 
@@ -89,7 +89,7 @@ A programmer can write one piece of code that works with different kinds of data
 
 ### Doing several things at once
 
-A program can have several **tasks** running side by side. They may share data only in controlled ways, for example by sending messages to each other or by using a guarded storage place where only one task at a time can make changes.
+A program can have several **tasks** running side by side. They may share data only in controlled ways, for example by sending messages to each other or by using a guarded storage place where only one task at a time can make changes. Messages travel through **channels**, which are named queues with a fixed size. A task that waits for a message always says how long it is willing to wait.
 
 ### Keeping secrets out of sight
 
@@ -117,11 +117,11 @@ The same language is intended for small devices, servers and desktop computers. 
 
 ## What works today
 
-- The compiler checks the limits on numbers, contracts, ownership, expected problems and simple generics. It builds programs for Linux on 64-bit PCs.
+- The compiler checks the limits on numbers, contracts, ownership, expected problems and simple generics. It also builds programs with several tasks that pass messages to each other. It builds programs for Linux on 64-bit PCs.
 - A built program can be put into a test container and signed with a test key. The tools can check that container. [A first program in a test container](first-program.md) shows the steps.
 - Programs built by the compiler are not signed or confined by the compiler itself. The test tool can start such a container in a sandbox, a confined space where the program cannot open files, use the network or start other programs. This works only for test programs that ask for no permissions. Nobody independent has reviewed that sandbox.
 
-Tasks, secrets, permissions, bridges, the release loader and the supervisor have not been built.
+Messages between separate programs, secrets, permissions, bridges, the release loader and the supervisor have not been built.
 
 ## What Segl cannot do
 

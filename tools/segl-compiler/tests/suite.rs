@@ -453,6 +453,7 @@ fn examples_run_or_need_an_unsupported_feature() {
     let mut dirs = vec![
         root().join("examples/step_counter"),
         root().join("examples/first_program"),
+        root().join("examples/two_tasks"),
     ];
     for lang in list("examples/porting") {
         if lang.is_dir() {

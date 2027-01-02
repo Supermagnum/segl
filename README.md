@@ -4,7 +4,7 @@ Segl is a draft programming language for programs that must keep working when in
 
 New to programming? Read [Segl for Dummies](docs/segl-for-dummies.md).
 
-Status: the specification is a draft, version 0.10.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
+Status: the specification is a draft, version 0.11.0. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. A container tool in `tools/segl-container` has been tested only with published test keys. Those keys must never be trusted. See [SPECIFICATION.md](SPECIFICATION.md) for the rules.
 
 ## A short example
 
@@ -56,7 +56,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 - **Traits and generics.** `trait`, `impl Trait for Type`, and bounds such as `<T: Bound>` (`T34` to `T38`).
 - **Built-in types.** `i8` to `i128`, `u8` to `u128`, `usize`, `f32`, `f64`, `bool`, `str`, `String`, `Vec<T>`, `Instant`, arrays `[T; N]`, slices `&[T]` and tuples.
 - **Conversions and arithmetic.** No implicit numeric conversions, `from` and `try_from`, and `wrapping_add` and `checked_add` (`T4`, `T6`).
-- **Channels.** A channel is declared at container level, as `channel Readings: i32 capacity 8` (`P4`).
+- **Channels.** A channel is declared at container level, as `channel Readings: i32 capacity 8` (`P4`). Tasks call `Readings.send(value, timeout)` and `Readings.receive(timeout)` (`P20`).
 
 ### From Ada
 
@@ -94,15 +94,16 @@ The specification names ownership from Rust, and range types, contracts and incl
 | Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
 | GPU-accelerated compiling | Specified | Section 14.4 |
 | Segl compiler | Partly built | Checks, SIR, an interpreter and `linux-x86_64` machine code exist. Programs are unsigned, and not sandboxed unless `segl-test run` starts them. See [docs/compiler-results.md](docs/compiler-results.md) |
+| Tasks, protected objects and channels | Partly built | Inside one program. Channels between containers and services are not built. See [examples/two_tasks/](examples/two_tasks/) |
 | Licence | Open | [docs/decisions.md](docs/decisions.md) |
 
 ## The compiler today
 
 `seglc` has five commands: `new`, `check`, `emit-sir`, `test` and `build`. Build it with `cargo build --release` in `tools/segl-compiler`. `seglc build` needs the linker `ld` and does not need Rust.
 
-Supported: Integers up to 128 bits, `f32`, `f64`, `Duration`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, `test` blocks and `main`.
+Supported: Integers up to 128 bits, `f32`, `f64`, `Duration`, `Instant`, `bool`, `()`, range and `new` types, records, enums, tuples, arrays, slices, `Option`, `Result`, `?`, `str`, `String`, `Vec`, functions, methods (also with `self` by value), traits, generic functions, records, enums and `impl` blocks with trait bounds, constants, `if`, `match`, loops, ownership and borrowing, `pre`, `post`, `old`, `result`, `invariant`, protected objects, tasks and channels in programs, `loop every`, `select`, `test` blocks and `main`.
 
-Not supported yet: Tasks, protected objects, channels, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, methods with their own type parameters, `Instant`, targets other than `linux-x86_64`, GPU support and `seglc pack`. `seglc` refuses them with a `not supported yet` message.
+Not supported yet: Channels between containers, service calls, bridges, permissions, dependencies, the `embedded` profile, `Secret<T>`, fixed-point types, record layout, generic traits, methods with their own type parameters, targets other than `linux-x86_64`, GPU support and `seglc pack`. `seglc` refuses them with a `not supported yet` message.
 
 `C6` (`E0404`) is checked with `seglc check --previous`. Programs from `seglc build` are unsigned and not sandboxed. [docs/first-program.md](docs/first-program.md) shows how to put one into a test container and start it in a sandbox with `segl-test run`. [docs/compiler-results.md](docs/compiler-results.md) has the test results and the full list of limits. [docs/releasing.md](docs/releasing.md) describes how a release would be built.
 
@@ -160,7 +161,8 @@ Read [SPECIFICATION.md](SPECIFICATION.md) section 15. A language or format chang
 - [docs/decisions.md](docs/decisions.md) for decisions and open questions
 - [docs/ownership-review.md](docs/ownership-review.md) for how `seglc` checks ownership
 - [examples/step_counter/](examples/step_counter/) for a small library example
-- [docs/first-program.md](docs/first-program.md) for a program from source to verified test container
+- [docs/first-program.md](docs/first-program.md) for a program from source to a test container started in a sandbox
+- [examples/two_tasks/](examples/two_tasks/) for two tasks and channels
 - [docs/porting/README.md](docs/porting/README.md) for porting guides
 - [AGENTS.md](AGENTS.md) for instructions to AI tools
 - [docs/ai-testing.md](docs/ai-testing.md) for leak tests, illegal operations and fuzzing plans

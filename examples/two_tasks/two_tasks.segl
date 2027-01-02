@@ -1,0 +1,52 @@
+container body Two_Tasks
+
+   -- Producer sends numbers. Squarer sends their squares back.
+   channel Numbers: i32 capacity 4
+   channel Squares: i32 capacity 4
+
+   fn square(n: i32) -> i32
+      pre n >= 0 and n <= 100
+   is
+      return n * n
+   end
+
+   task Producer is
+      for i in 1 .. 10 loop
+         assert(Numbers.send(i, 5s).is_ok())
+      end
+   end
+
+   task Squarer is
+      for i in 1 .. 10 loop
+         match Numbers.receive(5s) is
+            when Ok(n) => assert(Squares.send(square(n), 5s).is_ok())
+            when Err(_) => assert(false)
+         end
+      end
+   end
+
+   -- Adds the ten squares. Gives -1 when one does not arrive in time.
+   fn collect() -> i32 is
+      let mut sum := 0
+      for i in 1 .. 10 loop
+         select
+            when v := Squares.receive() => sum += v
+            within 5s => return -1
+         end
+      end
+      return sum
+   end
+
+   fn main() is
+      assert(collect() == 385)
+   end
+
+   test "the tasks deliver every square" is
+      assert(collect() == 385)
+   end
+
+   test "an empty channel times out" is
+      assert(collect() == 385)
+      assert(Squares.receive(1ms).is_err())
+   end
+end

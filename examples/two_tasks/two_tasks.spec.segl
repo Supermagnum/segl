@@ -1,0 +1,6 @@
+container Two_Tasks version 1.0.0
+   profile server
+
+   fn square(n: i32) -> i32
+      pre n >= 0 and n <= 100
+end
