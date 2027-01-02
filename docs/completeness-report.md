@@ -114,6 +114,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 7 | The locks and channels in `tools/segl-rt` have had no independent review. Tests do not prove that there are no race conditions. | Human review. | open | `docs/ownership-review.md` |
 | minor | `J30` | The loader cannot check that a program with tasks forbids further threads before `main`. | Find a way to enforce it from outside. | open | `docs/proposals/linux-sandbox.md` |
 | blocker | 11.6 to 11.9 | The fixed cipher set is not built, and the formats in sections 9, 10 and 12 still use the old algorithms. | Follow the migration order. | open | `docs/proposals/cipher-migration.md` |
+| blocker | `K4`, 11.8 | No official test vectors were available for the new signatures. | Decide `Q58`. | waiting for a decision | `docs/proposals/cipher-migration.md` |
 | major | 11.8 | Camellia-256-XTS has no review of the combination. No review is opened. | Advice from a cryptographer and maintainer review. | open | `K27` |
 | major | `K19` | ETSI TS 103 744 does not list the algorithms CatKDF would combine here. | Fix the encoding. | waiting for a decision | `Q56` |
 | major | `U16` | Ordinary tokens can't compute HMAC-SHA3-512. | Choose suitable hardware. | waiting for a decision | `Q57` |
@@ -151,9 +152,9 @@ Waiting from 0.9.0: the linker (`Q34`).
 
 Used in 0.11.0: acceptance of `V91` to `V128`, generic `impl` blocks, error codes for limits and refused packing, `seglc new`, a second SIR check, the test sandbox, declared channels, and tasks (`B40` to `B47`). `V129` to `V155` are accepted (`B49`).
 
-Used in 0.12.0: no channels between containers, `Two_Tasks` in the test policy, XMSS, the draft cipher set and the draft for encrypted disks (`B49` to `B55`) and the licences (`B56`). Waiting: `Q45` to `Q55`.
+Used in 0.12.0: no channels between containers, `Two_Tasks` in the test policy, XMSS, the draft cipher set and the draft for encrypted disks (`B49` to `B55`) and the licences (`B56`).
 
-Used after 0.12.0: the answers to `Q45` to `Q53` and `Q55` (`B57` to `B68`). Waiting: `Q54`, `Q56`, `Q57`.
+Used after 0.12.0: the answers to `Q45` to `Q53` and `Q55` (`B57` to `B68`). Waiting: `Q54`, `Q56` to `Q59`.
 
 ## Gaps found by the porting guides
 

@@ -13,6 +13,7 @@ GPL-3.0-or-later
   tools/segl-container/
   tools/segl-loader/
   tools/segl-keyholder/
+  tools/segl-crypto-trial/ (except tests/vectors/)
   tools/build_record.rs
   tools/version.rs
   tests/compile-pass/
@@ -51,6 +52,8 @@ Not covered
   the licences above applies to it.
 
   The licence texts in LICENSES/ keep their own terms.
+  The files in tools/segl-crypto-trial/tests/vectors/ come from other
+  projects. Each file names its source and licence.
 
 Programs built by seglc
 

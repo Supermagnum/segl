@@ -183,6 +183,8 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
+| Q58 | May the new signatures be built for tests without official test vectors for XMSS-SHAKE256_16_256 and OpenPGP with brainpoolP512r1? | Accept the independent vectors for test builds, buy and read ISO/IEC 14888-4 Annex C first, or wait | Read Annex C. Accept independent vectors for test builds only | `K4`, 11.8 | Waiting for the owner |
+| Q59 | Which Botan version should the tools use? | 3.14.1 with current fixes, or the audited 3.11.0. Sequoia needs a system Botan or a patched crate for either | Decide before the signatures are built | `K4` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -428,6 +430,9 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V181 | A group of only FIDO2 slots is also refused (`E13`). | Provisional |
 | V182 | `U9` to `U12` and their tests are withdrawn. `presence` replaces `presence_key` and `key_id` replaces `fpr`. | Provisional |
 | V183 | CatKDF takes the ECDH secret first. The encoding of its inputs stays open. | Provisional |
+| V184 | A missing official test vector counts as a failed library check. | Provisional |
+| V185 | The trial uses two test programs with Botan 3.7.1 and 3.14.1, and keeps its vectors in `tools/segl-crypto-trial/tests/vectors/` under their own licences. | Provisional |
+| V186 | The version stays 0.12.0 until the new signatures are built. | Provisional |
 
 ## Crates used by the compiler
 
@@ -480,3 +485,128 @@ These choices were easy to change later and did not weaken a security rule. Each
 | `target-lexicon` | 0.13.6 | Apache-2.0 WITH LLVM-exception |
 | `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | `wasmtime-internal-core` | 52.0.1 | Apache-2.0 WITH LLVM-exception |
+
+## Crates used by the library trial
+
+`tools/segl-crypto-trial/Cargo.lock` locks every version. The list covers `linux-x86_64`. The Botan source inside `botan-src` is BSD-2-Clause.
+
+| Crate | Version | Licence |
+|---|---|---|
+| `aho-corasick` | 1.1.5 | Unlicense OR MIT |
+| `anyhow` | 1.0.106 | MIT OR Apache-2.0 |
+| `argon2` | 0.6.0 | MIT OR Apache-2.0 |
+| `ascii-canvas` | 4.0.0 | Apache-2.0/MIT |
+| `base64` | 0.22.1 | MIT OR Apache-2.0 |
+| `base64ct` | 1.8.3 | Apache-2.0 OR MIT |
+| `bit-set` | 0.11.1 | Apache-2.0 OR MIT |
+| `bit-vec` | 0.10.2 | Apache-2.0 OR MIT |
+| `blake2` | 0.11.0 | MIT OR Apache-2.0 |
+| `block-buffer` | 0.10.4 | MIT OR Apache-2.0 |
+| `block-buffer` | 0.12.3 | MIT OR Apache-2.0 |
+| `botan` | 0.11.1 | MIT |
+| `botan` | 0.14.1 | MIT |
+| `botan-src` | 0.30701.2 | MIT |
+| `botan-src` | 0.31401.0 | MIT |
+| `botan-sys` | 0.11.1 | MIT |
+| `botan-sys` | 1.20261104.0 | MIT |
+| `buffered-reader` | 1.5.0 | LGPL-2.0-or-later |
+| `byteorder` | 1.5.1 | Unlicense OR MIT |
+| `cc` | 1.17.0 | MIT OR Apache-2.0 |
+| `cfg-if` | 1.0.5 | MIT OR Apache-2.0 |
+| `cmov` | 0.5.4 | Apache-2.0 OR MIT |
+| `cpufeatures` | 0.2.17 | MIT OR Apache-2.0 |
+| `cpufeatures` | 0.3.2 | MIT OR Apache-2.0 |
+| `crc` | 3.4.0 | MIT OR Apache-2.0 |
+| `crc-catalog` | 2.5.0 | MIT OR Apache-2.0 |
+| `crypto-common` | 0.1.7 | MIT OR Apache-2.0 |
+| `crypto-common` | 0.2.2 | MIT OR Apache-2.0 |
+| `ctutils` | 0.4.9 | Apache-2.0 OR MIT |
+| `digest` | 0.10.7 | MIT OR Apache-2.0 |
+| `digest` | 0.11.3 | MIT OR Apache-2.0 |
+| `displaydoc` | 0.2.7 | MIT OR Apache-2.0 |
+| `dyn-clone` | 1.0.20 | MIT OR Apache-2.0 |
+| `either` | 1.19.0 | MIT OR Apache-2.0 |
+| `ena` | 0.14.4 | MIT OR Apache-2.0 |
+| `equivalent` | 1.0.3 | Apache-2.0 OR MIT |
+| `filetime` | 0.2.30 | MIT/Apache-2.0 |
+| `find-msvc-tools` | 0.1.19 | MIT OR Apache-2.0 |
+| `fixedbitset` | 0.5.9 | MIT OR Apache-2.0 |
+| `foldhash` | 0.1.5 | Zlib |
+| `generic-array` | 0.14.7 | MIT |
+| `generic-array` | 1.4.5 | MIT |
+| `getrandom` | 0.4.4 | MIT OR Apache-2.0 |
+| `hashbrown` | 0.15.5 | MIT OR Apache-2.0 |
+| `hashbrown` | 0.17.2 | MIT OR Apache-2.0 |
+| `hybrid-array` | 0.4.16 | MIT OR Apache-2.0 |
+| `icu_collections` | 2.4.0 | Unicode-3.0 |
+| `icu_locale_core` | 2.4.0 | Unicode-3.0 |
+| `icu_normalizer` | 2.4.0 | Unicode-3.0 |
+| `icu_normalizer_data` | 2.4.0 | Unicode-3.0 |
+| `icu_properties` | 2.4.0 | Unicode-3.0 |
+| `icu_properties_data` | 2.4.0 | Unicode-3.0 |
+| `icu_provider` | 2.4.0 | Unicode-3.0 |
+| `idna` | 1.1.0 | MIT OR Apache-2.0 |
+| `idna_adapter` | 1.2.2 | Apache-2.0 OR MIT |
+| `indexmap` | 2.15.0 | Apache-2.0 OR MIT |
+| `itertools` | 0.15.0 | MIT OR Apache-2.0 |
+| `keccak` | 0.2.4 | Apache-2.0 OR MIT |
+| `lalrpop` | 0.23.2 | Apache-2.0 OR MIT |
+| `lalrpop-util` | 0.23.2 | Apache-2.0 OR MIT |
+| `libc` | 0.2.192 | MIT OR Apache-2.0 |
+| `litemap` | 0.8.3 | Unicode-3.0 |
+| `lock_api` | 0.4.14 | MIT OR Apache-2.0 |
+| `log` | 0.4.35 | MIT OR Apache-2.0 |
+| `lzma-rs` | 0.3.0 | MIT |
+| `memchr` | 2.8.4 | Unlicense OR MIT |
+| `memsec` | 0.7.0 | MIT |
+| `new_debug_unreachable` | 1.0.6 | MIT |
+| `parking_lot` | 0.12.5 | MIT OR Apache-2.0 |
+| `parking_lot_core` | 0.9.12 | MIT OR Apache-2.0 |
+| `password-hash` | 0.6.1 | MIT OR Apache-2.0 |
+| `petgraph` | 0.8.3 | MIT OR Apache-2.0 |
+| `phc` | 0.6.1 | Apache-2.0 OR MIT |
+| `phf_shared` | 0.14.0 | MIT |
+| `potential_utf` | 0.1.6 | Unicode-3.0 |
+| `precomputed-hash` | 0.1.1 | MIT |
+| `proc-macro2` | 1.0.113 | MIT OR Apache-2.0 |
+| `quote` | 1.0.47 | MIT OR Apache-2.0 |
+| `rand_core` | 0.10.1 | MIT OR Apache-2.0 |
+| `regex` | 1.13.2 | MIT OR Apache-2.0 |
+| `regex-automata` | 0.4.19 | MIT OR Apache-2.0 |
+| `regex-syntax` | 0.8.12 | MIT OR Apache-2.0 |
+| `rustversion` | 1.0.23 | MIT OR Apache-2.0 |
+| `same-file` | 1.0.6 | Unlicense/MIT |
+| `scopeguard` | 1.2.0 | MIT OR Apache-2.0 |
+| `sequoia-openpgp` | 2.6.0 | LGPL-2.0-or-later |
+| `sha1collisiondetection` | 0.3.4 | MIT |
+| `sha2` | 0.10.9 | MIT OR Apache-2.0 |
+| `sha3` | 0.12.0 | MIT OR Apache-2.0 |
+| `shlex` | 2.0.1 | MIT OR Apache-2.0 |
+| `siphasher` | 1.0.6 | MIT OR Apache-2.0 |
+| `smallvec` | 1.16.8 | MIT OR Apache-2.0 |
+| `sponge-cursor` | 0.1.0 | MIT OR Apache-2.0 |
+| `stable_deref_trait` | 1.2.1 | MIT OR Apache-2.0 |
+| `string_cache` | 0.11.0 | MIT OR Apache-2.0 |
+| `syn` | 3.0.15 | MIT OR Apache-2.0 |
+| `synstructure` | 0.14.0 | MIT |
+| `tar` | 0.4.47 | MIT OR Apache-2.0 |
+| `term` | 1.2.1 | MIT OR Apache-2.0 |
+| `thiserror` | 2.0.32 | MIT OR Apache-2.0 |
+| `thiserror-impl` | 2.0.32 | MIT OR Apache-2.0 |
+| `tinystr` | 0.8.5 | Unicode-3.0 |
+| `typenum` | 1.20.1 | MIT OR Apache-2.0 |
+| `unicode-ident` | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| `unicode-xid` | 0.2.6 | MIT OR Apache-2.0 |
+| `utf8_iter` | 1.1.0 | Apache-2.0 OR MIT |
+| `utf_types` | 1.0.0 | Apache-2.0 OR MIT |
+| `version_check` | 0.9.5 | MIT/Apache-2.0 |
+| `walkdir` | 2.5.1 | Unlicense/MIT |
+| `writeable` | 0.6.4 | Unicode-3.0 |
+| `xxhash-rust` | 0.8.21 | BSL-1.0 |
+| `yoke` | 0.8.4 | Unicode-3.0 |
+| `yoke-derive` | 0.8.4 | Unicode-3.0 |
+| `zerofrom` | 0.1.8 | Unicode-3.0 |
+| `zerofrom-derive` | 0.1.8 | Unicode-3.0 |
+| `zerotrie` | 0.2.5 | Unicode-3.0 |
+| `zerovec` | 0.11.9 | Unicode-3.0 |
+| `zerovec-derive` | 0.11.7 | Unicode-3.0 |

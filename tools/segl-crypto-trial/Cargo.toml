@@ -1,0 +1,12 @@
+[package]
+name = "segl-crypto-trial"
+version = "0.12.0"
+edition = "2021"
+publish = false
+description = "Trial of Sequoia and Botan for the fixed cipher set. Not part of any release."
+license = "GPL-3.0-or-later"
+
+[dependencies]
+botan = { version = "=0.14.1", features = ["vendored"] }
+sequoia-openpgp = { version = "=2.6.0", default-features = false, features = ["crypto-botan"] }
+botan_old = { package = "botan", version = "=0.11.1", features = ["vendored"] }

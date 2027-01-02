@@ -6,6 +6,8 @@ This report records one run of the container tool tests. It does not approve any
 
 AI tools were used to write the tool, the tests and this report (`Z4`).
 
+Update, 2 January 2027: the container format and signatures are unchanged. `cargo test --test release` passed 8 tests after the registry changes for `Q46` to `Q52`, including the new `k5_answers_of_0_13_are_in_the_registry`. The other container tests were not run again. The new signatures were not built, because official test vectors were missing. See `docs/proposals/cipher-migration.md`.
+
 ## Tool versions
 
 | Tool | Version |

@@ -49,7 +49,8 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | `tools/segl-rt/` | Runtime for built programs. `seglc` carries it inside its own binary. |
 | `tools/segl-loader/` | Sandbox loader behind `segl-test run`, for test programs without permissions. |
 | `tools/segl-keyholder/` | Test-only simulated key holder. Build with `--features simulated`. |
-| `docs/proposals/cipher-migration.md` | Order of work, libraries and conflicts for the fixed cipher set. |
+| `tools/segl-crypto-trial/` | Trial of Sequoia and Botan. Not part of any release. Results are in `docs/proposals/cipher-migration.md`. |
+| `docs/proposals/cipher-migration.md` | Order of work, libraries, trial results and conflicts for the fixed cipher set. |
 | `docs/manual/encrypted-disks.md` | Guide to the draft encrypted disk design. |
 | `tests/compile-pass/`, `tests/compile-fail/`, `tests/run/`, `tests/projects/` | Language tests for `seglc`. |
 | `tests/keys/` | Published test keys. Never trust them. |

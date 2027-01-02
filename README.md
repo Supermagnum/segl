@@ -97,7 +97,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 | Source check of an unpacked folder with test keys | Tested with test keys | [docs/source-check-results.md](docs/source-check-results.md) |
 | Release signing | Specified | Section 11. Waiting for a second maintainer |
 | Sealed containers | Specified | Section 12 |
-| Fixed cipher set with hybrid signatures and key agreement | Draft | Sections 11.6 to 11.9. Not built. Algorithms stay `proposed`, and existing tests still use Ed25519. See [docs/proposals/cipher-migration.md](docs/proposals/cipher-migration.md) |
+| Fixed cipher set with hybrid signatures and key agreement | Draft | Sections 11.6 to 11.9. Not built. Algorithms stay `proposed`, and existing tests still use Ed25519. A library trial passed, but official test vectors were missing. See [docs/proposals/cipher-migration.md](docs/proposals/cipher-migration.md) |
 | Encrypted disks with a key holder | Draft | Section 12.7. Only a test simulation exists. See [docs/manual/encrypted-disks.md](docs/manual/encrypted-disks.md) |
 | Linux sandbox | Partly built | `segl-test run` starts test programs without permissions in a sandbox (section 14.7). Programs with permissions wait. See [docs/proposals/linux-sandbox.md](docs/proposals/linux-sandbox.md) |
 | Bridge interfaces | Proposed | [docs/proposals/bridges.md](docs/proposals/bridges.md) |
