@@ -142,6 +142,12 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
         }
     }
+    if prog.needs_io() {
+        for (n, a) in [("segl_rt_io", 3), ("segl_rt_push_int", 4)] {
+            let s = sig(&m, a, true);
+            rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
+        }
+    }
     if trace {
         let s = sig(&m, 2, false);
         rt.insert(
@@ -826,9 +832,56 @@ impl<'p> C<'_, 'p, '_> {
         self.store_k(d, 0, self.g.tag(t, 1) as i128);
         self.store_k(d, 8, 0);
     }
+    fn io(&mut self, dst: &Place, op: IoOp, area: &str, args: &[Op]) -> R<()> {
+        const NAME: i64 = 16;
+        const DATA: i64 = 32;
+        const LIMIT: i64 = 48;
+        const WAIT: i64 = 56;
+        let places: &[i64] = match op {
+            IoOp::Write => &[DATA, WAIT],
+            IoOp::ReadLine => &[LIMIT, WAIT],
+            IoOp::Read => &[NAME, LIMIT, WAIT],
+            IoOp::Create | IoOp::Replace => &[NAME, DATA, WAIT],
+            IoOp::TestInput => &[DATA],
+            IoOp::TestOutput => &[],
+            IoOp::TestFile => &[NAME, DATA],
+        };
+        let a = self.scratch(64);
+        self.zero(a, 64);
+        self.put(a, &Op::Const(Const::Str(area.into())))?;
+        for (o, &at) in args.iter().zip(places) {
+            let x = self.at(a, at);
+            self.put(x, o)?;
+        }
+        let out = self.scratch(24);
+        self.zero(out, 24);
+        let code = self.k(op.code() as i128);
+        let status = self.rt("segl_rt_io", &[code, a, out]);
+        let t = self.ty(dst)?;
+        let d = self.addr(dst)?;
+        let (yes, no, done) = (
+            self.b.create_block(),
+            self.b.create_block(),
+            self.b.create_block(),
+        );
+        self.b.ins().brif(status, no, &[], yes, &[]);
+        self.b.switch_to_block(yes);
+        self.store_k(d, 0, self.g.tag(&t, 0) as i128);
+        let inner = self.at(d, 8);
+        self.copy(inner, out, self.g.size(&op.result()));
+        self.b.ins().jump(done, &[]);
+        self.b.switch_to_block(no);
+        self.store_k(d, 0, self.g.tag(&t, 1) as i128);
+        let v = self.b.ins().iadd_imm_s(status, -1);
+        self.store(v, d, 8);
+        self.b.ins().jump(done, &[]);
+        self.b.switch_to_block(done);
+        Ok(())
+    }
     fn sys(&mut self, dst: &Place, s: &Sys, args: &[Op]) -> R<()> {
         let prog = self.g.prog;
         let v = match s {
+            Sys::Io(op, area) => return self.io(dst, *op, area, args),
             Sys::Now => self.rt("segl_rt_now", &[]),
             Sys::Tick => {
                 let (a, b) = (self.val(&args[0])?, self.val(&args[1])?);
@@ -1435,6 +1488,18 @@ impl<'p> C<'_, 'p, '_> {
             self.zero(d, 24);
             return Ok(());
         }
+        if b == Builtin::StrByte {
+            let a = self.op_addr(&args[0])?;
+            let (p, n) = (self.load(a, 0), self.load(a, 8));
+            let i = self.index(&args[1])?;
+            let hit = self.b.ins().icmp(IntCC::UnsignedLessThan, i, n);
+            return self.some_or_none(dst, d, hit, |c, out| {
+                let x = c.b.ins().iadd(p, i);
+                let v = c.b.ins().uload8(I64, MEM, x, 0);
+                c.store(v, out, 0);
+                Ok(())
+            });
+        }
         let Ty::Ref(_, inner) = self.op_ty(&args[0])? else {
             return Err("bad receiver".into());
         };
@@ -1497,7 +1562,16 @@ impl<'p> C<'_, 'p, '_> {
                 self.store_k(d, 0, 0);
             }
             Builtin::StrAsStr => self.copy(d, v, 16),
-            Builtin::VecNew | Builtin::StrNew => unreachable!(),
+            Builtin::StrPushInt => {
+                let (lo, hi) = self.val2(&args[1])?;
+                let signed = self.signed(&args[1])?;
+                let signed = self.k(signed as i128);
+                let ok = self.rt("segl_rt_push_int", &[v, lo, hi, signed]);
+                let bad = self.b.ins().icmp_imm_s(IntCC::Equal, ok, 0);
+                self.fault_if(bad, Fault::Pool)?;
+                self.store_k(d, 0, 0);
+            }
+            Builtin::VecNew | Builtin::StrNew | Builtin::StrByte => unreachable!(),
         }
         Ok(())
     }

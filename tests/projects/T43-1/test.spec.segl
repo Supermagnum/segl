@@ -1,0 +1,7 @@
+-- test: T43-1
+-- expect: compile-fail
+-- error: E0601 at 4:16
+container Test version 1.0.0
+   profile server
+   requires storage.write(area => "data")
+end

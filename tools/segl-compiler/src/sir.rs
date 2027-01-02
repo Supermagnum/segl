@@ -388,6 +388,180 @@ pub struct Shared {
     pub objects: Vec<Object>,
     pub tasks: Vec<Task>,
     pub channels: Vec<Channel>,
+    /// The `requires` clauses of the container (`A8`, `A9`).
+    pub permissions: Vec<Grant>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct Grant {
+    pub id: String,
+    pub area: Option<String>,
+}
+
+pub const MAX_AREAS: usize = 16;
+
+/// `A9`.
+pub fn area_ok(n: &str) -> bool {
+    n.len() <= 64
+        && n.starts_with(|c: char| c.is_ascii_lowercase())
+        && n.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// Whether a list of permissions follows `A8` to `A10`.
+pub fn permissions_ok(ps: &[Grant]) -> bool {
+    let mut areas: Vec<&str> = ps.iter().filter_map(|p| p.area.as_deref()).collect();
+    areas.sort();
+    areas.dedup();
+    areas.len() <= MAX_AREAS
+        && ps.iter().enumerate().all(|(i, p)| {
+            !ps[..i].contains(p)
+                && match (p.id.as_str(), &p.area) {
+                    ("console.write" | "console.read", None) => true,
+                    ("storage.read" | "storage.write", Some(a)) => area_ok(a),
+                    _ => false,
+                }
+        })
+}
+
+/// Variants of `Io_Error`. The status of `J43` is the index plus one.
+pub const IO_ERRORS: [&str; 13] = [
+    "Denied",
+    "Timeout",
+    "Too_Large",
+    "Invalid_Text",
+    "Invalid_Name",
+    "Not_Found",
+    "Exists",
+    "Not_A_File",
+    "No_Space",
+    "Limit",
+    "End_Of_Input",
+    "Unavailable",
+    "Failed",
+];
+
+/// A call of `Console` or `Storage`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IoOp {
+    Write,
+    ReadLine,
+    Read,
+    Create,
+    Replace,
+    TestInput,
+    TestOutput,
+    TestFile,
+}
+
+impl IoOp {
+    pub const ALL: [IoOp; 8] = [
+        IoOp::Write,
+        IoOp::ReadLine,
+        IoOp::Read,
+        IoOp::Create,
+        IoOp::Replace,
+        IoOp::TestInput,
+        IoOp::TestOutput,
+        IoOp::TestFile,
+    ];
+    /// Module and function.
+    pub fn name(self) -> (&'static str, &'static str) {
+        [
+            ("Console", "write"),
+            ("Console", "read_line"),
+            ("Storage", "read"),
+            ("Storage", "create"),
+            ("Storage", "replace"),
+            ("Console", "test_input"),
+            ("Console", "test_output"),
+            ("Storage", "test_file"),
+        ][self as usize]
+    }
+    /// The operation number of `J42`. Test calls follow after 5.
+    pub fn code(self) -> u8 {
+        self as u8 + 1
+    }
+    /// The permission needed, or `None` for a test call.
+    pub fn permission(self) -> Option<&'static str> {
+        match self {
+            IoOp::Write => Some("console.write"),
+            IoOp::ReadLine => Some("console.read"),
+            IoOp::Read => Some("storage.read"),
+            IoOp::Create | IoOp::Replace => Some("storage.write"),
+            _ => None,
+        }
+    }
+    pub fn has_area(self) -> bool {
+        self.name().0 == "Storage"
+    }
+    /// Argument types in SIR. The area is part of the call itself.
+    pub fn params(self) -> Vec<Ty> {
+        let (t, n, d) = (Ty::Str, Ty::Int(IntK::Usize), Ty::Int(IntK::Dur));
+        match self {
+            IoOp::Write => vec![t, d],
+            IoOp::ReadLine => vec![n, d],
+            IoOp::Read => vec![t, n, d],
+            IoOp::Create | IoOp::Replace => vec![t.clone(), t, d],
+            IoOp::TestInput => vec![t],
+            IoOp::TestOutput => vec![],
+            IoOp::TestFile => vec![t.clone(), t],
+        }
+    }
+    pub fn gives_text(self) -> bool {
+        matches!(self, IoOp::ReadLine | IoOp::Read | IoOp::TestOutput)
+    }
+    pub fn result(self) -> Ty {
+        if self.gives_text() {
+            Ty::String
+        } else {
+            Ty::Unit
+        }
+    }
+}
+
+impl Program {
+    /// Whether `Io_Error` is this type.
+    pub fn is_io_error(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Def(d) if self.defs.get(*d).is_some_and(|d| d.name == "Io_Error" && d.copy))
+            && self.variants(t).is_some_and(|v| {
+                v.len() == IO_ERRORS.len()
+                    && v.iter().zip(IO_ERRORS).all(|(v, n)| v.0 == n && v.1.is_empty())
+            })
+    }
+    /// Whether a call may stand in a function of this kind.
+    pub fn io_allowed(&self, op: IoOp, area: &str, kind: FnKind) -> bool {
+        if self.kind != Kind::Program || area_ok(area) != op.has_area() {
+            return false;
+        }
+        if !op.has_area() && !area.is_empty() {
+            return false;
+        }
+        match op.permission() {
+            None => kind == FnKind::Test,
+            Some(id) => self
+                .shared
+                .permissions
+                .iter()
+                .any(|p| p.id == id && p.area.as_deref().unwrap_or("") == area),
+        }
+    }
+    /// Whether the program needs the runtime with `Console`, `Storage` and numbers as text.
+    pub fn needs_io(&self) -> bool {
+        self.functions
+            .iter()
+            .flat_map(|f| &f.blocks)
+            .flat_map(|b| &b.insts)
+            .any(|i| {
+                matches!(
+                    i.kind,
+                    InstKind::Call {
+                        callee: Callee::Sys(Sys::Io(..)) | Callee::Builtin(Builtin::StrPushInt),
+                        ..
+                    }
+                )
+            })
+    }
 }
 
 /// A channel inside the container (`P4`).
@@ -432,12 +606,22 @@ pub enum Sys {
     /// Index of the first channel that holds a value, or the number of channels
     /// when none does within the second argument after the first.
     Select(Vec<usize>),
+    /// One call of `Console` or `Storage`, with the area or an empty text.
+    Io(IoOp, String),
 }
 
 impl Sys {
     pub fn text(&self) -> String {
         match self {
             Sys::Now => "now".into(),
+            Sys::Io(op, area) => {
+                let (m, f) = op.name();
+                if area.is_empty() {
+                    format!("io {m}.{f}")
+                } else {
+                    format!("io {m}.{f} {area:?}")
+                }
+            }
             Sys::Tick => "tick".into(),
             Sys::Send(c) => format!("send #{c}"),
             Sys::Receive(c) => format!("receive #{c}"),
@@ -465,7 +649,8 @@ pub fn next_start(planned: u64, d: u64, now: u64) -> (u64, u64) {
 impl Program {
     /// Whether the program needs the runtime with tasks and a clock.
     pub fn needs_tasks(&self) -> bool {
-        !self.shared.tasks.is_empty()
+        self.needs_io()
+            || !self.shared.tasks.is_empty()
             || !self.shared.channels.is_empty()
             || self
                 .functions
@@ -508,7 +693,7 @@ impl Callee {
     pub fn blocks(&self) -> bool {
         match self {
             Callee::Locked(..)
-            | Callee::Sys(Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_)) => true,
+            | Callee::Sys(Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_) | Sys::Io(..)) => true,
             Callee::Fn(_) | Callee::Builtin(_) | Callee::Sys(Sys::Now) => false,
         }
     }
@@ -876,6 +1061,10 @@ pub enum Builtin {
     StrPush,
     StrAsStr,
     StrClear,
+    /// Adds an integer in decimal (`T40`).
+    StrPushInt,
+    /// One byte of a `str` (`T41`).
+    StrByte,
 }
 
 impl Builtin {
@@ -890,6 +1079,8 @@ impl Builtin {
             "String.push_str",
             "String.as_str",
             "String.clear",
+            "String.push",
+            "str.byte",
         ][self as usize]
     }
     pub fn returns_ref(self) -> bool {
@@ -901,7 +1092,9 @@ impl Builtin {
             | Builtin::VecClear
             | Builtin::StrNew
             | Builtin::StrPush
-            | Builtin::StrClear => false,
+            | Builtin::StrClear
+            | Builtin::StrPushInt
+            | Builtin::StrByte => false,
         }
     }
 }
@@ -1260,6 +1453,16 @@ impl Program {
                 x.pos.line,
                 x.pos.column
             );
+        }
+        for x in &self.shared.permissions {
+            match &x.area {
+                Some(a) => {
+                    let _ = writeln!(o, "permission {}(area => {a:?})", x.id);
+                }
+                None => {
+                    let _ = writeln!(o, "permission {}", x.id);
+                }
+            }
         }
         for (i, f) in self.functions.iter().enumerate() {
             let ps: Vec<String> = f.slots[..f.params]

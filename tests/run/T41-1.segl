@@ -1,0 +1,25 @@
+-- test: T41-1
+-- expect: run-pass
+container body Test
+
+   test "bytes" is
+      let t := "A\n"
+      match t.byte(1) is
+         when Some(b) => assert(b == 10)
+         when None => assert(false)
+      end
+      match t.byte(2) is
+         when Some(_) => assert(false)
+         when None => assert(true)
+      end
+      match t.byte(-1) is
+         when Some(_) => assert(false)
+         when None => assert(true)
+      end
+      let s := String.from("z")
+      match s.byte(0) is
+         when Some(b) => assert(b == 122)
+         when None => assert(false)
+      end
+   end
+end

@@ -1,0 +1,125 @@
+container body Test
+
+   fn text(r: Result<String, Io_Error>) -> String is
+      match r is
+         when Ok(s) => return s
+         when Err(_) =>
+            assert(false)
+            return String.new()
+      end
+   end
+
+   fn code(r: Result<String, Io_Error>) -> Io_Error is
+      match r is
+         when Ok(_) =>
+            assert(false)
+            return Failed
+         when Err(e) => return e
+      end
+   end
+
+   fn done(r: Result<(), Io_Error>) -> Io_Error is
+      match r is
+         when Ok(_) =>
+            assert(false)
+            return Failed
+         when Err(e) => return e
+      end
+   end
+
+   fn bad(n: str) is
+      assert(code(Storage.read("data", n, 10, 1s)) == Invalid_Name)
+      assert(done(Storage.create("data", n, "x", 1s)) == Invalid_Name)
+   end
+
+   fn long(n: usize) -> String is
+      let mut s := String.new()
+      for i in 1 .. n loop
+         s.push("x")
+      end
+      return s
+   end
+
+   fn main() -> Result<(), Io_Error> is
+      Storage.create("data", "a.txt", "hello", 1s)?
+      let s := Storage.read("data", "a.txt", 100, 1s)?
+      Console.write(s.as_str(), 1s)?
+      return Ok(())
+   end
+
+   test "console output is cleaned" is
+      assert(Console.write("one\ntwo", 1s).is_ok())
+      assert(Console.write("\x1b[2J\tend\n", 1s).is_ok())
+      assert(Console.write("", 1s).is_ok())
+      let o := text(Console.test_output())
+      assert(o.as_str() == "| one\n| two\n| �[2J\tend\n")
+      assert(text(Console.test_output()).len() == 0)
+      let big := long(65537)
+      assert(done(Console.write(big.as_str(), 1s)) == Too_Large)
+   end
+
+   test "console input" is
+      assert(code(Console.read_line(10, 1s)) == End_Of_Input)
+      assert(Console.test_input("abc\x0d\nlonger\n\nlast").is_ok())
+      assert(text(Console.read_line(3, 1s)).as_str() == "abc")
+      assert(code(Console.read_line(3, 1s)) == Too_Large)
+      assert(text(Console.read_line(3, 0s)).len() == 0)
+      assert(text(Console.read_line(10, 1s)).as_str() == "last")
+      assert(code(Console.read_line(10, 1s)) == Io_Error.End_Of_Input)
+      assert(code(Console.read_line(65537, 1s)) == Too_Large)
+   end
+
+   test "files" is
+      assert(code(Storage.read("data", "f", 10, 1s)) == Not_Found)
+      assert(Storage.create("data", "f", "abc", 1s).is_ok())
+      assert(done(Storage.create("data", "f", "x", 1s)) == Exists)
+      assert(text(Storage.read("data", "f", 3, 1s)).as_str() == "abc")
+      assert(code(Storage.read("data", "f", 2, 1s)) == Too_Large)
+      assert(code(Storage.read("data", "f", 1048577, 1s)) == Too_Large)
+      assert(Storage.replace("data", "f", "new text", 1s).is_ok())
+      assert(text(Storage.read("data", "f", 100, 1s)).as_str() == "new text")
+      assert(Storage.replace("data", "g", "", 1s).is_ok())
+      assert(text(Storage.read("data", "g", 0, 1s)).len() == 0)
+      assert(code(Storage.read("other", "f", 10, 1s)) == Not_Found)
+      assert(Storage.test_file("other", "f", "given").is_ok())
+      assert(text(Storage.read("other", "f", 10, 1s)).as_str() == "given")
+   end
+
+   test "each test starts empty" is
+      assert(code(Storage.read("data", "f", 10, 1s)) == Not_Found)
+   end
+
+   test "bad names" is
+      bad("")
+      bad("..")
+      bad("../x")
+      bad("/etc/passwd")
+      bad("a//b")
+      bad("a/")
+      bad(".")
+      bad("a\0b")
+      bad(".segl-x")
+      assert(code(Storage.read("data", long(256).as_str(), 10, 1s)) == Invalid_Name)
+      assert(code(Storage.read("data", long(1025).as_str(), 10, 1s)) == Invalid_Name)
+      assert(Storage.create("data", long(255).as_str(), "x", 1s).is_ok())
+      assert(code(Storage.read("data", "d/f", 10, 1s)) == Not_Found)
+   end
+
+   test "limits" is
+      let mut big := long(1024)
+      let mut whole := String.new()
+      for i in 1 .. 1024 loop
+         whole.push(big.as_str())
+      end
+      assert(Storage.create("data", "full", whole.as_str(), 1s).is_ok())
+      assert(text(Storage.read("data", "full", 1048576, 1s)).len() == 1048576)
+      whole.push("x")
+      assert(done(Storage.replace("data", "full", whole.as_str(), 1s)) == Too_Large)
+      big.clear()
+      for i in 1 .. 255 loop
+         assert(Storage.create("data", String.from(i).as_str(), "x", 1s).is_ok())
+      end
+      assert(done(Storage.create("data", "more", "x", 1s)) == Limit)
+      assert(Storage.replace("data", "7", "y", 1s).is_ok())
+   end
+end

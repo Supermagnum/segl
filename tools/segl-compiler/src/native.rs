@@ -64,6 +64,9 @@ static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt.o"));
 static COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_count.o"));
 static TASKS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_tasks.o"));
 static TASKS_COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_tasks_count.o"));
+static IO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_io.o"));
+/// Answers `Console` and `Storage` from an imitation in memory (`T48`).
+static IO_COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_io_count.o"));
 
 fn one(prog: &Program, code: &'static str, m: impl Into<String>) -> Vec<Error> {
     vec![Error::new(code, m, prog.path.clone(), 1, 1)]
@@ -122,6 +125,8 @@ fn link_with(
     fs::write(s.0.join("prog.o"), obj).map_err(io)?;
     // Programs without tasks or a clock keep the runtime with fewer system calls.
     let runtime = match (prog.needs_tasks(), std::ptr::eq(runtime, COUNTING)) {
+        (_, true) if prog.needs_io() => IO_COUNTING,
+        (_, false) if prog.needs_io() => IO,
         (false, _) => runtime,
         (true, true) => TASKS_COUNTING,
         (true, false) => TASKS,

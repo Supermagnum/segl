@@ -123,6 +123,20 @@ unsafe extern "C" fn segl_boot(sp: *const usize, image: usize, dynamic: *const u
     unsafe { relocate(image, dynamic) };
     let mut entry = 0;
     // SAFETY: the kernel lays out argc, then argc pointers, at `sp`. Each points to a C string.
+    #[cfg(all(io, not(count)))]
+    unsafe {
+        if *sp > 0 {
+            let arg = *sp.add(1) as *const u8;
+            let mut n = 0;
+            while n < 12 && arg.add(n).read_volatile() != 0 {
+                n += 1;
+            }
+            if crate::compare(bytes(arg, n), b"segl-broker") == 0 {
+                link::OPEN.store(1, Ordering::Relaxed);
+            }
+        }
+    }
+    // SAFETY: as above.
     unsafe {
         if *sp > 1 {
             let arg = *sp.add(2) as *const u8;
@@ -696,5 +710,206 @@ mod threads {
             crate::report(b"cannot forbid further threads\n");
             exit(5);
         }
+    }
+}
+
+/// Adds an integer in decimal to a `String` (`T40`). Returns 0 when there is no memory.
+///
+/// # Safety
+/// `b` must point to a valid `String`.
+#[cfg(io)]
+#[no_mangle]
+unsafe extern "C" fn segl_rt_push_int(b: *mut Buf, lo: u64, hi: u64, signed: usize) -> usize {
+    let v = ((hi as u128) << 64) | lo as u128;
+    let neg = signed != 0 && (v as i128) < 0;
+    let mut m = if neg { (v as i128).unsigned_abs() } else { v };
+    let mut text = [b'-'; 40];
+    let mut i = 0;
+    for d in text.iter_mut().rev() {
+        let (q, r) = crate::udivmod(m, 10);
+        *d = b'0' + r as u8;
+        i += 1;
+        m = q;
+        if m == 0 {
+            break;
+        }
+    }
+    let x = text.get(40 - i - neg as usize..).unwrap_or(&[]);
+    // SAFETY: generated code passes a valid `String`.
+    unsafe { append(b, x) as usize }
+}
+
+/// # Safety
+/// `b` must point to a valid `String` that `x` does not borrow from.
+#[cfg(io)]
+unsafe fn append(b: *mut Buf, x: &[u8]) -> bool {
+    // SAFETY: `segl_rt_reserve` makes room for `x` after the `len` bytes.
+    unsafe {
+        if segl_rt_reserve(b, x.len(), 1) == 0 {
+            return false;
+        }
+        segl_rt_move(((*b).ptr + (*b).len) as *mut u8, x.as_ptr(), x.len());
+        (*b).len += x.len();
+    }
+    true
+}
+
+/// The connection to the broker, or in the test runtime its imitation.
+#[cfg(io)]
+mod link {
+    use super::*;
+    use crate::io::{self, Request};
+
+    /// The arguments as generated code lays them out.
+    #[repr(C)]
+    struct Args {
+        area: usize,
+        area_len: usize,
+        name: usize,
+        name_len: usize,
+        data: usize,
+        data_len: usize,
+        limit: u64,
+        timeout: u64,
+    }
+
+    /// # Safety
+    /// `a` must describe valid strings and `out` must be an empty `String`.
+    #[no_mangle]
+    unsafe extern "C" fn segl_rt_io(op: usize, a: *const Args, out: *mut Buf) -> usize {
+        // SAFETY: generated code passes valid strings.
+        let r = unsafe {
+            let a = &*a;
+            Request {
+                op: op as u8,
+                area: bytes(a.area as *const u8, a.area_len),
+                name: bytes(a.name as *const u8, a.name_len),
+                data: bytes(a.data as *const u8, a.data_len),
+                limit: a.limit,
+                timeout: a.timeout,
+            }
+        };
+        let bad = r.check();
+        if bad != 0 {
+            return bad as usize;
+        }
+        let mut give = |x: &[u8]| {
+            // SAFETY: `out` is a valid `String` that `x` does not come from.
+            if !unsafe { append(out, x) } {
+                crate::fault(b"F-POOL\n");
+            }
+        };
+        serve(&r, &mut give) as usize
+    }
+
+    #[cfg(count)]
+    fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
+        static LOCK: crate::sync::Mutex = crate::sync::Mutex::new();
+        static STATE: AtomicUsize = AtomicUsize::new(0);
+        const HEAD: usize = (size_of::<io::Imitation>() + 4095) / 4096 * 4096;
+        LOCK.lock();
+        let mut at = STATE.load(Ordering::Relaxed);
+        if at == 0 {
+            at = map(HEAD + io::MEMORY);
+            if at == 0 {
+                crate::fault(b"F-POOL\n");
+            }
+            STATE.store(at, Ordering::Relaxed);
+        }
+        // SAFETY: the mapping lives until the end and only the holder of
+        // `LOCK` uses it. Zero bytes are a valid, empty `Imitation`.
+        let s = unsafe {
+            let state = &mut *(at as *mut io::Imitation);
+            let mem = core::slice::from_raw_parts_mut((at + HEAD) as *mut u8, io::MEMORY);
+            state.serve(mem, r, give)
+        };
+        LOCK.unlock();
+        s
+    }
+
+    #[cfg(not(count))]
+    pub static OPEN: AtomicUsize = AtomicUsize::new(0);
+
+    #[cfg(not(count))]
+    const FD: usize = 4;
+
+    /// Sends or receives all of `n` bytes at `p`.
+    #[cfg(not(count))]
+    fn all(call: usize, mut p: usize, mut n: usize) -> bool {
+        while n > 0 {
+            // SAFETY: the callers pass a live range of `n` bytes for this direction.
+            let r = unsafe { syscall(call, FD, p, n, 0, 0, 0) } as isize;
+            if r == -4 {
+                continue;
+            }
+            if r <= 0 {
+                return false;
+            }
+            p += r as usize;
+            n -= r as usize;
+        }
+        true
+    }
+
+    #[cfg(not(count))]
+    fn exchange(r: &Request, timeout: u64, give: &mut dyn FnMut(&[u8])) -> Option<u32> {
+        let head = r.head(timeout);
+        for part in [&head[..], r.area, r.name, r.data] {
+            if !all(1, part.as_ptr() as usize, part.len()) {
+                return None;
+            }
+        }
+        let mut h = [0u8; 12];
+        if !all(0, h.as_mut_ptr() as usize, 12) {
+            return None;
+        }
+        let (status, len) = r.answer(&h)?;
+        if len == 0 {
+            return Some(status);
+        }
+        let p = alloc(len);
+        if p == 0 {
+            crate::fault(b"F-POOL\n");
+        }
+        // SAFETY: `p` holds `len` bytes that only this function uses, and it is freed once.
+        unsafe {
+            let ok = all(0, p, len) && io::utf8(bytes(p as *const u8, len));
+            if ok {
+                give(bytes(p as *const u8, len));
+            }
+            free(p, len);
+            ok.then_some(status)
+        }
+    }
+
+    #[cfg(not(count))]
+    fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
+        use core::sync::atomic::AtomicU32;
+        static BUSY: AtomicU32 = AtomicU32::new(0);
+        if r.op > io::REPLACE || OPEN.load(Ordering::Relaxed) == 0 {
+            return io::UNAVAILABLE;
+        }
+        let end = now().saturating_add(r.timeout);
+        while BUSY
+            .compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed)
+            .is_err()
+        {
+            if now() >= end {
+                return io::TIMEOUT;
+            }
+            wait(&BUSY, 1, Some(end));
+        }
+        let s = if OPEN.load(Ordering::Relaxed) == 0 {
+            io::UNAVAILABLE
+        } else {
+            exchange(r, end.saturating_sub(now()), give).unwrap_or_else(|| {
+                // The stream cannot be trusted any more.
+                OPEN.store(0, Ordering::Relaxed);
+                io::UNAVAILABLE
+            })
+        };
+        BUSY.store(0, Ordering::Release);
+        wake(&BUSY, 1);
+        s
     }
 }

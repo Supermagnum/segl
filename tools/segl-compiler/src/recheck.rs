@@ -98,7 +98,7 @@ fn shared(prog: &Program) -> Result<(), (&'static str, Pos)> {
                 match callee {
                     Callee::Fn(n) => todo.push(*n),
                     Callee::Locked(..)
-                    | Callee::Sys(Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_)) => {
+                    | Callee::Sys(Sys::Tick | Sys::Send(_) | Sys::Receive(_) | Sys::Select(_) | Sys::Io(..)) => {
                         return Err(("a wait while a lock is held", inst.pos))
                     }
                     Callee::Builtin(_) | Callee::Sys(Sys::Now) => {}
@@ -723,6 +723,33 @@ impl V<'_> {
                         must(!self.ty(dst)?.tracks(), STALE)?;
                         None
                     }
+                    Callee::Sys(Sys::Io(op, area)) => {
+                        let want = match op {
+                            IoOp::Write => "console.write",
+                            IoOp::ReadLine => "console.read",
+                            IoOp::Read => "storage.read",
+                            IoOp::Create | IoOp::Replace => "storage.write",
+                            IoOp::TestInput | IoOp::TestOutput | IoOp::TestFile => "",
+                        };
+                        let granted = if want.is_empty() {
+                            self.f.kind == FnKind::Test
+                        } else {
+                            self.prog.shared.permissions.iter().any(|p| {
+                                p.id == want
+                                    && match &p.area {
+                                        Some(a) => a == area && !a.is_empty(),
+                                        None => area.is_empty(),
+                                    }
+                            })
+                        };
+                        must(granted, "an io call without its permission")?;
+                        let Ty::Result(a, _) = self.ty(dst)? else {
+                            return Err(BAD);
+                        };
+                        let text = matches!(op, IoOp::ReadLine | IoOp::Read | IoOp::TestOutput);
+                        must(*a == if text { Ty::String } else { Ty::Unit }, BAD)?;
+                        None
+                    }
                     Callee::Sys(Sys::Now) => {
                         must(args.is_empty(), BAD)?;
                         None
@@ -770,7 +797,9 @@ impl V<'_> {
                         | Builtin::VecClear
                         | Builtin::StrNew
                         | Builtin::StrPush
-                        | Builtin::StrClear => None,
+                        | Builtin::StrClear
+                        | Builtin::StrPushInt
+                        | Builtin::StrByte => None,
                     },
                 };
                 for (o, h) in args.iter().zip(&hs) {

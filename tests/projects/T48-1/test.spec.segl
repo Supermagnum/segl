@@ -1,0 +1,11 @@
+-- test: T48-1
+-- expect: run-pass
+-- main: 0
+container Test version 1.0.0
+   profile server
+   requires console.write
+   requires console.read
+   requires storage.read(area => "data")
+   requires storage.write(area => "data")
+   requires storage.read(area => "other")
+end

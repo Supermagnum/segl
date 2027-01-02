@@ -56,6 +56,15 @@ pub struct Sched {
     /// When the waiting call gives up.
     deadline: Option<u64>,
     waiting: Option<Sys>,
+    /// The imitation of the broker (`T48`), made at the first call.
+    io: Option<Box<(crate::io::Imitation, Vec<u8>)>>,
+}
+
+fn text(v: &Val) -> R<&[u8]> {
+    match v {
+        Val::Str(s) => Ok(s),
+        _ => bug("expected text"),
+    }
 }
 
 struct Parked {
@@ -86,7 +95,7 @@ impl Sched {
             Sys::Send(c) => (self.queues[*c].len() as u64) < prog.shared.channels[*c].capacity,
             Sys::Receive(c) => !self.queues[*c].is_empty(),
             Sys::Select(cs) => cs.iter().any(|&c| !self.queues[c].is_empty()),
-            Sys::Now | Sys::Tick => true,
+            Sys::Now | Sys::Tick | Sys::Io(..) => true,
         }
     }
 
@@ -204,11 +213,54 @@ impl M<'_> {
         }
     }
 
+    fn io(&mut self, op: IoOp, area: &str, vs: &[Val]) -> R<Val> {
+        let mut r = crate::io::Request {
+            op: op.code(),
+            area: area.as_bytes(),
+            name: &[],
+            data: &[],
+            limit: 0,
+            timeout: 0,
+        };
+        match op {
+            IoOp::Write | IoOp::TestInput => r.data = text(&vs[0])?,
+            IoOp::ReadLine => r.limit = int(&vs[0])? as u64,
+            IoOp::Read => {
+                r.name = text(&vs[0])?;
+                r.limit = int(&vs[1])? as u64;
+            }
+            IoOp::Create | IoOp::Replace | IoOp::TestFile => {
+                r.name = text(&vs[0])?;
+                r.data = text(&vs[1])?;
+            }
+            IoOp::TestOutput => {}
+        }
+        let st = self.sched.io.get_or_insert_with(|| {
+            Box::new((crate::io::Imitation::new(), vec![0; crate::io::MEMORY]))
+        });
+        let mut got = Vec::new();
+        let status = st.0.serve(&mut st.1, &r, &mut |x| got = x.to_vec());
+        if status != 0 {
+            return Ok(Val::Enum(1, vec![Val::Enum(status as usize - 1, vec![])]));
+        }
+        let v = if op.gives_text() {
+            let id = if got.is_empty() { 0 } else { self.alloc() };
+            Val::Str(Buf { items: got, id })
+        } else {
+            Val::Unit
+        };
+        Ok(Val::Enum(0, vec![v]))
+    }
+
     /// `None` when the call has to wait.
     pub fn sys(&mut self, s: &Sys, mut vs: Vec<Val>) -> R<Option<Val>> {
         let now = self.sched.now;
         let v = match s {
             Sys::Now => Val::Int(now as i128),
+            Sys::Io(op, area) => {
+                self.sched.left = 0;
+                self.io(*op, area, &vs)?
+            }
             Sys::Tick => {
                 let (next, missed) = next_start(int(&vs[0])? as u64, int(&vs[1])? as u64, now);
                 self.trace.missed += missed;
@@ -249,7 +301,7 @@ impl M<'_> {
                             .position(|&c| !self.sched.queues[c].is_empty())
                             .unwrap_or(cs.len()) as i128,
                     ),
-                    Sys::Now | Sys::Tick => return bug("bad runtime call"),
+                    Sys::Now | Sys::Tick | Sys::Io(..) => return bug("bad runtime call"),
                 }
             }
         };

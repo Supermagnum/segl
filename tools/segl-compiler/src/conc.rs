@@ -10,6 +10,8 @@ pub struct Conc {
     pub channels: BTreeMap<String, usize>,
     /// The definition of `Channel_Error`, made when first used.
     pub error: Option<usize>,
+    /// The definition of `Io_Error`, made when first used.
+    pub io_error: Option<usize>,
     channel_bytes: u64,
     decls: Vec<ProtectedDecl>,
     tasks: Vec<TaskDecl>,
@@ -18,6 +20,67 @@ pub struct Conc {
 }
 
 impl Cx {
+    pub fn io_error(&mut self, pos: Pos) -> usize {
+        if let Some(d) = self.conc.io_error {
+            return d;
+        }
+        let d = self.prog.defs.len();
+        self.prog.defs.push(Def {
+            name: "Io_Error".into(),
+            kind: DefKind::Enum {
+                variants: IO_ERRORS.iter().map(|n| (n.to_string(), vec![])).collect(),
+            },
+            copy: true,
+            pos,
+        });
+        self.conc.io_error = Some(d);
+        d
+    }
+
+    /// `A8` to `A12`.
+    pub fn add_permission(&mut self, p: &Permission, pos: Pos) -> R<()> {
+        let id = p.parts.join(".");
+        let storage = match id.as_str() {
+            "console.write" | "console.read" => false,
+            "storage.read" | "storage.write" => true,
+            _ => return unsupported("permissions", pos),
+        };
+        if self.prog.kind != Kind::Program {
+            return unsupported("permissions outside a program", pos);
+        }
+        let area = match (storage, &p.args[..]) {
+            (false, []) => None,
+            (false, _) => return err("E0604", format!("{id} takes no arguments"), pos),
+            (true, [(k, e)]) if k == "area" => match &e.kind {
+                ExprKind::Literal(Literal::String(a)) if area_ok(a) => Some(a.clone()),
+                _ => {
+                    return err(
+                        "E0604",
+                        "area is a text literal of a to z, 0 to 9 and _, at most 64 characters, starting with a letter",
+                        e.pos,
+                    )
+                }
+            },
+            (true, _) => {
+                return err(
+                    "E0604",
+                    format!("{id} needs exactly one argument, area => \"name\""),
+                    pos,
+                )
+            }
+        };
+        let g = Grant { id, area };
+        let ps = &mut self.prog.shared.permissions;
+        if ps.contains(&g) {
+            return err("E0102", "this permission is listed twice", pos);
+        }
+        ps.push(g);
+        if !permissions_ok(ps) {
+            return err("E1003", "a program can name at most 16 areas", pos);
+        }
+        Ok(())
+    }
+
     pub fn channel_error(&mut self, pos: Pos) -> usize {
         if let Some(d) = self.conc.error {
             return d;
@@ -236,6 +299,7 @@ impl Cx {
     fn is_ctor(&self, n: &str) -> bool {
         matches!(n, "Some" | "None" | "Ok" | "Err")
             || CHANNEL_ERRORS.contains(&n)
+            || IO_ERRORS.contains(&n)
             || self.variants.contains_key(n)
             || self.gen.variants.contains_key(n)
     }
@@ -281,6 +345,7 @@ impl Cx {
             ExprKind::Field { base, .. } => {
                 if owner(base).is_none_or(|o| {
                     !(o == "Channel_Error"
+                        || o == "Io_Error"
                         || self.types.contains_key(&o)
                         || self.gen.types.contains_key(&o))
                 }) {

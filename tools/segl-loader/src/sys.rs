@@ -663,8 +663,11 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
     }
     let none = [0usize; 1];
     let n = none.as_ptr() as usize;
+    // `J54`: tells the runtime that descriptor 4 leads to a broker.
+    let marked = [p(c"segl-broker"), 0];
+    let args = if plan.link.is_some() { marked.as_ptr() as usize } else { n };
     // SAFETY: the path is an empty C string and both lists end with null.
-    unsafe { sc(322, FD, p(c""), n, n, 0x1000) };
+    unsafe { sc(322, FD, p(c""), args, n, 0x1000) };
     Layer::Start
 }
 

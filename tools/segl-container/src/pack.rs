@@ -26,6 +26,9 @@ pub fn pack_project(dir: &Path, kind: BuildKind) -> Result<PathBuf> {
     if container_kind == "service" {
         return Err(refusal("E1104", "packing a service is not supported yet"));
     }
+    if container_kind == "library" && names_io_permission(&spec_text) {
+        return Err(refusal("E1104", "a library cannot use console or storage permissions"));
+    }
     let mut files = collect_files(dir, &container_kind)?;
     files.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     if files.is_empty() {
@@ -368,6 +371,58 @@ fn without_comment(line: &str) -> &str {
     line
 }
 
+/// Whether a `requires` clause for `console` or `storage` appears anywhere (`J53`).
+fn names_io_permission(spec: &str) -> bool {
+    let text: Vec<&str> = spec.lines().map(without_comment).collect();
+    let text = text.join("\n");
+    let words: Vec<&str> = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    words.windows(2).any(|w| w[0] == "requires" && matches!(w[1], "console" | "storage"))
+}
+
+fn area_ok(n: &str) -> bool {
+    n.len() <= 64
+        && n.starts_with(|c: char| c.is_ascii_lowercase())
+        && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// The one form of a `requires` clause that `J19` accepts.
+fn permission_line(line: &str) -> Option<crate::manifest::PermissionEntry> {
+    let rest = line.strip_prefix("requires ")?;
+    let (id, area) = match rest {
+        "console.write" | "console.read" => (rest, None),
+        _ => {
+            let (id, arg) = rest.split_once("(area => \"")?;
+            let area = arg.strip_suffix("\")")?;
+            if !matches!(id, "storage.read" | "storage.write") || !area_ok(area) {
+                return None;
+            }
+            (id, Some(area.to_string()))
+        }
+    };
+    Some(crate::manifest::PermissionEntry { id: id.into(), area })
+}
+
+fn permissions(spec: &str, mentioned: usize) -> Result<Vec<crate::manifest::PermissionEntry>> {
+    let no = || refusal("E1104", "this permission, or the form it is written in, is not supported");
+    let mut out = Vec::new();
+    for line in spec.lines().map(|l| without_comment(l).trim()) {
+        if line.starts_with("requires") {
+            out.push(permission_line(line).ok_or_else(no)?);
+        }
+    }
+    out.sort();
+    let mut areas: Vec<&String> = out.iter().filter_map(|p| p.area.as_ref()).collect();
+    areas.sort();
+    areas.dedup();
+    if out.len() != mentioned || areas.len() > 16 || out.windows(2).any(|w| w[0] == w[1]) {
+        return Err(no());
+    }
+    Ok(out)
+}
+
 /// Packs a program with its build record (section 14.6).
 fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
     use crate::build_record as br;
@@ -392,11 +447,12 @@ fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
     if count("container") != 1 || count("profile") != 1 || profile != "server" {
         return refuse("the specification needs one header and profile server");
     }
-    if count("requires") + count("use") + count("bridge") > 0
+    if count("use") + count("bridge") > 0
         || tree.keys().any(|k| k == "segl.lock" || k.starts_with("bridges/"))
     {
-        return Err(refusal("E1104", "permissions, dependencies and bridges are not supported yet"));
+        return Err(refusal("E1104", "dependencies and bridges are not supported yet"));
     }
+    let granted = permissions(spec, count("requires"))?;
 
     let rec_bytes = br::read_plain(&dir.join(format!("{stem}.build")), br::MAX_RECORD)
         .map_err(|m| bad(format!("cannot read the build record: {m}")))?;
@@ -440,9 +496,9 @@ fn pack_program(dir: &Path, stem: &str) -> Result<PathBuf> {
         unsafe_bridges: Vec::new(),
         source_hash,
     };
-    let bytes = crate::manifest::encode_manifest_for(
+    let bytes = crate::manifest::encode_manifest_with(
         &manifest,
-        true,
+        &granted,
         source_hash,
         &rec.seglc,
         &format!("cranelift {}", rec.cranelift),

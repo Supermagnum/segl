@@ -731,7 +731,7 @@ impl C<'_> {
                         }
                         None
                     }
-                    Callee::Sys(Sys::Now | Sys::Tick | Sys::Select(_)) => None,
+                    Callee::Sys(Sys::Now | Sys::Tick | Sys::Select(_) | Sys::Io(..)) => None,
                     Callee::Sys(Sys::Send(c) | Sys::Receive(c)) => {
                         if self.prog.shared.channels[*c].ty.tracks() {
                             self.fail("E0303", "a channel cannot carry a reference", pos);

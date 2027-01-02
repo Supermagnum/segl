@@ -1,0 +1,31 @@
+-- test: T40-1
+-- expect: run-pass
+container body Test
+
+   type Percent is range 0 .. 100
+   type Meters is new i32
+
+   test "values become text" is
+      assert(String.from(0).as_str() == "0")
+      assert(String.from(-42).as_str() == "-42")
+      let a: i8 := -128
+      assert(String.from(a).as_str() == "-128")
+      let b: u64 := 18446744073709551615
+      assert(String.from(b).as_str() == "18446744073709551615")
+      let c: i128 := -170141183460469231731687303715884105728
+      assert(String.from(c).as_str() == "-170141183460469231731687303715884105728")
+      let d: u128 := 340282366920938463463374607431768211455
+      assert(String.from(d).as_str() == "340282366920938463463374607431768211455")
+      let p: Percent := 55
+      assert(String.from(p).as_str() == "55")
+      let m: Meters := 7
+      assert(String.from(m).as_str() == "7")
+      assert(String.from(true).as_str() == "true")
+      assert(String.from("").len() == 0)
+      let mut s := String.from("n=")
+      s.push(12)
+      s.push(" ")
+      s.push(false)
+      assert(s.as_str() == "n=12 false")
+   end
+end

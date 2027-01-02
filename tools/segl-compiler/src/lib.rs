@@ -9,6 +9,13 @@ mod check;
 mod codegen;
 mod error;
 mod interp;
+#[path = "../../segl-rt/src/io.rs"]
+mod io;
+
+/// Used by `io`, which is shared with the runtime.
+fn compare(a: &[u8], b: &[u8]) -> i64 {
+    a.cmp(b) as i64
+}
 mod lex;
 mod lower;
 pub mod native;

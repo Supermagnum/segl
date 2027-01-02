@@ -203,6 +203,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
 | Q64 | Should programs without permissions also have their direct output cleaned? | Clean it for every program, or keep `J28` as it is | Clean it for every program in a later version | `J28`, `J50` | Waiting for the owner |
 | Q65 | May `storage.write` reveal whether a file exists? | Accept it, or require `storage.read` too | Accept it, because creating a new file needs that answer | `A9`, `J49` | Waiting for the owner |
+| Q66 | Should libraries be allowed to use `Console` and `Storage` under `A4`? | Allow it when dependencies are built, or keep it for programs | Decide together with dependencies | `A4`, `A12` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -489,6 +490,13 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V218 | Console output also replaces direction marks and line separators. Each line starts with `| ` and each write ends a line. | Provisional |
 | V219 | For programs with a broker, direct output on descriptors 1 and 2 is cleaned and sent to standard error, at most 1 MiB. | Provisional |
 | V220 | The timeout does not interrupt a file operation. A damaged request gives exit code 5. | Provisional |
+| V221 | The modules are `Console` and `Storage`, with one shared error type `Io_Error`. Every call, also a file call, takes a timeout. | Provisional |
+| V222 | The area in a `Storage` call is a literal, so that the compiler can check it. | Provisional |
+| V223 | `String.from` and `push` turn values into text. `byte` reads one byte, because the example needs to look inside text. | Provisional |
+| V224 | New codes `E0305` and `E0604`. `seglc` has no `Secret<T>` yet, so `M21` is not tested. | Provisional |
+| V225 | Tests fill and read the imitation with `test_input`, `test_output` and `test_file`. The imitation has no folders and holds 256 files and 16 MiB. | Provisional |
+| V226 | `segl-test pack` reads `requires` only in one fixed one-line form and sorts the permissions. | Provisional |
+| V227 | Programs that use the broker, or turn integers into text, get a runtime with the note for tasks, so that the older runtimes stay unchanged. The loader marks a program with a broker by the fixed program name `segl-broker`. Libraries and services cannot use these permissions yet. | Provisional |
 
 ## Crates used by the compiler
 

@@ -150,6 +150,9 @@ const BUILTINS: &[&str] = &[
     "Range_Error",
     "Secret",
     "Channel_Error",
+    "Io_Error",
+    "Console",
+    "Storage",
     "assert",
     "wrapping_add",
     "wrapping_sub",
@@ -447,7 +450,7 @@ impl Cx {
                     Clause::Requires(p) if p.parts == ["disk", "control"] => {
                         return unsupported("encrypted disks are planned (DK20)", *pos)
                     }
-                    Clause::Requires(_) => return unsupported("permissions", *pos),
+                    Clause::Requires(p) => self.add_permission(p, *pos)?,
                     Clause::Use { .. } => return unsupported("dependencies", *pos),
                 }
             }
@@ -798,7 +801,7 @@ impl Cx {
                             i.pos,
                         );
                     };
-                    if self.conc.error == Some(id) {
+                    if self.conc.error == Some(id) || self.conc.io_error == Some(id) {
                         return err(
                             "E0201",
                             "impl needs a type declared in this container",
@@ -1430,6 +1433,10 @@ impl Cx {
             "Instant" => Ty::Int(IntK::Inst),
             "Secret" => return unsupported("Secret", pos),
             "Channel_Error" => Ty::Def(self.channel_error(pos)),
+            "Io_Error" => Ty::Def(self.io_error(pos)),
+            "Console" | "Storage" => {
+                return err("E0201", format!("{n} is a module and not a type"), pos)
+            }
             "str" => Ty::Str,
             "String" => Ty::String,
             "Range_Error" => Ty::RangeError,

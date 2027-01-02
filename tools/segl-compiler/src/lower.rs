@@ -2421,6 +2421,9 @@ impl<'a> L<'a> {
                 if let Some((d, v)) = self.find_variant(n, want, pos)? {
                     return self.variant(d, v, &[], pos);
                 }
+                if n == "Console" || n == "Storage" {
+                    return err("E0201", format!("{n} is a module and not a value"), pos);
+                }
                 if self.cx.conc.channels.contains_key(n) {
                     return err("E0201", "a channel is not a value", pos);
                 }
@@ -2436,6 +2439,9 @@ impl<'a> L<'a> {
                 let tn = self.static_name(base).unwrap_or_default();
                 if tn == "Channel_Error" {
                     self.cx.channel_error(pos);
+                }
+                if tn == "Io_Error" {
+                    self.cx.io_error(pos);
                 }
                 if let Some(v) = self.generic_qualified(&tn, name) {
                     return self.generic_make(&tn, Some(v), &[], want, pos);
@@ -2645,6 +2651,8 @@ impl<'a> L<'a> {
     fn qualified(&self, tn: &str, n: &str) -> Option<(usize, usize)> {
         let d = if tn == "Channel_Error" {
             self.cx.conc.error?
+        } else if tn == "Io_Error" {
+            self.cx.conc.io_error?
         } else {
             *self.cx.types.get(tn)?
         };
@@ -3039,8 +3047,18 @@ impl<'a> L<'a> {
 
     /// A variant of `Channel_Error` named alone (`P32`).
     fn error_variant(&mut self, n: &str, want: Option<&Ty>, pos: Pos) -> Option<(usize, usize)> {
-        let v = CHANNEL_ERRORS.iter().position(|x| *x == n)?;
         let own = self.cx.variants.contains_key(n) || self.cx.gen.variants.contains_key(n);
+        if let Some(v) = IO_ERRORS.iter().position(|x| *x == n) {
+            let wanted = self
+                .cx
+                .conc
+                .io_error
+                .is_some_and(|d| want == Some(&Ty::Def(d)));
+            if wanted || !own && !CHANNEL_ERRORS.contains(&n) {
+                return Some((self.cx.io_error(pos), v));
+            }
+        }
+        let v = CHANNEL_ERRORS.iter().position(|x| *x == n)?;
         let wanted = self
             .cx
             .conc
@@ -3050,6 +3068,96 @@ impl<'a> L<'a> {
             return None;
         }
         Some((self.cx.channel_error(pos), v))
+    }
+
+    /// A call of `Console` or `Storage` (`T42` to `T49`).
+    fn io_call(&mut self, tn: &str, name: &str, args: &[Arg], pos: Pos) -> R<V> {
+        let Some(op) = IoOp::ALL.into_iter().find(|o| o.name() == (tn, name)) else {
+            return err("E0101", format!("{tn} has no function {name}"), pos);
+        };
+        if matches!(self.ctx, Ctx::Pre | Ctx::Post) {
+            return err("E0401", format!("a contract cannot use {tn}"), pos);
+        }
+        if op.permission().is_none() {
+            if self.f.kind != FnKind::Test {
+                return err("E0201", format!("{tn}.{name} exists only in a test block"), pos);
+            }
+            if self.cx.prog.kind != Kind::Program {
+                return unsupported(&format!("{tn} outside a program"), pos);
+            }
+        }
+        let ts = op.params();
+        let skip = op.has_area() as usize;
+        if ts.len() + skip != args.len() {
+            return err(
+                "E0201",
+                format!("{tn}.{name} takes {} arguments", ts.len() + skip),
+                pos,
+            );
+        }
+        let mut area = String::new();
+        if op.has_area() {
+            let a = &args[0].value;
+            match &a.kind {
+                ExprKind::Literal(Literal::String(s)) if area_ok(s) => area = s.clone(),
+                ExprKind::Literal(Literal::String(_)) if op.permission().is_some() => {
+                    return err("E0601", "the container lists no such area", pos)
+                }
+                _ => return err("E0201", "the area must be a text literal", a.pos),
+            }
+        }
+        if !self.cx.prog.io_allowed(op, &area, self.f.kind) {
+            let id = op.permission().unwrap_or("");
+            let need = if op.has_area() {
+                format!("{id}(area => \"{area}\")")
+            } else {
+                id.to_string()
+            };
+            return err(
+                "E0601",
+                format!("{tn}.{name} needs requires {need} in the specification file"),
+                pos,
+            );
+        }
+        let ops = self.args(&args[skip..], &ts)?;
+        let e = Ty::Def(self.cx.io_error(pos));
+        let t = Ty::Result(Box::new(op.result()), Box::new(e));
+        self.sys(Sys::Io(op, area), ops, t, pos)
+    }
+
+    /// Adds the text of `v` to the `String` behind `r` (`T40`).
+    fn push_text(&mut self, r: Op, v: V, pos: Pos) -> R<V> {
+        let (x, t) = v;
+        let s = |s: &str| Op::Const(Const::Str(s.into()));
+        match t {
+            Ty::Str => Ok(self.builtin(Builtin::StrPush, vec![r, x], Ty::Unit, pos)),
+            Ty::Bool => {
+                let (dst, out) = self.out(Ty::Str, pos);
+                let (yes, no, done) = (self.new_block(), self.new_block(), self.new_block());
+                self.branch(x, yes, no, pos);
+                for (b, w) in [(yes, "true"), (no, "false")] {
+                    self.start(b);
+                    self.emit(
+                        InstKind::Assign {
+                            dst: dst.clone(),
+                            src: s(w),
+                        },
+                        pos,
+                    );
+                    self.goto(done, pos);
+                }
+                self.start(done);
+                Ok(self.builtin(Builtin::StrPush, vec![r, out.0], Ty::Unit, pos))
+            }
+            t if self.cx.prog.number(&t).is_some() => {
+                Ok(self.builtin(Builtin::StrPushInt, vec![r, x], Ty::Unit, pos))
+            }
+            t => err(
+                "E0201",
+                format!("{} cannot be turned into text", self.tn(&t)),
+                pos,
+            ),
+        }
     }
 
     fn channel_call(&mut self, c: usize, name: &str, args: &[Arg], pos: Pos) -> R<V> {
@@ -3546,6 +3654,20 @@ impl<'a> L<'a> {
         }
         match (tn, name) {
             ("Secret", _) => return unsupported("Secret", pos),
+            ("Console" | "Storage", _) => return self.io_call(tn, name, args, pos),
+            ("String", "from") => {
+                if args.len() != 1 {
+                    return err("E0201", "String.from takes one argument", pos);
+                }
+                let v = self.known(&args[0].value)?;
+                let t = v.1.clone();
+                let x = self.fix(v, pos);
+                let out = self.builtin(Builtin::StrNew, vec![], Ty::String, pos);
+                let p = out.0.place().cloned().unwrap_or(Place::new(0));
+                let r = self.borrow(p, Ty::String, true, pos).0;
+                self.push_text(r, (x, t), pos)?;
+                return Ok(out);
+            }
             ("Instant", "now") => {
                 if !args.is_empty() {
                     return err("E0201", "now takes no arguments", pos);
@@ -3787,6 +3909,24 @@ impl<'a> L<'a> {
                         self.builtin(Builtin::VecClear, vec![r], Ty::Unit, pos)
                     }
                 })
+            }
+            (Ty::String, "push") => {
+                arity(1)?;
+                let r = self.receiver(p, t.clone(), true, pos)?;
+                let v = self.known(&args[0].value)?;
+                self.push_text(r, v, pos)
+            }
+            (Ty::String | Ty::Str, "byte") => {
+                arity(1)?;
+                let s = if t == Ty::Str {
+                    self.fix((Op::Load(p), Ty::Str), pos)
+                } else {
+                    let r = self.receiver(p, t.clone(), false, pos)?;
+                    self.builtin(Builtin::StrAsStr, vec![r], Ty::Str, pos).0
+                };
+                let i = self.index(&args[0].value)?;
+                let rt = Ty::Option(Box::new(Ty::Int(IntK::U8)));
+                Ok(self.builtin(Builtin::StrByte, vec![s, i], rt, pos))
             }
             (Ty::String, "push_str" | "as_str" | "clear") => {
                 let r = self.receiver(p, t.clone(), name != "as_str", pos)?;

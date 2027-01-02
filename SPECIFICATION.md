@@ -333,7 +333,7 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T21.** An integer literal takes the type its context expects, if the value fits. Otherwise it is `E0202`. Without an expected type it is `i32`. The literal takes that type directly. `T6` still holds.
 - **T22.** Every container must state its profile. A missing profile is `E0208`. A single-file test may omit the profile and then uses `server`.
 - **T23.** A layout field is read as an unsigned integer of the field width. A value that does not fit the field is `F-RANGE`.
-- **T24.** Version 1 has no printing and no printing trait.
+- **T24.** A program shows text only through `Console.write`, which needs the permission `console.write` (`T42`). There is no printing trait and no general format language.
 - **T25.** Version 1 has no map type. A lookup can search a `Vec` of records. That search is slower than a map.
 - **T26.** Arithmetic on two different range types is allowed when their base types are the same. The result has that base type. Types declared with `new` still do not mix (`T5`). Different base types are `E0201`.
 - **T27.** Function pointers, closures, `goto`, `volatile`, `async`, SIMD, reflection, metatables, Objective-C blocks and a host for scripts are not part of version 1.
@@ -349,6 +349,16 @@ literal     = INT | DECIMAL | DURATION | STRING | "true" | "false" ;
 - **T37.** Each distinct list of type arguments gives one separate copy of the function or type. Contracts and invariants are checked in every copy. A copy that contains itself is `E0201`. `seglc` refuses a program that needs more than 1000 copies, copies nested more than 32 deep, or a copied type with more than 10000 parts (`E1005`).
 - **T38.** `impl<T> W<T>` and `impl<T> Trait for W<T>` give methods to a generic record or enum. The arguments of the type in the `impl` header must be the type parameters of the `impl`, each once and in the same order (`E0201`). Each must repeat the bounds that the type declares (`E0201`) and may add more. A method exists for a copy only when the copy meets those bounds. Calling it otherwise is `E0201`. A copy meets a trait bound when such an `impl` of that trait applies to it. `W.f(...)` infers the type arguments as in `T34`. Two methods with one name for the same type, two `impl` blocks of one trait for the same type, and a method named like a variant are `E0102`, whatever the bounds. `T36` and the limits of `T37` apply to these methods.
 - **T39.** An `Instant` is a point on a monotonic clock, in nanoseconds from a start that is fixed for the whole run. `Instant.now()` reads the clock. `Instant + Duration` gives an `Instant`, also with `+=`. `Instant - Instant` gives a `Duration`. A result outside 0 to 2^64 - 1 nanoseconds is `F-OVERFLOW`. All comparison operators work. Any other operator, conversion, `for` bound, index and constant of this type is `E0201`. Reading the clock in a contract, directly or through other functions, is `E0401` (`C3`).
+- **T40.** `String.from(x)` makes a new `String` from an integer, a range type, a `new` type, a `bool` or a `str`. `s.push(x)` adds the same text to the end of `s`. Integers are written in decimal with a leading `-` when negative. A `bool` is `true` or `false`. Any other type is `E0201`.
+- **T41.** `t.byte(i)` on a `str` or `String` gives `Some` of the byte at index `i`, or `None` when `i` is negative or not less than the length.
+- **T42.** `Console` and `Storage` are built-in modules (section 5.5). They are neither values nor types (`E0201`). Each call returns `Result<T, Io_Error>` and takes a `timeout`. Files hold text. `limit` is the largest number of bytes accepted.
+- **T43.** The `area` argument of a `Storage` call is a text literal (`E0201`). A call whose permission, with that area, is not listed by the container is `E0601` (`A3`). The broker checks the same permission at run time and answers `Denied`.
+- **T44.** `Io_Error` is `Copy` and has the variants `Denied`, `Timeout`, `Too_Large`, `Invalid_Text`, `Invalid_Name`, `Not_Found`, `Exists`, `Not_A_File`, `No_Space`, `Limit`, `End_Of_Input`, `Unavailable` and `Failed`, with the meanings of `J43` to `J52`. `P32` applies to its variant names. Without an expected type, a name shared with `Channel_Error` means the variant of `Channel_Error`, so programs written before `Io_Error` keep their meaning.
+- **T45.** A `limit` above 65,536 for `Console.read_line` or 1,048,576 for `Storage.read`, and text above 65,536 bytes for `Console.write` or 1,048,576 bytes for a file, give `Too_Large`. A file name longer than 1024 bytes gives `Invalid_Name`. These are checked before the request is sent.
+- **T46.** Calls from several tasks are served one at a time. The timeout covers the wait for a turn. After that `J52` applies. Without a broker, or after the broker stopped, every call that passes `T45` gives `Unavailable`.
+- **T47.** A call of `Console` or `Storage` counts as a call that waits. `P25` applies: `E0503` in a protected object and `E0401` in a contract.
+- **T48.** `test` blocks, and every run in the interpreter, use an imitation in memory in place of the broker. Each run starts with empty areas, no input and no output. `Console.write` keeps the cleaned text (`J50`). `Console.read_line` reads the input given so far and gives `End_Of_Input` when none is left. Areas have no folders, so a name with `/` that passes `J47` gives `Not_Found`. The imitation holds at most 256 files and 16 MiB of files, input and output each, and gives `Limit` beyond that. It never waits. The interpreter and native code behave the same.
+- **T49.** Three calls exist only for tests: `Console.test_input(text)` adds input, `Console.test_output()` returns and clears the kept output, and `Storage.test_file(area, name, text)` puts a file into an area. They need no permission. A call outside a `test` block is `E0201`.
 
 ### 5.3 Small library example
 
@@ -489,6 +499,7 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `Range_Error` | Type with no fields | Error of `try_from` | None | `T6` |
 | `Secret<T>` | `Secret.new(x)` | Takes ownership of `x` and wipes on drop | `Secret.new` of a named `Copy` variable is `E0304`. No function returns the content | `M8`, `M20` |
 | `Channel_Error` | `Timeout` | Error of `send` and `receive` | None | `P5` |
+| `Io_Error` | `Denied`, `Timeout`, `Too_Large` and ten more | Error of `Console` and `Storage` | None | `T44` |
 
 `Some`, `None`, `Ok` and `Err` are constructors. `Some(x)` has type `Option<T>` when `x` has type `T`. `Ok(x)` and `Err(e)` need the other type argument from context. A missing context is `E0201`. There is no default error type.
 
@@ -518,6 +529,17 @@ These names are visible in every container. A program MUST NOT declare the same 
 | `push_str` | `fn push_str(&mut self, s: str)` on `String` | Adds the bytes of `s` | `F-POOL` if there is no free memory | `M11` |
 | `as_str` | `fn as_str(&self) -> str` on `String` | Borrows the string as `str` | None | `M4` |
 | `Instant.now` | `fn now() -> Instant` | Reads the monotonic clock | `E0401` in a contract | `T39` |
+| `String.from` | `fn from(x: X) -> String` | New string with the text of `x` | `F-POOL` if there is no free memory | `T40` |
+| `push` | `fn push(&mut self, x: X)` on `String` | Adds the text of `x` | `F-POOL` if there is no free memory | `T40` |
+| `byte` | `fn byte(&self, index: I) -> Option<u8>` on `str` and `String` | One byte | `None` outside the text | `T41` |
+| `Console.write` | `fn write(text: str, timeout: Duration) -> Result<(), Io_Error>` | Shows text. Needs `console.write` | `Io_Error` | `T42`, `J50` |
+| `Console.read_line` | `fn read_line(limit: usize, timeout: Duration) -> Result<String, Io_Error>` | Reads one line. Needs `console.read` | `Io_Error` | `T42`, `J51` |
+| `Storage.read` | `fn read(area: str, name: str, limit: usize, timeout: Duration) -> Result<String, Io_Error>` | Reads a whole file. Needs `storage.read` | `Io_Error` | `T42`, `J48` |
+| `Storage.create` | `fn create(area: str, name: str, text: str, timeout: Duration) -> Result<(), Io_Error>` | Writes a new file. Needs `storage.write` | `Exists` when the name is taken | `T42`, `J49` |
+| `Storage.replace` | `fn replace(area: str, name: str, text: str, timeout: Duration) -> Result<(), Io_Error>` | Replaces a file in one step or creates it. Needs `storage.write` | `Io_Error` | `T42`, `J49` |
+| `Console.test_input` | `fn test_input(text: str) -> Result<(), Io_Error>` | Adds input for a test | `E0201` outside a test | `T49` |
+| `Console.test_output` | `fn test_output() -> Result<String, Io_Error>` | Returns and clears the output of a test | `E0201` outside a test | `T49` |
+| `Storage.test_file` | `fn test_file(area: str, name: str, text: str) -> Result<(), Io_Error>` | Puts a file in place for a test | `E0201` outside a test | `T49` |
 
 `I` in `get` is any integer type or a range type, as in `G14`. `get` and `as_str` return a reference derived from `self` (`M4`). A returned reference that would outlive the vector or string is `E0303`.
 
@@ -556,7 +578,7 @@ In the `embedded` profile:
 - **M18.** A moved value is not dropped again. Drop runs only for a value that still owns its data (`M5`).
 - **M19.** A task `stack` value is a size in bytes.
 - **M20.** `Secret.new(x)` takes ownership of `x`. If `x` is a named variable of a `Copy` type, the call is `E0304`, because a copy would remain. Version 1 has no function that returns the content. Only bridges that accept `&Secret<T>` can use it.
-- **M21.** Version 1 has no printing trait.
+- **M21.** `Secret<T>`, and any value that holds one, can never be shown on the console, written to storage or turned into text. Passing one to `Console`, `Storage`, `String.from` or `push` on a `String` is `E0305`.
 - **M22.** A method that takes `&self` may be called through a `&mut` reference. During that call the value counts as borrowed by a shared reference (`M2`).
 - **M23.** Ownership is checked on SIR, along every possible path through a function.
 - **M24.** A reference is in use from the instruction that creates it to its last possible use on SIR. It is not always in use until the end of its block. A reference that is never used is in use only where it is created.
@@ -727,6 +749,7 @@ on_fault = "restart"
 - **A9.** `storage.read` and `storage.write` each need exactly the argument `area`, a text literal. An area name has 1 to 64 characters from `a` to `z`, `0` to `9` and `_`, and starts with a letter. It is a name and never a path. In this version an omitted `area` is refused and does not mean "any". `storage.write` gives no right to read.
 - **A10.** The person who starts a program connects each area to a folder. A program may name at most 16 different areas. The same permission with the same arguments may be listed once.
 - **A11.** In this version only the test loader grants these four permissions, through a broker (section 14.9).
+- **A12.** For the permissions of `A8` and `A9`, a missing, unknown or repeated argument and an invalid area name are `E0604`. A permission listed twice is `E0102`. More than 16 areas is `E1003`. In this version only programs use them. `seglc` refuses them in libraries and services as not supported.
 
 ### 8.4 Program start and end
 
@@ -1551,7 +1574,7 @@ Stages 1 to 6 SHOULD be written in Rust with no `unsafe`. The first target is `l
 
 SIR is the Segl intermediate representation. Every value, type, block, branch, call, move, borrow, drop, check and fault has a source position. A position is a file name, a line and a column, starting from 1.
 
-A SIR program is a list of functions. It also lists its protected objects, each with the function that builds its start value, its tasks, each with its function, stack size and priority, and its channels, each with its type and capacity. Each function has a name, typed parameters, a return type, local slots, and a list of blocks. Each block has a name and a list of instructions. The last instruction of a block is a branch, a jump, a return or a fault.
+A SIR program is a list of functions. It also lists its protected objects, each with the function that builds its start value, its tasks, each with its function, stack size and priority, its channels, each with its type and capacity, and its permissions. Each function has a name, typed parameters, a return type, local slots, and a list of blocks. Each block has a name and a list of instructions. The last instruction of a block is a branch, a jump, a return or a fault.
 
 #### Types
 
@@ -1582,6 +1605,7 @@ Each instruction names its result slot when it produces a value, and the source 
 | `send` | Move a value into a channel or wait. Gives `Result<(), Channel_Error>` and drops the value after a timeout |
 | `receive` | Take a value out of a channel or wait. Gives `Result<T, Channel_Error>` |
 | `select` | Wait until one of several channels holds a message, at most for a `Duration` from a given `Instant`. Gives its index, or their number after the timeout. A `receive` with timeout 0 follows, and `select` runs again when another task took the message |
+| `io` | One call of `Console` or `Storage` (`T42`). Gives `Result<T, Io_Error>` |
 | `move` | Move a value. The old place is unusable |
 | `borrow` | Make `&T` |
 | `borrow_mut` | Make `&mut T` |
@@ -1632,6 +1656,7 @@ A check comes before the operation it guards. Every check MUST be its own instru
 | `E0302` | Conflicting borrows |
 | `E0303` | Reference outlives its value |
 | `E0304` | `Secret.new` of a named `Copy` variable |
+| `E0305` | `Secret<T>` passed to output or turned into text (`M21`) |
 | `E0401` | Contract has side effects |
 | `E0402` | Body doesn't match the specification |
 | `E0403` | `old(x)` where `x` is not `Copy` |
@@ -1644,6 +1669,7 @@ A check comes before the operation it guards. Every check MUST be its own instru
 | `E0601` | Missing permission |
 | `E0602` | Bridge missing for a target |
 | `E0603` | Library permission not listed by the user |
+| `E0604` | Invalid or missing permission argument (`A12`) |
 | `E0701` | Dependency doesn't match `segl.lock` or its signer |
 | `E0702` | Cyclic dependency |
 | `E0801` | Algorithm not `active` in the registry |
@@ -1833,7 +1859,7 @@ cranelift = "0.139.1"
 - **J16.** A build record is ASCII text of at most 4096 bytes. It has exactly the eight lines above, in that order. Each line is `key = "value"` and ends with one LF. Comments, blank lines and escapes are not allowed. `format` is `segl-build-2`. `name` follows the `name` rule of the manifest. `version`, `seglc` and `cranelift` are three decimal numbers with no leading zeros. `target` is a Linux target from section 13.2. `source_hash` (`N6`) and `program_sha3_512` are SHA3-512 digests written as 128 lowercase hex digits.
 - **J17.** `seglc` refuses to build when a file it compiled differs from the source tree it hashes, or when that tree holds a symbolic link, a device or a path that breaks `N4`.
 - **J18.** `segl-test pack` packs a program from `<stem>` and `<stem>.build`. It reads each file once and packs the bytes it checked. It refuses, with exit code 2, a code from `E1101` to `E1105` and no output file, unless `name` and `version` match the specification file, `targets` in `segl.toml` holds exactly the one `target`, `source_hash` matches the source tree, `program_sha3_512` matches the program, and the program is a 64-bit little-endian ELF file of type `ET_DYN` with no `PT_INTERP` header and the `e_machine` of the target (62 for `linux-x86_64`, 183 for `linux-arm64`, 243 for `linux-rv64`).
-- **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `permissions`, `dependencies`, `unsafe_bridges` and `hardening_off` are empty. A program with `requires`, `use`, `bridge`, `segl.lock`, files under `bridges/` or a profile other than `server` is refused.
+- **J19.** The payload holds the program at `builds/<target>/<stem>` and every file under `assets/` (`N9`). `builds` has one entry. `toolchain.segl` is `seglc` and `toolchain.backend` is `cranelift <version>` (`N15`). `permissions` holds the `requires` clauses of the specification file, sorted by `id` and then `area`. Each such clause stands alone on one line in the form `requires console.write` or `requires storage.read(area => "name")`, with single spaces. `dependencies`, `unsafe_bridges` and `hardening_off` are empty. A program with any other `requires`, `use`, `bridge`, `segl.lock`, files under `bridges/` or a profile other than `server` is refused.
 - **J20.** A build record is not signed. It catches mistakes between building and packing. It does not prove that the program was built from the source.
 - **J21.** The release program `segl` does not pack programs. Services are not packed. `segl run` in the release program stays unsupported. Only `segl-test run` starts a program from a container (section 14.7).
 
@@ -1895,6 +1921,8 @@ This section is a draft for test builds only. It changes nothing in sections 9 t
 - **J50.** Before text is shown, every control character except new line and tab, and the characters U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069, become U+FFFD. Each line starts with `| `. A write that does not end with a new line gets one. The text goes to standard output. For a program with a broker, descriptors 1 and 2 of the program lead to a pipe. The loader cleans that text in the same way, replaces bytes that are not UTF-8, and writes it to standard error. After 1 MiB the rest is dropped.
 - **J51.** Operation 2 reads from standard input up to a new line and returns the line without it. A carriage return before the new line is removed. The last line needs no new line. At the end of input the answer is `End_Of_Input`. A line longer than the limit gives `Too_Large` and the rest of that line is skipped. After `Timeout` the bytes already read are kept for the next request.
 - **J52.** The timeout bounds the wait for console input and output. A timeout of 0 tries once. A file operation that has started runs to its end. If the broker stops, the program gets no further access. The loader ends the broker when the program ends.
+- **J53.** `seglc` links programs that use `Console`, `Storage` or an integer turned into text with a runtime that carries the note of `J30`, because that runtime holds the clock and the lock for the broker. `segl-test pack` refuses a library whose specification file has a `requires` clause for one of these permissions (`E1104`).
+- **J54.** The loader starts a program that has a broker with the fixed program name `segl-broker` as its only argument. Without that argument the runtime does not touch descriptor 4 and every call gives `Unavailable`. The argument grants nothing by itself.
 
 ---
 
@@ -2071,7 +2099,7 @@ end
 | M2-1 | Two `&mut` references at the same time, both used afterwards | `E0302` |
 | M3-1 | Returned reference to a local value | `E0303` |
 | M7-1 | Index equal to the array length | `F-BOUNDS` |
-| M8-1 | Printing a `Secret<T>` | Deferred. Version 1 has no printing |
+| M8-1 | Passing a `Secret<T>` to `Console.write` | `E0305` |
 | M8-2 | `Secret.new` of a named integer variable | `E0304` |
 | M9-1 | Two functions that call each other, `embedded` | `E0501` |
 | C1-1 | Call that breaks `pre` | `F-PRE` |
@@ -2127,6 +2155,12 @@ end
 | T21-3 | `let p: Percent := 101` | `E0202` |
 | T23-1 | Layout record with field `n` at bits `0 .. 7`, store 5, read `n` | Read value 5, `run-pass` |
 | T24-1 | Call of a name `print` | `E0101` |
+| T40-1 | `String.from` and `push` with integers, `bool` and text | Decimal text, `true` or `false` |
+| T41-1 | `byte` inside and outside the text | `Some` or `None` |
+| T43-1 | Each call of `Console` and `Storage` without its permission | `E0601` |
+| T43-2 | The permission is missing from the manifest only | `Denied` at run time |
+| T46-1 | Several tasks use `Storage` at the same time | Every call succeeds |
+| T48-1 | The same test in the interpreter and as native code | Same result |
 | G12-3 | `?` on `None` in a function that returns `Option<i32>` | Returns `None` |
 | G12-4 | `?` on `Some(1)` in a function that returns `Option<i32>` | Continues with `1` |
 | G13-3 | Slice `a[1 .. 2]` of `[10, 20, 30]` | Slice `[20, 30]`, `run-pass` |

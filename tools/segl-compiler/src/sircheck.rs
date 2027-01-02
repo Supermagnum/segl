@@ -14,6 +14,10 @@ pub fn check_sir(prog: &Program) -> Result<(), Vec<Error>> {
     if prog.main.is_some_and(|m| m >= prog.functions.len()) {
         bad("main is not a function", Pos { line: 1, column: 1 });
     }
+    let ps = &prog.shared.permissions;
+    if !permissions_ok(ps) || (!ps.is_empty() && prog.kind != Kind::Program) {
+        bad("malformed permissions", Pos { line: 1, column: 1 });
+    }
     for o in &prog.shared.objects {
         let ok = ty_ok(prog, &o.ty)
             && !o.ty.tracks()
@@ -498,6 +502,15 @@ impl C<'_> {
                         let (i, du) = (Ty::Int(IntK::Inst), Ty::Int(IntK::Dur));
                         let ok = match s {
                             Sys::Now => ts.is_empty() && d == i,
+                            Sys::Io(op, area) => {
+                                need(
+                                    self.prog.io_allowed(*op, area, self.f.kind),
+                                    "io call without its permission",
+                                )?;
+                                ts == op.params()
+                                    && matches!(&d, Ty::Result(a, e)
+                                        if **a == op.result() && self.prog.is_io_error(e))
+                            }
                             Sys::Tick => ts == [i.clone(), du] && d == i,
                             Sys::Send(c) => {
                                 let c =
@@ -564,6 +577,18 @@ impl C<'_> {
                             }
                             Builtin::StrAsStr => ts.len() == 1 && s(false) && d == Ty::Str,
                             Builtin::StrClear => ts.len() == 1 && s(true) && d == Ty::Unit,
+                            Builtin::StrPushInt => {
+                                ts.len() == 2
+                                    && s(true)
+                                    && self.prog.number(&ts[1]).is_some()
+                                    && d == Ty::Unit
+                            }
+                            Builtin::StrByte => {
+                                ts.len() == 2
+                                    && ts[0] == Ty::Str
+                                    && self.prog.int_kind(&ts[1]).is_some()
+                                    && d == Ty::Option(Box::new(Ty::Int(IntK::U8)))
+                            }
                         };
                         need(ok, "bad built-in call")?;
                         need(

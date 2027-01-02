@@ -715,8 +715,14 @@ impl M<'_> {
                             vs.push(self.op(o)?);
                         }
                     }
-                    if matches!(callee, Callee::Builtin(Builtin::VecGet)) {
+                    if matches!(callee, Callee::Builtin(Builtin::VecGet | Builtin::StrByte)) {
                         vs[1] = Val::Int(self.index(&args[1])?);
+                    }
+                    if matches!(callee, Callee::Builtin(Builtin::StrPushInt)) {
+                        let k = prog
+                            .number(&self.op_ty(&args[1])?)
+                            .ok_or(Stop::Bug("bad integer"))?;
+                        vs[1] = Val::Str(k.text(int(&vs[1])?).into_bytes().into());
                     }
                     match callee {
                         Callee::Fn(i) | Callee::Locked(_, i) => {
@@ -746,6 +752,10 @@ impl M<'_> {
                             }
                         },
                         Callee::Builtin(b) => {
+                            let b = &match b {
+                                Builtin::StrPushInt => Builtin::StrPush,
+                                b => *b,
+                            };
                             if self.too_long(*b, &vs)? {
                                 return fault(Fault::Pool);
                             }
@@ -839,6 +849,13 @@ impl M<'_> {
         match b {
             Builtin::VecNew => return Ok(Val::List(vec![].into())),
             Builtin::StrNew => return Ok(Val::Str(vec![].into())),
+            Builtin::StrByte => {
+                let [Val::Str(s), Val::Int(i)] = &vs[..] else {
+                    return bug("bad built-in call");
+                };
+                let b = usize::try_from(*i).ok().and_then(|i| s.get(i));
+                return Ok(option(b.map(|&b| Val::Int(b as i128))));
+            }
             _ => {}
         }
         let arg = if vs.len() > 1 {
