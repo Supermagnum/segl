@@ -15,6 +15,15 @@ This document describes how a release of `seglc` would be built and signed. No r
 
 The file names in step 6 are examples. The release layout is not decided.
 
+## Licences
+
+`seglc` is under GPL-3.0-or-later. The runtime it carries is under Apache-2.0 WITH LLVM-exception. See `LICENSE`.
+
+1. Ship `LICENSE` and `LICENSES/` with every binary.
+2. Provide the corresponding source, as section 6 of the GPL requires. The signed tag in step 1 names that source.
+3. Ship the licence notices of the crates linked into `seglc`. `docs/decisions.md` lists them.
+4. Check that the licence of every new dependency is compatible with GPL-3.0.
+
 ## Check advisories before each release
 
 Do this before step 1.

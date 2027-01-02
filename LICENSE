@@ -1,0 +1,69 @@
+Licences for Segl
+
+Copyright (C) 2027 The Segl contributors
+
+The parts of this repository have different licences. The full texts are
+in LICENSES/.
+
+GPL-3.0-or-later
+  The GNU General Public License, version 3 or (at your option) any later
+  version. See LICENSES/GPL-3.0-or-later.txt.
+
+  tools/segl-compiler/
+  tools/segl-container/
+  tools/segl-loader/
+  tools/segl-keyholder/
+  tools/build_record.rs
+  tools/version.rs
+  tests/compile-pass/
+  tests/compile-fail/
+  tests/run/
+  tests/projects/
+  tests/keys/
+
+Apache-2.0 WITH LLVM-exception
+  The Apache License, version 2.0, with the LLVM exception.
+  See LICENSES/Apache-2.0.txt and LICENSES/LLVM-exception.txt.
+
+  tools/segl-rt/
+  examples/
+
+CC-BY-4.0
+  Creative Commons Attribution 4.0 International.
+  See LICENSES/CC-BY-4.0.txt.
+
+  SPECIFICATION.md
+  README.md
+  AGENTS.md
+  CLAUDE.md
+  docs/ (except docs/oin-member-horiz.jpg)
+  crypto/
+  .cursor/
+  .github/
+  .gemini/
+  .gitattributes
+  .gitignore
+  rust-toolchain.toml
+
+Not covered
+
+  docs/oin-member-horiz.jpg belongs to the Open Invention Network. None of
+  the licences above applies to it.
+
+  The licence texts in LICENSES/ keep their own terms.
+
+Programs built by seglc
+
+  The licence of seglc does not apply to a program because seglc checked,
+  ran or built it. A built program contains the runtime from
+  tools/segl-rt/, under Apache-2.0 WITH LLVM-exception.
+
+  If seglc places any material from its own source into a built program,
+  into SIR or into a build record, that material in the output is
+  available under Apache-2.0 WITH LLVM-exception.
+
+Files written by seglc new
+
+  seglc new writes a few lines of starter text. The Segl contributors
+  claim no rights in that text and attach no licence to it. You choose
+  the licence for your project.

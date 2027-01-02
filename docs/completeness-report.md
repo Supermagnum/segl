@@ -8,7 +8,7 @@ This report keeps every finding from the first check. Each finding has a status:
 
 **Not complete.**
 
-The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, the 0.9.0 `N8`, `T27` and own-compiler rules, the 0.10.0 rules for ownership, packing programs, floats, `Duration` and generics, the 0.11.0 rules for the test sandbox, tasks and channels, and the 0.12.0 drafts for a fixed cipher set and encrypted disks. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox is accepted for test builds and programs without permissions only. The rest of it and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are still waiting. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code. `seglc build` reading a library from a verified container is specified, not built. Programs can be packed into test containers (section 14.6). Services and release programs cannot. Only `segl-test run` starts a program from a container (section 14.7). The old design that translated Segl to Rust is replaced.
+The draft now applies the owner's language, platform, sealing and test-signing decisions, the 0.6.0 porting decisions, the 0.7.0 source-check and language rules, the 0.9.0 `N8`, `T27` and own-compiler rules, the 0.10.0 rules for ownership, packing programs, floats, `Duration` and generics, the 0.11.0 rules for the test sandbox, tasks and channels, and the 0.12.0 drafts for a fixed cipher set and encrypted disks. It is still not complete. Release signing stays blocked while every needed algorithm is `proposed`. The project still has one maintainer. Test signing is accepted for test builds only. The Linux sandbox is accepted for test builds and programs without permissions only. The rest of it and the bridge interfaces are proposals only. The byte form of `presence_key`, the software-token file format, Xous build format and Xous counter storage stay open. Licences are chosen. `seglc` in `tools/segl-compiler` checks names, types, ranges, ownership, contracts, source file names (`N8`) and `main` (`W1` to `W3`). `seglc emit-sir` writes SIR. `seglc test` runs each `test` block in its own process in an interpreter. `seglc build` produces unsigned `linux-x86_64` programs with Cranelift. They are not sandboxed when started directly. `segl-test pack` can put them into a test container, and `segl-test run` starts such a container in a sandbox when the program has no permissions, dependencies or bridges. `Vec` and `String` work. Tasks, protected objects and channels work inside one program. `C6` (`E0404`) is checked with `seglc check --previous`. The examples in `examples/` pass `seglc check`. Their tests run in the interpreter and, in the compiler tests, as machine code. `seglc build` reading a library from a verified container is specified, not built. Programs can be packed into test containers (section 14.6). Services and release programs cannot. Only `segl-test run` starts a program from a container (section 14.7). The old design that translated Segl to Rust is replaced.
 
 ## Build steps
 
@@ -94,7 +94,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | 16.2 test T2-1 | Wrong column. | Already corrected. | closed | 16.2 |
 | major | 16.4 | Base container and fuzz limits. | Apply the 16 MiB limit. Base container waits. | partly closed | 16.4. Q30 |
 | major | 15 | Specification file name. | Apply decision 17. | closed | `SPECIFICATION.md` |
-| major | 18 | Known open decisions. | Leave known. Licences still waiting. | waiting for a decision | Section 18 |
+| major | 18 | Known open decisions. | Leave known. Licences are chosen (15.4). | waiting for a decision | Section 18 |
 | major | 10.4 `L22` | Tool default target on an unknown host. | Change the tool to require `--target`. | closed | Tool now matches `L22`. |
 | major | 14.5 | No command rechecked unpacked source. | Add `verify-source`. | closed | `L24`, `N14`. Tested with test keys. |
 | major | 8.2 `D9` | Build from an unpacked library copy. | Compile only verified container bytes. | partly closed | Specified. `seglc` does not support dependencies. |
@@ -134,7 +134,7 @@ Section 16.3 tests that are not stored:
 
 Used in this draft: language decisions 1 to 8, platform decisions 9 to 12, signing and sealing decisions 13 to 16, repository decision 17, and the CESS candidate list.
 
-Waiting: licences, Linux sandbox for programs with permissions, bridge proposal, `presence_key` bytes, software-token parameters and file format, Linux TPM object names, Xous format, Xous storage, supervisor name, service lookup, and the section 18 items.
+Waiting: Linux sandbox for programs with permissions, bridge proposal, `presence_key` bytes, software-token parameters and file format, Linux TPM object names, Xous format, Xous storage, supervisor name, service lookup, and the section 18 items.
 
 Used in 0.5.0: test signing for test builds only.
 
@@ -150,7 +150,7 @@ Waiting from 0.9.0: the linker (`Q34`).
 
 Used in 0.11.0: acceptance of `V91` to `V128`, generic `impl` blocks, error codes for limits and refused packing, `seglc new`, a second SIR check, the test sandbox, declared channels, and tasks (`B40` to `B47`). `V129` to `V155` are accepted (`B49`).
 
-Used in 0.12.0: no channels between containers, `Two_Tasks` in the test policy, XMSS, the draft cipher set and the draft for encrypted disks (`B49` to `B55`). Waiting: `Q45` to `Q55`.
+Used in 0.12.0: no channels between containers, `Two_Tasks` in the test policy, XMSS, the draft cipher set and the draft for encrypted disks (`B49` to `B55`) and the licences (`B56`). Waiting: `Q45` to `Q55`.
 
 ## Gaps found by the porting guides
 

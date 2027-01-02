@@ -1842,6 +1842,7 @@ This section is a draft for test builds. It changes nothing in sections 9 to 12.
 segl-spec/
 ├── SPECIFICATION.md
 ├── LICENSE
+├── LICENSES/
 ├── CHANGELOG.md
 ├── crypto/registry.toml
 ├── examples/
@@ -1893,7 +1894,7 @@ segl-spec/
 ### 15.1 Codeberg rules to know first
 
 - **AI-generated code:** since July 2026, Codeberg's terms have [banned projects that mostly consist of code written by generative AI tools](https://www.omgubuntu.co.uk/2026/07/codeberg-bans-ai-generated-code). People have to write most of the code for a project hosted there. Ask Codeberg if a project's situation is unclear.
-- **Licence:** Codeberg is meant for [free and open-source content](https://docs.codeberg.org/getting-started/faq/). Choose a licence before publishing.
+- **Licence:** Codeberg is meant for [free and open-source content](https://docs.codeberg.org/getting-started/faq/). The licences are in section 15.4.
 - **Fallback:** if a repository doesn't fit Codeberg's rules, a self-hosted Forgejo server uses the same software.
 
 ### 15.2 Contribution rules
@@ -1918,7 +1919,18 @@ segl-spec/
 - `docs/decisions.md` records provisional choices. They are not specification text.
 - `docs/ownership-review.md` maps `M1` to `M32` to the compiler code for a human reviewer.
 - `docs/releasing.md` describes how a compiler release would be built and signed. A release waits for a second maintainer.
-- `LICENSE` and `CHANGELOG.md` do not exist yet.
+- `LICENSE` maps each path to its licence, and `LICENSES/` holds the texts. `CHANGELOG.md` does not exist yet.
+
+### 15.4 Licences
+
+| Part | Licence |
+|---|---|
+| `tools/segl-compiler`, `tools/segl-container`, `tools/segl-loader`, `tools/segl-keyholder` and other tool code | GPL-3.0-or-later |
+| `tools/segl-rt` and `examples/` | Apache-2.0 WITH LLVM-exception |
+| `SPECIFICATION.md`, `README.md` and the documentation | CC-BY-4.0 |
+| `docs/oin-member-horiz.jpg` | Excluded. It belongs to the Open Invention Network |
+
+`LICENSE` covers every other path, the output of `seglc` and files written by `seglc new`.
 
 ---
 
@@ -2348,7 +2360,7 @@ These are suggestions, not approvals. Check each crate's maintenance, licence an
 
 ## 18. Open decisions
 
-Further questions from the 0.4.0 draft are in `docs/decisions.md`. Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
+Further questions from the 0.4.0 draft are in `docs/decisions.md`. The licences are chosen (section 15.4). Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 
 | Question | Recommendation |
 |---|---|
@@ -2358,7 +2370,6 @@ Further questions from the 0.4.0 draft are in `docs/decisions.md`. Changes to se
 | Which tokens support brainpoolP512r1 and XMSS? | Check before choosing hardware |
 | Which OpenPGP library should the loader use? | rPGP 0.23.1 does not support brainpoolP512r1. See `docs/proposals/cipher-migration.md` |
 | Will the project meet Codeberg's rule on AI-generated code? | Decide how the code will be written before choosing the host |
-| Which licences? | Recommended, not chosen: CC0-1.0 for text, GPL-3.0 for code |
 | Final name? | Search for existing projects and trademarks before choosing |
 
 ---

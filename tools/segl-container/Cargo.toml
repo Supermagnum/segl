@@ -4,7 +4,7 @@ version = "0.7.0"
 edition = "2021"
 publish = false
 description = "Segl container pack, sign, attach, verify and verify-source tool"
-license = "UNLICENSED"
+license = "GPL-3.0-or-later"
 
 [features]
 default = []

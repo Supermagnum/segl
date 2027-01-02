@@ -51,7 +51,7 @@ OpenCV is very large. A full port would be a long project. Start with the parts 
 
 ## Licensing
 
-Code translated from OpenCV stays under OpenCV's licence, so keep its notices. Version 4.5.0 and later use Apache-2.0. Segl's own licence is not chosen yet. See `docs/decisions.md`.
+Code translated from OpenCV stays under OpenCV's licence, so keep its notices. Version 4.5.0 and later use Apache-2.0. Segl's examples use Apache-2.0 WITH LLVM-exception. See `LICENSE`.
 
 The example below was written from scratch. It is not a translation of OpenCV.
 

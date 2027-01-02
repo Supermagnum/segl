@@ -25,6 +25,7 @@ Segl is a draft programming language. It combines ownership, range types, contra
 | Path | Role |
 |---|---|
 | `SPECIFICATION.md` | The specification. |
+| `LICENSE`, `LICENSES/` | Which licence applies to each path, and the licence texts. |
 | `README.md` | Introduction for a programmer who has not heard of Segl. |
 | `docs/completeness-report.md` | Known gaps and their status. Do not treat a gap as a hidden feature. |
 | `docs/decisions.md` | Decisions already used, and questions that wait for the owner. |

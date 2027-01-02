@@ -4,7 +4,7 @@ version = "0.12.0"
 edition = "2021"
 publish = false
 description = "Starts verified Segl test programs without permissions in a Linux sandbox."
-license = "UNLICENSED"
+license = "GPL-3.0-or-later"
 
 [lints.clippy]
 undocumented_unsafe_blocks = "deny"

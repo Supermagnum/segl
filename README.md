@@ -104,7 +104,7 @@ The specification names ownership from Rust, and range types, contracts and incl
 | GPU-accelerated compiling | Specified | Section 14.4 |
 | Segl compiler | Partly built | Checks, SIR, an interpreter and `linux-x86_64` machine code exist. Programs are unsigned, and not sandboxed unless `segl-test run` starts them. See [docs/compiler-results.md](docs/compiler-results.md) |
 | Tasks, protected objects and channels | Partly built | Inside one program. Containers communicate only through service calls, which are not built. See [examples/two_tasks/](examples/two_tasks/) |
-| Licence | Open | [docs/decisions.md](docs/decisions.md) |
+| Licence | Chosen | [LICENSE](LICENSE) |
 
 ## The compiler today
 
@@ -180,3 +180,11 @@ Read [SPECIFICATION.md](SPECIFICATION.md) section 15. A language or format chang
 - [docs/ai-testing.md](docs/ai-testing.md) for leak tests, illegal operations and fuzzing plans
 
 Codeberg is the preferred host. GitHub is the current host. See specification section 15, including the rule on AI-generated code.
+
+## Licence
+
+- The compiler and the other tools: GPL-3.0-or-later.
+- The runtime in `tools/segl-rt` and the examples: Apache-2.0 WITH LLVM-exception.
+- The specification and the documentation: CC-BY-4.0.
+
+The Open Invention Network logo belongs to the Open Invention Network and is not covered. [LICENSE](LICENSE) maps every path and explains what applies to programs you build with `seglc`.

@@ -11,7 +11,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Ban AES, SHA-2, SHA-3 and ML-KEM as CESS does | NO | Not applied. No ban report was written. Partly replaced by `B53`. |
 | Test-signing proposal | ACCEPTED for test builds | Recorded below. Sections 9 to 12 stay drafts. |
 | Linux sandbox | ACCEPTED, for test builds and programs without permissions only | `B45` |
-| Licences | WAITING. Recommended: CC0-1.0 for text, GPL-3.0 for code | Question stays open. No licence file was added. |
+| Licences | CHOSEN. Earlier answer was WAITING | `B56` |
 | Post-quantum signature | XMSS | `B52` |
 | Fixed cipher set | ACCEPTED as a draft | `B53` |
 
@@ -141,6 +141,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B53 | The fixed cipher set is accepted as a draft. | 11.6 to 11.9 | Used |
 | B54 | Encrypted disks with a key holder are drafted, simulated for tests and described in a manual. | 12.7, 8.3 | Used |
 | B55 | The specification is 0.12.0 (draft). `seglc`, `segl-rt`, `segl-loader` and `segl-keyholder` use the same number. | 15.2 `Z6` | Used |
+| B56 | Tools are GPL-3.0-or-later. `tools/segl-rt` and `examples/` are Apache-2.0 WITH LLVM-exception. The specification and documentation are CC-BY-4.0. The OIN logo is excluded. Answers `Q24` in part. | 15.4 | Used |
 
 ## Open questions
 
@@ -152,7 +153,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q21 | Default trust-policy path | Require `--policy`, or a system path | Keep `--policy` required | 10.4, 14.5 | Waiting for the owner |
 | Q22 | Bridge interfaces | See `docs/proposals/bridges.md` | Accept USB and token interfaces after review | 13.1, 17 | Waiting for the owner |
 | Q23 | GPU threshold and suitable GPU | Byte count and device list | Leave until step 11 | 14.4 | Waiting for the owner |
-| Q24 | Xous tokens, post-quantum tokens, OpenPGP library, Codeberg AI rule, licences, final name | See specification section 18 | Keep the recommendations. Licences stay waiting | 18 | Waiting for the owner |
+| Q24 | Xous tokens, post-quantum tokens, OpenPGP library, Codeberg AI rule, final name. Licences are answered (`B56`) | See specification section 18 | Keep the recommendations | 18 | Waiting for the owner |
 | Q25 | Xous build file format | A cited Xous image form | Leave open until a cited source settles it | 10.4, 13.2 | Waiting for the owner |
 | Q26 | Xous version-counter storage | On-chip counters | Leave open | 10.2, 10.4 | Waiting for the owner |
 | Q27 | Argon2id parameters for the software test token | Memory, time and parallelism values | Choose values before the test token is built | 12.5 `U13` | Waiting for the owner |
@@ -181,7 +182,7 @@ Questions answered in 0.10.0: Q35 to Q39 (`B22` to `B26`).
 
 Questions answered in 0.11.0: Q40 to Q42 (`B40` to `B42`) and Q9 in part (`B45`).
 
-Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`).
+Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`) and Q24 in part (`B56`).
 
 ## Conflicts and notes
 
@@ -197,7 +198,7 @@ Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`).
 - Section 12 changes in this draft still need approval from two maintainers (`Z3`).
 - The container tool now requires `--target` on an unknown host, as `L22` says.
 - No language gap from the last session conflicted with an existing rule.
-- Licences, the Linux sandbox for programs with permissions, the bridge proposal, Xous format and Xous storage stay open.
+- The Linux sandbox for programs with permissions, the bridge proposal, Xous format and Xous storage stay open.
 - Release signing stays blocked. The project still has one maintainer, and no algorithm is `active`.
 - Programs can be packed into test containers (`B33`). Services still wait (`B11`).
 - Changes to specification sections 9 to 12 stay drafts (`Z3`). `N8` and `N15` are in section 9.
@@ -210,6 +211,7 @@ Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`).
 - The OpenPGP message for disks is classical only and conflicts with `K13` (`Q53`).
 - The simulated key holder uses algorithms outside the fixed set (`V169`, `V170`). It is test-only.
 - `tools/segl-keyholder` depends directly on `pgp` 0.23.1, `rand` 0.10.5, `snow` 0.10.3 and `zeroize` 1.9, all MIT or Apache-2.0.
+- Dependency licences were checked from `cargo metadata`. `minicbor` in `tools/segl-container` uses BlueOak-1.0.0, which the FSF licence list does not mention.
 
 ## Owner's answers on test signing
 
@@ -402,6 +404,11 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V169 | The simulator uses brainpoolP384r1 as a test-only stand-in and accepts GnuPG OCB packets. | Provisional |
 | V170 | The simulator connection is test-only Noise with X25519, ChaCha20-Poly1305 and BLAKE2b. | Provisional |
 | V171 | Simulator protocol details: status bytes 0 and 1, 16 KiB frames, `lock` only when loaded. | Provisional |
+| V172 | `tools/build_record.rs`, `tools/version.rs` and all of `tests/` are GPL-3.0-or-later. | Provisional |
+| V173 | `crypto/`, `AGENTS.md`, `CLAUDE.md` and the root configuration files are CC-BY-4.0. | Provisional |
+| V174 | Material from `seglc` placed in its output is available under Apache-2.0 WITH LLVM-exception. | Provisional |
+| V175 | No rights are claimed in the starter text of `seglc new`, and it carries no licence. | Provisional |
+| V176 | The copyright notice names "The Segl contributors". Licences are listed in section 15.4. | Provisional |
 
 ## Crates used by the compiler
 
