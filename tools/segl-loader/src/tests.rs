@@ -288,7 +288,7 @@ fn run9_sealed_bytes_cannot_change() {
 }
 
 /// Adds a `PT_NOTE` header and the note for tasks.
-fn noted(code: &[u8]) -> Vec<u8> {
+pub fn noted(code: &[u8]) -> Vec<u8> {
     let mut b = elf(&[]);
     b.resize(176, 0);
     b[24] = 176;

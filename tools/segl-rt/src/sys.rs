@@ -717,7 +717,7 @@ mod threads {
 ///
 /// # Safety
 /// `b` must point to a valid `String`.
-#[cfg(io)]
+#[cfg(any(io, text))]
 #[no_mangle]
 unsafe extern "C" fn segl_rt_push_int(b: *mut Buf, lo: u64, hi: u64, signed: usize) -> usize {
     let v = ((hi as u128) << 64) | lo as u128;
@@ -741,7 +741,7 @@ unsafe extern "C" fn segl_rt_push_int(b: *mut Buf, lo: u64, hi: u64, signed: usi
 
 /// # Safety
 /// `b` must point to a valid `String` that `x` does not borrow from.
-#[cfg(io)]
+#[cfg(any(io, text))]
 unsafe fn append(b: *mut Buf, x: &[u8]) -> bool {
     // SAFETY: `segl_rt_reserve` makes room for `x` after the `len` bytes.
     unsafe {
@@ -804,9 +804,11 @@ mod link {
 
     #[cfg(count)]
     fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
+        #[cfg(tasks)]
         static LOCK: crate::sync::Mutex = crate::sync::Mutex::new();
         static STATE: AtomicUsize = AtomicUsize::new(0);
         const HEAD: usize = (size_of::<io::Imitation>() + 4095) / 4096 * 4096;
+        #[cfg(tasks)]
         LOCK.lock();
         let mut at = STATE.load(Ordering::Relaxed);
         if at == 0 {
@@ -817,12 +819,13 @@ mod link {
             STATE.store(at, Ordering::Relaxed);
         }
         // SAFETY: the mapping lives until the end and only the holder of
-        // `LOCK` uses it. Zero bytes are a valid, empty `Imitation`.
+        // `LOCK` uses it. Without tasks there is one thread. Zero bytes are a valid, empty `Imitation`.
         let s = unsafe {
             let state = &mut *(at as *mut io::Imitation);
             let mem = core::slice::from_raw_parts_mut((at + HEAD) as *mut u8, io::MEMORY);
             state.serve(mem, r, give)
         };
+        #[cfg(tasks)]
         LOCK.unlock();
         s
     }
@@ -882,7 +885,19 @@ mod link {
         }
     }
 
-    #[cfg(not(count))]
+    /// Without tasks nothing waits for a turn, and the broker keeps the time (`J53`).
+    #[cfg(not(any(count, tasks)))]
+    fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
+        if r.op > io::REPLACE || OPEN.load(Ordering::Relaxed) == 0 {
+            return io::UNAVAILABLE;
+        }
+        exchange(r, r.timeout, give).unwrap_or_else(|| {
+            OPEN.store(0, Ordering::Relaxed);
+            io::UNAVAILABLE
+        })
+    }
+
+    #[cfg(all(tasks, not(count)))]
     fn serve(r: &Request, give: &mut dyn FnMut(&[u8])) -> u32 {
         use core::sync::atomic::AtomicU32;
         static BUSY: AtomicU32 = AtomicU32::new(0);

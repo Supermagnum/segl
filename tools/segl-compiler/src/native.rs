@@ -60,13 +60,27 @@ fn limit_error(prog: &Program, m: &str) -> Option<Vec<Error>> {
     ))
 }
 
-static RUNTIME: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt.o"));
-static COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_count.o"));
-static TASKS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_tasks.o"));
-static TASKS_COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_tasks_count.o"));
-static IO: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_io.o"));
-/// Answers `Console` and `Storage` from an imitation in memory (`T48`).
-static IO_COUNTING: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt_io_count.o"));
+macro_rules! rt {
+    ($n:literal) => {
+        include_bytes!(concat!(env!("OUT_DIR"), "/segl_rt", $n, ".o")) as &[u8]
+    };
+}
+static RUNTIME: &[u8] = rt!("");
+static COUNTING: &[u8] = rt!("_count");
+
+/// The runtime for what the program uses (`J53`). The counting runtimes
+/// answer `Console` and `Storage` from an imitation in memory (`T48`).
+fn runtime_for(prog: &Program, count: bool) -> &'static [u8] {
+    let pair = match (prog.needs_tasks(), prog.needs_io(), prog.needs_text()) {
+        (false, false, false) => [RUNTIME, COUNTING],
+        (false, false, true) => [rt!("_text"), rt!("_text_count")],
+        (false, true, _) => [rt!("_broker"), rt!("_broker_count")],
+        (true, false, false) => [rt!("_tasks"), rt!("_tasks_count")],
+        (true, false, true) => [rt!("_tasks_text"), rt!("_tasks_text_count")],
+        (true, true, _) => [rt!("_io"), rt!("_io_count")],
+    };
+    pair[count as usize]
+}
 
 fn one(prog: &Program, code: &'static str, m: impl Into<String>) -> Vec<Error> {
     vec![Error::new(code, m, prog.path.clone(), 1, 1)]
@@ -123,14 +137,7 @@ fn link_with(
     let io = |e: std::io::Error| internal(e.to_string());
     let s = Scratch::new().map_err(io)?;
     fs::write(s.0.join("prog.o"), obj).map_err(io)?;
-    // Programs without tasks or a clock keep the runtime with fewer system calls.
-    let runtime = match (prog.needs_tasks(), std::ptr::eq(runtime, COUNTING)) {
-        (_, true) if prog.needs_io() => IO_COUNTING,
-        (_, false) if prog.needs_io() => IO,
-        (false, _) => runtime,
-        (true, true) => TASKS_COUNTING,
-        (true, false) => TASKS,
-    };
+    let runtime = runtime_for(prog, std::ptr::eq(runtime, COUNTING));
     fs::write(s.0.join("rt.o"), runtime).map_err(io)?;
     let o = Command::new("ld")
         .current_dir(&s.0)

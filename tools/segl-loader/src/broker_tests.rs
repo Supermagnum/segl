@@ -682,3 +682,195 @@ fn br14_limits() {
     d.b.used.requests = MAX_REQUESTS;
     assert_eq!(d.st(&read("f", 10)), LIMIT);
 }
+
+/// Runs the filter on one call. `true` when the call is allowed.
+fn allows(f: &[crate::filter::Insn], arch: u32, nr: u32, a: [u64; 6]) -> bool {
+    let mut d = vec![nr, arch, 0, 0];
+    for v in a {
+        d.extend([v as u32, (v >> 32) as u32]);
+    }
+    let (mut i, mut acc) = (0, 0);
+    loop {
+        let x = f[i];
+        i += 1;
+        match x.code {
+            0x20 => acc = d[x.k as usize / 4],
+            0x15 => i += if acc == x.k { x.jt } else { x.jf } as usize,
+            0x06 => {
+                assert!(x.k == 0x7fff_0000 || x.k == 0x8000_0000);
+                return x.k == 0x7fff_0000;
+            }
+            c => panic!("{c}"),
+        }
+    }
+}
+
+type Want = (u32, Vec<(usize, Vec<u32>)>);
+
+fn exact(f: &[crate::filter::Insn], want: &[Want]) {
+    const ARCH: u32 = 0xc000_003e;
+    let mut seen = vec![];
+    for nr in (0..1024).chain([0x4000_0000, 0x4000_0001, u32::MAX]) {
+        let Some((_, args)) = want.iter().find(|w| w.0 == nr) else {
+            // No choice of small arguments opens another call.
+            for v in [0, 1, 2, 3, 4, 0x1000, 0x50f00] {
+                assert!(!allows(f, ARCH, nr, [v; 6]), "{nr}");
+            }
+            continue;
+        };
+        seen.push(nr);
+        let mut a = [0u64; 6];
+        for (i, vs) in args {
+            a[*i] = vs[0] as u64;
+        }
+        assert!(allows(f, ARCH, nr, a), "{nr}");
+        assert!(!allows(f, 0x4000_0003, nr, a));
+        for (i, vs) in args {
+            let probes = (0..0x60000u32).chain(vs.iter().copied()).chain([u32::MAX]);
+            for v in probes {
+                let mut b = a;
+                b[*i] = v as u64;
+                assert_eq!(allows(f, ARCH, nr, b), vs.contains(&v), "{nr} {i} {v}");
+            }
+            let mut b = a;
+            b[*i] |= 1 << 32;
+            assert!(!allows(f, ARCH, nr, b));
+        }
+    }
+    assert_eq!(seen.len(), want.len());
+}
+
+#[test]
+fn run15_exact_allowlists() {
+    use crate::filter::{brokered, build};
+    let basic = |w: Vec<u32>| -> Vec<Want> {
+        vec![
+            (1, vec![(0, w)]),
+            (9, vec![(0, vec![0]), (2, vec![3]), (3, vec![0x4022])]),
+            (10, vec![(2, vec![0])]),
+            (11, vec![]),
+            (231, vec![]),
+            (322, vec![(0, vec![3]), (4, vec![0x1000])]),
+        ]
+    };
+    let tasks: Vec<Want> = vec![
+        (56, vec![(0, vec![0x50f00])]),
+        (60, vec![]),
+        (202, vec![(1, vec![137, 129])]),
+        (228, vec![(0, vec![1])]),
+        (230, vec![(0, vec![1]), (1, vec![1])]),
+        (317, vec![(0, vec![1]), (1, vec![1])]),
+    ];
+    exact(&build(false), &basic(vec![1, 2]));
+    let mut b = basic(vec![1, 2, 4]);
+    b.push((0, vec![(0, vec![4])]));
+    exact(&brokered(false), &b);
+    exact(&build(true), &[basic(vec![1, 2]), tasks.clone()].concat());
+    exact(&brokered(true), &[b, tasks].concat());
+}
+
+#[test]
+fn run16_no_threads_without_tasks() {
+    let _one = one();
+    sandbox("run16", || {
+        let p = Asm::default().call(56, &[crate::filter::THREAD]).exit(0);
+        assert_eq!(sys::run(&p, None), Ok(Outcome::Forbidden));
+        let g = [grant("console.write", None)];
+        assert_eq!(go(&p, &g, None, Default::default()), Ok(Outcome::Forbidden));
+        let clock = Asm::default().call(228, &[1, 0]).exit(0);
+        assert_eq!(go(&clock, &g, None, Default::default()), Ok(Outcome::Forbidden));
+    });
+}
+
+/// A program that writes `text` `times` times to descriptor `fd`.
+fn writer(fd: u32, text: &[u8], times: u32, code: u32) -> Vec<u8> {
+    let make = |off: u32| {
+        let mut a = Asm::default().call(1, &[fd, 0, text.len() as u32]).raw(&[0xbb]);
+        a = a.raw(&times.to_le_bytes());
+        let top = a.0.len();
+        a = a.raw(&[0x48, 0x8d, 0x35]).raw(&off.to_le_bytes());
+        a = a.raw(&[0xb8, 1, 0, 0, 0, 0x0f, 0x05, 0xff, 0xcb, 0x0f, 0x85]);
+        let back = (top as i32 - (a.0.len() as i32 + 4)) as u32;
+        a.raw(&back.to_le_bytes()).call(231, &[code]).0
+    };
+    let head = Asm::default().call(1, &[fd]).0.len() + 12;
+    let len = make(0).len();
+    let mut c = make((len - head) as u32);
+    c.extend(text);
+    elf(&c)
+}
+
+/// Only does something when `run17` started it.
+#[test]
+fn run17_child() {
+    let Ok(n) = std::env::var("SEGL_RUN17") else { return };
+    let big = [&[b'x'; 4095][..], b"\n"].concat();
+    let p = match n.as_str() {
+        "1" => writer(1, b"a\x1b[2J\nF-ASSERT\n", 1, 1),
+        "2" => writer(2, b"no end", 1, 0),
+        "3" => writer(2, &big, 300, 1),
+        _ => writer(2, &big, 300, 0),
+    };
+    sys::run(&p, None).unwrap();
+}
+
+#[test]
+fn run17_direct_output_is_cleaned() {
+    sandbox("run17", || {
+        let get = |n: &str| {
+            let o = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "broker_tests::run17_child", "--nocapture"])
+                .env("SEGL_RUN17", n)
+                .output()
+                .unwrap();
+            assert!(o.status.success());
+            assert!(!String::from_utf8_lossy(&o.stdout).contains("F-ASSERT"));
+            String::from_utf8(o.stderr).unwrap()
+        };
+        assert_eq!(get("1"), "| a\u{fffd}[2J\n| F-ASSERT\n");
+        assert_eq!(get("2"), "| no end\n");
+        assert_eq!(get("3").lines().count(), 257);
+        assert_eq!(get("4").lines().count(), 256);
+    });
+}
+
+#[test]
+fn br15_replaced_files_keep_their_mode() {
+    use std::os::unix::fs::PermissionsExt;
+    let _one = one();
+    let set = |p: &Path, m: u32| fs::set_permissions(p, fs::Permissions::from_mode(m)).unwrap();
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+    let mut d = Direct::new(&all(), b"");
+    let f = d.t.at("f");
+    assert_eq!(d.st(&replace("f", b"1")), OK);
+    assert_eq!(mode(&f), 0o600);
+    assert_eq!(d.st(&create("g", b"1")), OK);
+    assert_eq!(mode(&d.t.at("g")), 0o600);
+    for (old, new) in [(0o7755, 0o755), (0o644, 0o644), (0o400, 0o400), (0o2640, 0o640)] {
+        set(&f, old);
+        assert_eq!(d.st(&replace("f", b"2")), OK);
+        assert_eq!(mode(&f), new);
+    }
+    sandbox("br15", || {
+        let t = Tmp::new();
+        fs::write(t.at("f"), "old").unwrap();
+        set(&t.at("f"), 0o4751);
+        let r = go(&asker(&replace("f", b"new")), &all(), Some(&t.at("")), Default::default());
+        assert_eq!(r, Ok(Outcome::Exit(0)));
+        assert_eq!(mode(&t.at("f")), 0o751);
+        assert_eq!(sys::broker_try(91, [200, 0o4755, 0, 0]) & 0x7f, 31);
+        assert_eq!(sys::broker_try(91, [200, 0o755, 0, 0]) & 0x7f, 0);
+    });
+}
+
+#[test]
+fn br16_refused_requests_count() {
+    let _one = one();
+    let mut d = Direct::new(&[grant("console.write", None)], b"");
+    d.b.used.requests = MAX_REQUESTS - 2;
+    assert_eq!(d.st(&line(5)), DENIED);
+    assert_eq!(d.st(&read("f", 5)), DENIED);
+    assert_eq!(d.b.used.requests, MAX_REQUESTS);
+    assert_eq!(d.st(&show(b"x")), LIMIT);
+    assert_eq!(d.st(&line(5)), LIMIT);
+}

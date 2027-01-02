@@ -53,6 +53,22 @@ fn mpi(b: &mut &[u8], out: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
+/// Shown after the code when a packet has another form (`S8`).
+pub const OTHER_FORM: &str = "the OpenPGP signature does not have the accepted form; only the form written by GnuPG 2.4.4 was tested and is accepted";
+
+/// The explanation for a refusal of `container` or of the policy signature `policy_sig`.
+pub fn explain(e: &Error, container: &[u8], policy_sig: &[u8]) -> Option<&'static str> {
+    use crate::container::{parse_header, read_entries};
+    let odd = match e {
+        Error::Policy => crate::format::Entry::from_file(policy_sig).is_some_and(|e| parse(&e.pgp).is_err()),
+        Error::Sig => parse_header(container)
+            .and_then(|h| read_entries(container, &h))
+            .is_ok_and(|v| v.iter().any(|e| parse(&e.pgp).is_err())),
+        _ => false,
+    };
+    odd.then_some(OTHER_FORM)
+}
+
 pub fn parse(packet: &[u8]) -> Result<Signature<'_>> {
     if packet.len() > MAX_PGP_SIG {
         return Err(Error::Sig);

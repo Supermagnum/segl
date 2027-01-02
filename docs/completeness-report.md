@@ -124,8 +124,8 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | major | `U16` | Ordinary tokens can't compute HMAC-SHA3-512. | Choose suitable hardware. | waiting for a decision | `Q57` |
 | major | 12.7 | Encrypted disks exist only as a simulation. Pairing, the real connection, firmware and the disk service are missing. | Decide with real hardware. | waiting for a decision | `Q54`, `docs/proposals/encrypted-disks.md` |
 | major | 14.9 | The broker has had no independent review and exists only for test builds. | Human review. | open | `docs/proposals/linux-sandbox.md` |
-| minor | `J28`, `J50` | Programs without permissions can write any bytes to their output. | Owner decision. | waiting for a decision | `Q64` |
-| minor | `A4`, `A12` | Libraries cannot use `Console` and `Storage`. | Owner decision. | waiting for a decision | `Q66` |
+| minor | `J28`, `J50` | Programs without permissions could write any bytes to their output. | Owner decision. | closed | `B82` |
+| minor | `A4`, `A12` | Libraries cannot use `Console` and `Storage`. | Owner decision. | partly closed | `B84` allows it. Not built yet |
 | minor | `T40`, `T42` | No binary files, no listing or deleting, no reading of part of a file, and no way to read a number from text. | Define them when needed. | open | 5.5 |
 
 ## Rules without a test
@@ -164,7 +164,7 @@ Used in 0.12.0: no channels between containers, `Two_Tasks` in the test policy, 
 
 Used in 0.13.0: the answers to `Q45` to `Q53`, `Q55`, `Q58` and `Q59`, and container format 2 (`B57` to `B72`). 
 
-Used in 0.14.0: `Q30` and `Q60` to `Q63`, the broker for console and storage in test builds, and no fuzzer (`B73` to `B81`). Waiting: `Q54`, `Q56`, `Q57` and `Q64` to `Q66`.
+Used in 0.14.0: `Q30` and `Q60` to `Q63`, the broker for console and storage in test builds, and no fuzzer (`B73` to `B81`). Waiting: `Q54`, `Q56`, and `Q57`. Used in 0.15.0: `Q9` and `Q64` to `Q66` (`B82` to `B87`).
 
 ## Gaps found by the porting guides
 

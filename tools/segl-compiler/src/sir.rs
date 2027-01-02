@@ -546,21 +546,20 @@ impl Program {
                 .any(|p| p.id == id && p.area.as_deref().unwrap_or("") == area),
         }
     }
-    /// Whether the program needs the runtime with `Console`, `Storage` and numbers as text.
-    pub fn needs_io(&self) -> bool {
+    fn calls(&self, want: impl Fn(&Callee) -> bool) -> bool {
         self.functions
             .iter()
             .flat_map(|f| &f.blocks)
             .flat_map(|b| &b.insts)
-            .any(|i| {
-                matches!(
-                    i.kind,
-                    InstKind::Call {
-                        callee: Callee::Sys(Sys::Io(..)) | Callee::Builtin(Builtin::StrPushInt),
-                        ..
-                    }
-                )
-            })
+            .any(|i| matches!(&i.kind, InstKind::Call { callee, .. } if want(callee)))
+    }
+    /// Whether the program uses `Console` or `Storage`.
+    pub fn needs_io(&self) -> bool {
+        self.calls(|c| matches!(c, Callee::Sys(Sys::Io(..))))
+    }
+    /// Whether the program turns integers into text.
+    pub fn needs_text(&self) -> bool {
+        self.calls(|c| matches!(c, Callee::Builtin(Builtin::StrPushInt)))
     }
 }
 
@@ -649,23 +648,9 @@ pub fn next_start(planned: u64, d: u64, now: u64) -> (u64, u64) {
 impl Program {
     /// Whether the program needs the runtime with tasks and a clock.
     pub fn needs_tasks(&self) -> bool {
-        self.needs_io()
-            || !self.shared.tasks.is_empty()
+        !self.shared.tasks.is_empty()
             || !self.shared.channels.is_empty()
-            || self
-                .functions
-                .iter()
-                .flat_map(|f| &f.blocks)
-                .flat_map(|b| &b.insts)
-                .any(|i| {
-                    matches!(
-                        i.kind,
-                        InstKind::Call {
-                            callee: Callee::Sys(_),
-                            ..
-                        }
-                    )
-                })
+            || self.calls(|c| matches!(c, Callee::Sys(s) if !matches!(s, Sys::Io(..))))
     }
 }
 

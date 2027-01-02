@@ -398,3 +398,37 @@ fn br1_br10_permissions_come_from_the_manifest() {
     }
     let _ = fs::remove_dir_all(d);
 }
+
+#[test]
+fn sg16_other_form_is_explained() {
+    let d = tmp("sg16");
+    let tool = |a: &[&str]| {
+        let o = Command::new(env!("CARGO_BIN_EXE_segl-test")).current_dir(&d).args(a).output().unwrap();
+        (o.status.code().unwrap(), String::from_utf8(o.stderr).unwrap())
+    };
+    let root = repo().join("tests/keys/test-a.pair");
+    let root = root.to_str().unwrap();
+    let opts = ["--policy", "pol", "--root-key", root];
+    let mut e = good("test-a");
+    e.pgp[0] = 0xc2;
+    let (m, p) = parts(&stored("base.sbx"));
+    fs::write(d.join("pol"), policy()).unwrap();
+    fs::write(d.join("pol.sig"), policy_sig("test-a", &policy())).unwrap();
+    fs::write(d.join("c"), with(std::slice::from_ref(&e))).unwrap();
+    fs::write(d.join("u"), assemble(&m, &[], &p).unwrap()).unwrap();
+    fs::write(d.join("s"), e.encode()).unwrap();
+    let said = |r: (i32, String), code: &str| {
+        assert!(r.0 == 3 && r.1.contains(code) && r.1.contains("form") && r.1.contains("GnuPG 2.4.4"), "{r:?}");
+    };
+    said(tool(&["attach", "u", "s"]), "L-SIG");
+    said(tool(&[&["verify", "c"][..], &opts].concat()), "L-SIG");
+    said(tool(&[&["run", "c"][..], &opts].concat()), "L-SIG");
+    let mut x = good("test-a");
+    x.xmss[100] ^= 1;
+    fs::write(d.join("c"), with(&[x])).unwrap();
+    let r = tool(&[&["verify", "c"][..], &opts].concat());
+    assert!(r.1.contains("L-SIG") && !r.1.contains("GnuPG"), "{r:?}");
+    fs::write(d.join("pol.sig"), e.encode()).unwrap();
+    said(tool(&[&["verify", "c"][..], &opts].concat()), "L-POLICY");
+    let _ = fs::remove_dir_all(d);
+}

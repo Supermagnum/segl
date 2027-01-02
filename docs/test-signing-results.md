@@ -162,6 +162,10 @@ The root key and the policy signature are now checked before the policy is read 
 
 `N-6` moved to `verify-source` and expects `L-SOURCE`. `verify` now prints `source_hash not checked`. No tool hashed a whole container file before `N16`.
 
+### GnuPG versions
+
+The form of `S6` was tested only with GnuPG 2.4.4. No other version was available on the test computer without root, and `gpg2` there is a link to the same program. A signature of another form is refused with a line that explains this (`S8`).
+
 ### Fixed parser tests
 
 `PS-1` to `PS-3` in `tools/segl-container/tests/parsers.rs` use one stored signature and `tests/containers/base.sbx`. They are not a fuzzer.

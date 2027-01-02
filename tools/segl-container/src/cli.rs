@@ -18,6 +18,7 @@ pub fn run(kind: BuildKind, args: &[String]) -> i32 {
             return crate::load::command(args);
         }
     }
+    NOTE.set(None);
     match run_inner(kind, args) {
         Ok(text) => {
             if !text.is_empty() {
@@ -27,9 +28,23 @@ pub fn run(kind: BuildKind, args: &[String]) -> i32 {
         }
         Err(err) => {
             eprintln!("{err}");
+            if let Some(n) = NOTE.take() {
+                eprintln!("{n}");
+            }
             err.exit_code()
         }
     }
+}
+
+thread_local! {
+    static NOTE: std::cell::Cell<Option<&'static str>> = const { std::cell::Cell::new(None) };
+}
+
+fn noted<T>(r: Result<T>, container: &[u8], policy_sig: &[u8]) -> Result<T> {
+    if let Err(e) = &r {
+        NOTE.set(crate::openpgp::explain(e, container, policy_sig));
+    }
+    r
 }
 
 fn run_inner(kind: BuildKind, args: &[String]) -> Result<String> {
@@ -131,6 +146,7 @@ fn cmd_sign(args: &[String]) -> Result<String> {
         return Err(if code == 3 { Error::Sig } else { Error::Internal("test signer failed".into()) });
     }
     let e = Entry::from_file(&out).ok_or(Error::Sig)?;
+    crate::openpgp::parse(&e.pgp).inspect_err(|_| NOTE.set(Some(crate::openpgp::OTHER_FORM)))?;
     if crate::format::upper(&e.id) != key {
         return Err(Error::Sig);
     }
@@ -153,7 +169,7 @@ fn cmd_attach(kind: BuildKind, args: &[String]) -> Result<String> {
     }
     let mut sigs = read_entries(&data, &header)?;
     let entry = Entry::from_file(&sig).ok_or(Error::Sig)?;
-    crate::openpgp::parse(&entry.pgp)?;
+    crate::openpgp::parse(&entry.pgp).inspect_err(|_| NOTE.set(Some(crate::openpgp::OTHER_FORM)))?;
     sigs.push(entry);
     let out = assemble(manifest, &sigs, &data[header.payload_off as usize..])?;
     std::fs::write(file, out)?;
@@ -196,7 +212,7 @@ fn cmd_verify(kind: BuildKind, args: &[String]) -> Result<String> {
     let policy_sig = read_limited(Path::new(&sig_path), MAX_ENTRY).map_err(|_| Error::Policy)?;
     let root_key = read_limited(Path::new(&root), PAIR_FILE)?;
     let registry = Registry::embedded()?;
-    verify(VerifyInput {
+    let r = verify(VerifyInput {
         container: &container,
         policy: &policy_bytes,
         policy_sig: &policy_sig,
@@ -204,7 +220,8 @@ fn cmd_verify(kind: BuildKind, args: &[String]) -> Result<String> {
         target: target.as_deref(),
         kind,
         registry: &registry,
-    })
+    });
+    noted(r, &container, &policy_sig)
 }
 
 fn cmd_verify_source(kind: BuildKind, args: &[String]) -> Result<String> {
@@ -244,7 +261,7 @@ fn cmd_verify_source(kind: BuildKind, args: &[String]) -> Result<String> {
     let policy_sig = read_limited(Path::new(&sig_path), MAX_ENTRY).map_err(|_| Error::Policy)?;
     let root_key = read_limited(Path::new(&root), PAIR_FILE)?;
     let registry = Registry::embedded()?;
-    verify_source(SourceInput {
+    let r = verify_source(SourceInput {
         folder: Path::new(&folder),
         container: &container_bytes,
         policy: &policy_bytes,
@@ -252,7 +269,8 @@ fn cmd_verify_source(kind: BuildKind, args: &[String]) -> Result<String> {
         root_key: &root_key,
         kind,
         registry: &registry,
-    })
+    });
+    noted(r, &container_bytes, &policy_sig)
 }
 
 fn slice_manifest<'a>(data: &'a [u8], header: &crate::container::Header) -> Result<&'a [u8]> {

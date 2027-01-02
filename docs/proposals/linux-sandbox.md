@@ -125,6 +125,8 @@ The broker replaces control characters, including the escape character that star
 
 `Q9` asked for a Linux allowlist for programs with permissions. The answer is that the program's allowlist stays the same for every permission: `read` and `write` on one connection. The checks that seccomp cannot do, on paths, addresses and devices, happen in the broker, which reads the whole request and compares it with the verified manifest. A new permission adds operations to the broker and no system calls to the program.
 
+The owner accepted this as the design rule in 0.15.0: each kind of access gets its own broker (`A11`).
+
 ### Network and USB later
 
 These are not built.
@@ -140,7 +142,7 @@ These are not built.
 - `storage.write` shows whether a name exists, because a new file fails when the name is taken. Replacing a file removes the old content.
 - A file operation that has started is not interrupted by the timeout.
 - The broker trusts the kernel's `openat2` and Landlock. A file moved out of the folder by another process while the broker holds its parent folder can still be reached.
-- Programs without permissions can still write any bytes to descriptors 1 and 2.
+- Since 0.15.0 the loader also cleans the direct output of programs without permissions (`J50`).
 
 ### Earlier table
 

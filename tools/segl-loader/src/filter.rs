@@ -4,14 +4,15 @@
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Insn {
-    code: u16,
-    jt: u8,
-    jf: u8,
-    k: u32,
+    pub code: u16,
+    pub jt: u8,
+    pub jf: u8,
+    pub k: u32,
 }
 
 const LOAD: u16 = 0x20;
 const JEQ: u16 = 0x15;
+const JGE: u16 = 0x35;
 const RET: u16 = 0x06;
 const ALLOW: u32 = 0x7fff_0000;
 const KILL: u32 = 0x8000_0000; // SECCOMP_RET_KILL_PROCESS
@@ -149,7 +150,22 @@ pub fn brokered(tasks: bool) -> Vec<Insn> {
 }
 
 pub fn broker() -> Vec<Insn> {
-    compile(BROKER_RULES.iter())
+    let mut f = compile(BROKER_RULES.iter());
+    f.pop();
+    // fchmod: only read, write and execute bits (`J49`).
+    f.extend([
+        op(LOAD, 0),
+        jeq(91, 0, 7),
+        op(LOAD, 28),
+        jeq(0, 1, 0),
+        op(RET, KILL),
+        op(LOAD, 24),
+        Insn { code: JGE, jt: 0, jf: 1, k: 0o1000 },
+        op(RET, KILL),
+        op(RET, ALLOW),
+        op(RET, KILL),
+    ]);
+    f
 }
 
 pub fn build(tasks: bool) -> Vec<Insn> {

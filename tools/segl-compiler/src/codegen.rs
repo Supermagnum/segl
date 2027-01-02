@@ -142,8 +142,11 @@ fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
             rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
         }
     }
-    if prog.needs_io() {
-        for (n, a) in [("segl_rt_io", 3), ("segl_rt_push_int", 4)] {
+    for (n, a, used) in [
+        ("segl_rt_io", 3, prog.needs_io()),
+        ("segl_rt_push_int", 4, prog.needs_text()),
+    ] {
+        if used {
             let s = sig(&m, a, true);
             rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
         }

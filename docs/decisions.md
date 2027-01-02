@@ -180,13 +180,23 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B80 | `V187` to `V204` are accepted. `V195` is overtaken by `V210`. | `docs/decisions.md` | Used |
 | B81 | The specification and the tools are 0.14.0 (draft). | 15.2 `Z6` | Used |
 
+## Decisions applied in 0.15.0
+
+| ID | Decision | Sections | Status |
+|---|---|---|---|
+| B82 | The loader cleans the direct output of every program and still shows fault reports. Answers `Q64`. | `J27`, `J50` | Used in the draft |
+| B83 | `storage.write` may reveal whether a file exists. Answers `Q65`. | `A9` | Used in the draft |
+| B84 | A library may use `Console` and `Storage` when the program lists the same permission. Answers `Q66`. | `A4`, `A12` | Used in the draft |
+| B85 | Each kind of access gets its own broker. No further broker is built now. Answers `Q9`. | `A11` | Used in the draft |
+| B86 | `J52` is accepted. `V205` to `V228` are accepted, except that `V217` and `V219` are extended by `V229` and `V230`, and `V227` is overtaken by `J53`. | `docs/decisions.md` | Used |
+| B87 | Three runtimes chosen by what the program uses. A replaced file keeps its access bits. Refused requests count. | `J45`, `J46`, `J49`, `J53` | Used in the draft |
+
 ## Open questions
 
 | ID | Question | Options | Recommendation | Sections | Status |
 |---|---|---|---|---|---|
 | Q1 | Test signing while algorithms are `proposed` | See `docs/proposals/test-signing.md` | Accepted for test builds | 11, 17 | Accepted for test builds |
 | Q6 | What is `Usb_Error`? | Leave it undefined. Or accept the bridge proposal. | Accept `docs/proposals/bridges.md` after review | 13.1 | Waiting for the owner |
-| Q9 | Linux sandbox allowlist for programs with permissions other than console and storage | See part 2 of `docs/proposals/linux-sandbox.md` | Extend the broker design, one broker for each kind of access | 8.3, 13.2, 14.9 | Answered for console and storage in test builds (`B73`). The rest waits for the owner |
 | Q21 | Default trust-policy path | Require `--policy`, or a system path | Keep `--policy` required | 10.4, 14.5 | Waiting for the owner |
 | Q22 | Bridge interfaces | See `docs/proposals/bridges.md` | Accept USB and token interfaces after review | 13.1, 17 | Waiting for the owner |
 | Q23 | GPU threshold and suitable GPU | Byte count and device list | Leave until step 11 | 14.4 | Waiting for the owner |
@@ -202,9 +212,6 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | Q54 | How are pairing, the protected connection and storage of the disk message done on hardware? | See `docs/proposals/encrypted-disks.md` | Leave open until there is a real board | 12.7 | Waiting for the owner |
 | Q56 | How are CatKDF inputs encoded, given that ETSI TS 103 744 lists none of brainpoolP512r1, FrodoKEM and HKDF-SHA3-512? | Fix an encoding with a cryptographer, or choose another combiner | Ask a cryptographer before sealing is built | `K19` | Waiting for the owner |
 | Q57 | Which token computes HMAC-SHA3-512 for presence checks? | Custom token firmware, or no presence checks on ordinary tokens | Decide with real hardware | `U16` | Waiting for the owner |
-| Q64 | Should programs without permissions also have their direct output cleaned? | Clean it for every program, or keep `J28` as it is | Clean it for every program in a later version | `J28`, `J50` | Waiting for the owner |
-| Q65 | May `storage.write` reveal whether a file exists? | Accept it, or require `storage.read` too | Accept it, because creating a new file needs that answer | `A9`, `J49` | Waiting for the owner |
-| Q66 | Should libraries be allowed to use `Console` and `Storage` under `A4`? | Allow it when dependencies are built, or keep it for programs | Decide together with dependencies | `A4`, `A12` | Waiting for the owner |
 
 Questions answered in 0.4.0: Q2, Q3, Q4, Q5, Q7, Q8, Q10, Q11, Q12 in part, Q13, Q14 for Linux, Q15 for Linux, Q16, Q17, Q18 for the memory limit, Q19 and Q20.
 
@@ -217,6 +224,8 @@ Questions answered in 0.12.0: Q43 and Q44 (`B49`, `B50`) and Q24 in part (`B56`)
 Questions answered in 0.13.0: Q31 and Q45 to Q53, Q55, Q58 and Q59 (`B58` to `B70`).
 
 Questions answered in 0.14.0: Q30 and Q60 to Q63 (`B75` to `B79`) and Q9 in part (`B73`).
+
+Questions answered in 0.15.0: Q9 and Q64 to Q66 (`B82` to `B85`).
 
 ## Conflicts and notes
 
@@ -475,30 +484,34 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V202 | `seglc build` may replace a build record of the first format. | Accepted |
 | V203 | `K4` facts are comments in the registry. The old entries stay (`K24`). | Accepted |
 | V204 | `docs/releasing.md` compares SHA3-512 hashes. | Accepted |
-| V205 | The new loading step is numbered 2a, so that other steps keep their numbers. A refused algorithm or a missing helper stays `L-SIG` there. | Provisional |
-| V206 | `S6` accepts only the exact form GnuPG 2.4.4 writes, and the unhashed issuer must repeat the end of the hashed fingerprint. | Provisional |
-| V207 | A container is at most 256 MiB. A larger file, or one that is not a regular file, is `L-HEADER` (`B6`). | Provisional |
-| V208 | `N-6` expects `L-SOURCE`, the code of `N14`. | Provisional |
-| V209 | `L-3` is checked by `segl-test run`. A build with writable code keeps exit code 2. | Provisional |
-| V210 | The helper is linked as static PIE with glibc and libstdc++. It forks one child into its namespaces, and the caller checks that child. | Provisional |
-| V211 | The largest CBOR map must be read within 5 seconds. `PS-3` runs with 256 MiB of address space. | Provisional |
-| V212 | Area names use 1 to 64 of `a-z`, `0-9` and `_`, start with a letter, and a program has at most 16. A repeated permission is refused. | Provisional |
-| V213 | A missing, unlisted or unusable area is `L-SANDBOX`, the code of loading step 10. | Provisional |
-| V214 | The connection is a Unix stream socket at descriptor 4. The request and answer formats and the 13 statuses are in `J42` and `J43`. | Provisional |
-| V215 | Limits: 1 MiB per file, 64 KiB per console write or line, 1024 bytes per name, 256 MiB, 1,000,000 requests and 1,000 written files per run. | Provisional |
-| V216 | File names also refuse `.`, control characters and the prefix `.segl-`, which the broker uses for temporary files. | Provisional |
-| V217 | Files with more than one hard link and mount points inside an area are refused. New files get mode `0600`. The broker creates no folders. | Provisional |
-| V218 | Console output also replaces direction marks and line separators. Each line starts with `| ` and each write ends a line. | Provisional |
-| V219 | For programs with a broker, direct output on descriptors 1 and 2 is cleaned and sent to standard error, at most 1 MiB. | Provisional |
-| V220 | The timeout does not interrupt a file operation. A damaged request gives exit code 5. | Provisional |
-| V221 | The modules are `Console` and `Storage`, with one shared error type `Io_Error`. Every call, also a file call, takes a timeout. | Provisional |
-| V222 | The area in a `Storage` call is a literal, so that the compiler can check it. | Provisional |
-| V223 | `String.from` and `push` turn values into text. `byte` reads one byte, because the example needs to look inside text. | Provisional |
-| V224 | New codes `E0305` and `E0604`. `seglc` has no `Secret<T>` yet, so `M21` is not tested. | Provisional |
-| V225 | Tests fill and read the imitation with `test_input`, `test_output` and `test_file`. The imitation has no folders and holds 256 files and 16 MiB. | Provisional |
-| V226 | `segl-test pack` reads `requires` only in one fixed one-line form and sorts the permissions. | Provisional |
-| V227 | Programs that use the broker, or turn integers into text, get a runtime with the note for tasks, so that the older runtimes stay unchanged. The loader marks a program with a broker by the fixed program name `segl-broker`. Libraries and services cannot use these permissions yet. | Provisional |
-| V228 | The stored test policy also allows `Notes`, and `tests/containers/base.sbx` was made again with the new version. Without an expected type, a bare `Timeout` still means `Channel_Error`. | Provisional |
+| V205 | The new loading step is numbered 2a, so that other steps keep their numbers. A refused algorithm or a missing helper stays `L-SIG` there. | Accepted |
+| V206 | `S6` accepts only the exact form GnuPG 2.4.4 writes, and the unhashed issuer must repeat the end of the hashed fingerprint. | Accepted |
+| V207 | A container is at most 256 MiB. A larger file, or one that is not a regular file, is `L-HEADER` (`B6`). | Accepted |
+| V208 | `N-6` expects `L-SOURCE`, the code of `N14`. | Accepted |
+| V209 | `L-3` is checked by `segl-test run`. A build with writable code keeps exit code 2. | Accepted |
+| V210 | The helper is linked as static PIE with glibc and libstdc++. It forks one child into its namespaces, and the caller checks that child. | Accepted |
+| V211 | The largest CBOR map must be read within 5 seconds. `PS-3` runs with 256 MiB of address space. | Accepted |
+| V212 | Area names use 1 to 64 of `a-z`, `0-9` and `_`, start with a letter, and a program has at most 16. A repeated permission is refused. | Accepted |
+| V213 | A missing, unlisted or unusable area is `L-SANDBOX`, the code of loading step 10. | Accepted |
+| V214 | The connection is a Unix stream socket at descriptor 4. The request and answer formats and the 13 statuses are in `J42` and `J43`. | Accepted |
+| V215 | Limits: 1 MiB per file, 64 KiB per console write or line, 1024 bytes per name, 256 MiB, 1,000,000 requests and 1,000 written files per run. | Accepted |
+| V216 | File names also refuse `.`, control characters and the prefix `.segl-`, which the broker uses for temporary files. | Accepted |
+| V217 | Files with more than one hard link and mount points inside an area are refused. New files get mode `0600`. The broker creates no folders. | Accepted |
+| V218 | Console output also replaces direction marks and line separators. Each line starts with `| ` and each write ends a line. | Accepted |
+| V219 | For programs with a broker, direct output on descriptors 1 and 2 is cleaned and sent to standard error, at most 1 MiB. | Accepted |
+| V220 | The timeout does not interrupt a file operation. A damaged request gives exit code 5. | Accepted |
+| V221 | The modules are `Console` and `Storage`, with one shared error type `Io_Error`. Every call, also a file call, takes a timeout. | Accepted |
+| V222 | The area in a `Storage` call is a literal, so that the compiler can check it. | Accepted |
+| V223 | `String.from` and `push` turn values into text. `byte` reads one byte, because the example needs to look inside text. | Accepted |
+| V224 | New codes `E0305` and `E0604`. `seglc` has no `Secret<T>` yet, so `M21` is not tested. | Accepted |
+| V225 | Tests fill and read the imitation with `test_input`, `test_output` and `test_file`. The imitation has no folders and holds 256 files and 16 MiB. | Accepted |
+| V226 | `segl-test pack` reads `requires` only in one fixed one-line form and sorts the permissions. | Accepted |
+| V227 | Programs that use the broker, or turn integers into text, get a runtime with the note for tasks, so that the older runtimes stay unchanged. The loader marks a program with a broker by the fixed program name `segl-broker`. Libraries and services cannot use these permissions yet. | Accepted |
+| V228 | The stored test policy also allows `Notes`, and `tests/containers/base.sbx` was made again with the new version. Without an expected type, a bare `Timeout` still means `Channel_Error`. | Accepted |
+| V229 | After 1 MiB of direct output the loader keeps the last 4096 bytes and shows them unless the program exits with 0. | Provisional |
+| V230 | The broker sets the kept mode with `fchmod`, which its filter allows only for values up to `0777`. The limit of requests is checked before the permission. | Provisional |
+| V231 | The basic and task runtimes each have a second object with the code for numbers as text, and the task runtime one with the broker code. The system calls stay the same, and older programs keep their bytes. | Provisional |
+| V232 | The explanation of `S8` is added by the command line. The library returns the same codes as before. | Provisional |
 
 ## Crates used by the compiler
 

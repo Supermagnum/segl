@@ -110,7 +110,7 @@ unsafe fn sc(n: usize, a: usize, b: usize, c: usize, d: usize, e: usize) -> isiz
 fn call(n: usize, a: usize, b: usize, c: usize) -> isize {
     assert!(matches!(
         n,
-        3 | 11 | 33 | 39 | 62 | 74 | 272 | 72 | 77 | 102 | 107 | 110 | 157 | 231 | 292 | 436 | 446
+        3 | 11 | 33 | 39 | 62 | 74 | 91 | 272 | 72 | 77 | 102 | 107 | 110 | 157 | 231 | 292 | 436 | 446
     ));
     // SAFETY: the calls above take integers only. The callers in this file
     // pass values that keep memory valid.
@@ -217,19 +217,32 @@ struct Plan<'a> {
     gid: Vec<u8>,
     filter: &'a [Insn],
     limits: [(usize, u64); 3],
-    /// The connection to the broker and the pipe for direct output.
-    link: Option<(usize, usize)>,
-    watch: Option<&'a Watch<'a>>,
+    /// The connection to the broker.
+    link: Option<usize>,
+    /// The pipe for direct output.
+    out: usize,
+    watch: &'a Watch<'a>,
 }
 
 pub fn run(program: &[u8], skip: Option<Layer>) -> Result<Outcome, Refusal> {
-    run_linked(program, skip, None)
+    let d = || Refusal::Sandbox(Layer::Descriptors.name().into());
+    let (from, to) = pipe().ok_or_else(d)?;
+    let to = high(to.as_raw_fd()).ok_or_else(d)?;
+    let w = Watch {
+        link: None,
+        out: raw(&to),
+        give: std::cell::RefCell::new(vec![to]),
+        from,
+        broker: None,
+        gone: Default::default(),
+    };
+    run_linked(program, skip, &w)
 }
 
 fn run_linked(
     program: &[u8],
     skip: Option<Layer>,
-    watch: Option<&Watch>,
+    watch: &Watch,
 ) -> Result<Outcome, Refusal> {
     let no = |l: Layer| Refusal::Sandbox(l.name().into());
     let skip = Skip(if cfg!(test) { skip } else { None });
@@ -238,7 +251,7 @@ fn run_linked(
         *b = space(s.2).ok_or(no(s.0))?;
     }
     let tasks = crate::wants_tasks(program);
-    let f = if watch.is_some() {
+    let f = if watch.link.is_some() {
         filter::brokered(tasks)
     } else {
         filter::build(tasks)
@@ -260,7 +273,8 @@ fn run_linked(
         gid,
         filter: &f,
         limits,
-        link: watch.map(|w| w.link),
+        link: watch.link,
+        out: watch.out,
         watch,
     };
     let r = spawn(&plan);
@@ -339,7 +353,7 @@ fn filtered(pid: usize) -> bool {
     }
 }
 
-fn wait(pid: usize, sh: &Shared, watch: Option<&Watch>) -> Result<Outcome, Refusal> {
+fn wait(pid: usize, sh: &Shared, watch: &Watch) -> Result<Outcome, Refusal> {
     let mut done = None;
     while sh.state.load(Ordering::SeqCst) == 0 {
         done = wait4(pid, 1);
@@ -359,10 +373,7 @@ fn wait(pid: usize, sh: &Shared, watch: Option<&Watch>) -> Result<Outcome, Refus
         }
         sh.state.store(if ok { 2 } else { 3 }, Ordering::SeqCst);
     }
-    let st = match (done, watch) {
-        (None, Some(w)) => w.wait(pid),
-        (d, _) => d.or_else(|| wait4(pid, 0)).unwrap_or(0xffff),
-    };
+    let st = done.unwrap_or_else(|| watch.wait(pid));
     let f = sh.failed.load(Ordering::SeqCst) as usize;
     if f != 0 {
         let l = Layer::EVERY.get(f - 1).copied().unwrap_or(Layer::Start);
@@ -568,28 +579,22 @@ fn child(plan: &Plan, sh: &Shared) -> Layer {
     }
 
     let mut last = FD;
-    if let Some((link, out)) = plan.link {
-        // Both were moved above 10 by the loader.
-        let held = call(72, plan.fd, 0, 10);
-        if held < 0 {
-            return Layer::Memfd;
-        }
-        if call(292, held as usize, FD, 0x80000) != FD as isize {
-            return Layer::Memfd;
-        }
-        if call(33, link, LINK, 0) != LINK as isize
-            || call(33, out, 1, 0) != 1
-            || call(33, out, 2, 0) != 2
-            || !ignore_pipe()
-        {
+    // The pipe and the connection were moved above 10 by the loader.
+    let held = call(72, plan.fd, 0, 10);
+    if held < 0 {
+        return Layer::Memfd;
+    }
+    if call(292, held as usize, FD, 0x80000) != FD as isize {
+        return Layer::Memfd;
+    }
+    if call(33, plan.out, 1, 0) != 1 || call(33, plan.out, 2, 0) != 2 {
+        return Layer::Descriptors;
+    }
+    if let Some(link) = plan.link {
+        if call(33, link, LINK, 0) != LINK as isize || !ignore_pipe() {
             return Layer::Descriptors;
         }
         last = LINK;
-    // Move the program to its fixed descriptor, close on exec.
-    } else if plan.fd == FD {
-        call(72, FD, 2, 1);
-    } else if call(292, plan.fd, FD, 0x80000) != FD as isize {
-        return Layer::Memfd;
     }
     // Keep a view of the open descriptors for the later check.
     let dir = open(c"/proc/self/fd", 0x10000);
@@ -1037,6 +1042,10 @@ impl Stat {
     pub fn plain(&self) -> bool {
         self.mode & 0xf000 == 0x8000 && self.links == 1
     }
+    /// Read, write and execute bits only.
+    pub fn access(&self) -> u32 {
+        self.mode & 0o777
+    }
 }
 
 pub fn stat(fd: i32) -> Result<Stat, i32> {
@@ -1075,6 +1084,10 @@ pub fn write_some(fd: i32, b: &[u8]) -> Result<usize, i32> {
 
 pub fn flush(fd: i32) -> Result<(), i32> {
     res(call(74, fd as usize, 0, 0)).map(|_| ())
+}
+
+pub fn set_mode(fd: i32, mode: u32) -> Result<(), i32> {
+    res(call(91, fd as usize, (mode & 0o777) as usize, 0)).map(|_| ())
 }
 
 pub fn rename(dir: i32, from: &CStr, to: &CStr, fresh: bool) -> Result<(), i32> {
@@ -1159,23 +1172,61 @@ fn copy_or_none(fd: i32, want: bool) -> Option<OwnedFd> {
     }
 }
 
-/// What the loader looks after while a program with a broker runs.
+/// What the loader looks after while a program runs.
 struct Watch<'a> {
-    link: (usize, usize),
+    link: Option<usize>,
+    out: usize,
     /// The write end of the pipe and the connection, closed once the program has them.
     give: std::cell::RefCell<Vec<OwnedFd>>,
     from: OwnedFd,
-    broker: usize,
+    broker: Option<(usize, &'a Shared)>,
     gone: std::cell::Cell<bool>,
-    sh: &'a Shared,
+}
+
+/// Collects direct output within the limits of `J50`.
+#[derive(Default)]
+struct Direct {
+    total: usize,
+    held: Vec<u8>,
+    tail: Vec<u8>,
+}
+
+impl Direct {
+    const MAX: usize = 1 << 20;
+    const TAIL: usize = 4096;
+
+    /// `false` when everything was dropped.
+    fn take(&mut self, b: &[u8]) -> bool {
+        let (now, later) = b.split_at(b.len().min(Self::MAX - self.total));
+        self.total += now.len();
+        self.held.extend_from_slice(now);
+        self.tail.extend_from_slice(later);
+        let extra = self.tail.len().saturating_sub(Self::TAIL);
+        self.tail.drain(..extra);
+        !now.is_empty()
+    }
+    fn lines(&mut self) {
+        if let Some(i) = self.held.iter().rposition(|&c| c == b'\n') {
+            write_all(2, &crate::broker::clean(&self.held[..=i]));
+            self.held.drain(..=i);
+        }
+    }
+    fn end(mut self, st: u32) {
+        if st != 0 && !self.tail.is_empty() {
+            if self.held.last().is_some_and(|&c| c != b'\n') {
+                self.held.push(b'\n');
+            }
+            self.held.extend(self.tail);
+        }
+        write_all(2, &crate::broker::clean(&self.held));
+    }
 }
 
 impl Watch<'_> {
     /// Waits for the program and passes its direct output on, cleaned (`J50`).
     fn wait(&self, pid: usize) -> u32 {
-        const MAX: usize = 1 << 20;
         self.give.borrow_mut().clear();
-        let (mut total, mut held) = (0, Vec::new());
+        let mut out = Direct::default();
         let mut b = [0u8; 4096];
         let mut open = true;
         let mut killed = false;
@@ -1184,33 +1235,28 @@ impl Watch<'_> {
                 let soon = std::time::Instant::now() + std::time::Duration::from_millis(5);
                 if ready(self.from.as_raw_fd(), false, soon) {
                     match read_some(self.from.as_raw_fd(), &mut b) {
+                        // Over the limit the processes are looked at after each read.
                         Ok(n @ 1..) => {
-                            let n = n.min(MAX - total);
-                            total += n;
-                            held.extend_from_slice(&b[..n]);
-                            if n == 0 {
-                                // Over the limit. Look at the processes now and then.
-                            } else if let Some(i) = held.iter().rposition(|&c| c == b'\n') {
-                                write_all(2, &crate::broker::clean(&held[..=i]));
-                                held.drain(..=i);
-                            }
-                            if n > 0 {
+                            if out.take(&b[..n]) {
+                                out.lines();
                                 continue;
                             }
                         }
                         _ => open = false,
                     }
                 }
+            } else if self.broker.is_none() {
+                let st = wait4(pid, 0).unwrap_or(0xffff);
+                out.end(st);
+                return st;
             } else {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
-            if !killed && self.sh.bad.load(Ordering::SeqCst) == 1 {
-                call(62, pid, 9, 0);
-                killed = true;
-            }
-            if !self.gone.get() && wait4(self.broker, 1).is_some() {
-                self.gone.set(true);
-                if !killed && self.sh.bad.load(Ordering::SeqCst) == 1 {
+            if let Some((broker, sh)) = self.broker {
+                if !self.gone.get() && wait4(broker, 1).is_some() {
+                    self.gone.set(true);
+                }
+                if !killed && sh.bad.load(Ordering::SeqCst) == 1 {
                     call(62, pid, 9, 0);
                     killed = true;
                 }
@@ -1218,15 +1264,13 @@ impl Watch<'_> {
             if let Some(st) = wait4(pid, 1) {
                 while open {
                     match read_some(self.from.as_raw_fd(), &mut b) {
-                        Ok(n @ 1..) if total < MAX => {
-                            let n = n.min(MAX - total);
-                            total += n;
-                            held.extend_from_slice(&b[..n]);
+                        Ok(n @ 1..) => {
+                            out.take(&b[..n]);
                         }
                         _ => open = false,
                     }
                 }
-                write_all(2, &crate::broker::clean(&held));
+                out.end(st);
                 return st;
             }
         }
@@ -1502,14 +1546,14 @@ pub fn run_brokered(
             assert_eq!(sh.probe.load(Ordering::SeqCst), 1);
         }
         let w = Watch {
-            link: (raw(&theirs), raw(&to)),
+            link: Some(raw(&theirs)),
+            out: raw(&to),
             give: std::cell::RefCell::new(vec![theirs, to]),
             from,
-            broker: pid,
+            broker: Some((pid, sh)),
             gone: Default::default(),
-            sh,
         };
-        let r = run_linked(program, None, Some(&w));
+        let r = run_linked(program, None, &w);
         if !w.gone.get() {
             // The broker ends by itself when the connection closes.
             drop(w.give.take());

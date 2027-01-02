@@ -60,6 +60,12 @@ fn main() {
     build("segl_rt_count.o", &["count"]);
     build("segl_rt_tasks.o", &["tasks"]);
     build("segl_rt_tasks_count.o", &["tasks", "count"]);
+    build("segl_rt_text.o", &["text"]);
+    build("segl_rt_text_count.o", &["text", "count"]);
+    build("segl_rt_tasks_text.o", &["tasks", "text"]);
+    build("segl_rt_tasks_text_count.o", &["tasks", "text", "count"]);
+    build("segl_rt_broker.o", &["io"]);
+    build("segl_rt_broker_count.o", &["io", "count"]);
     build("segl_rt_io.o", &["tasks", "io"]);
     build("segl_rt_io_count.o", &["tasks", "io", "count"]);
 }

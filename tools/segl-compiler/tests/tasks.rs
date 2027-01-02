@@ -90,7 +90,7 @@ fn stored_tests_agree_in_every_order() {
     let mut seen = 0;
     for f in files {
         let Ok(p) = lower_path(&f) else { continue };
-        if !p.needs_tasks() {
+        if !p.needs_tasks() && !p.needs_io() {
             continue;
         }
         seen += 1;

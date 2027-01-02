@@ -63,9 +63,25 @@ segl-test run diary.sbx --policy policy.cbor --root-key root.pair --area diary=/
 
 Reading and writing are separate rights. `storage.write` alone does not let the program read what is in a file. It can still learn whether a name is taken, because creating a file fails when the name exists.
 
+## How long a call waits
+
+Every call has a timeout, but it means different things for the console and for files (`J52`).
+
+- **Console.** The timeout limits how long the broker waits for you to type a line or for the output to be taken. When the time is up, the call returns `Timeout`. What you had typed so far is kept for the next read. A timeout of 0 looks once and does not wait.
+- **Files.** Once the broker has started to read or write a file, it finishes that work. The timeout does not cut it off, so a slow disk can take longer than the time you gave.
+- **Several tasks.** Only one call is served at a time. Here the timeout also limits how long a task waits for its turn, for files too.
+
+If the broker stops, the program gets no further access. When the program ends, the loader ends the broker.
+
+## Replacing files and leftovers
+
+A new file can be read and written only by you (mode `0600`). When `Storage.replace` replaces a file, the new file gets the read, write and execute rights of the old one. Special bits such as setuid are never carried over.
+
+The broker first writes a temporary file in the same folder and then renames it. If the computer loses power or the broker is killed at that moment, the temporary file can stay behind. You recognise it by its name, which looks like `.segl-1234567890-1`: it starts with `.segl-` and continues with two numbers. Use `ls -a` to see it. When no Segl program is running, you can delete it. The original file is either unchanged or fully replaced.
+
 ## What you see in the terminal
 
-Every line from the program starts with `| `. Messages from the loader do not. Characters that could control the terminal or change the direction of text are replaced by a placeholder. New lines and tabs are kept.
+Every line from a program started by `segl-test run`, including its fault reports, starts with `| `. Messages from the loader do not. Characters that could control the terminal or change the direction of text are replaced by a placeholder. New lines and tabs are kept.
 
 ## What the program still cannot do
 
@@ -74,7 +90,7 @@ Every line from the program starts with `| `. Messages from the loader do not. C
 - Follow symbolic links, or open devices, pipes, sockets and files that have more than one hard link.
 - Delete files, list a folder or create folders. There are no calls for that.
 - Read or write binary data. Files hold UTF-8 text and are read and written whole.
-- Use unlimited space in one run. A file has at most 1 MiB. One run may write 1,000 files and move 256 MiB in total. The next run starts counting again.
+- Use unlimited space in one run. A file has at most 1 MiB. One run may make 1,000,000 requests, including refused ones, write 1,000 files and move 256 MiB in total. The next run starts counting again.
 - Use the network, USB or other hardware. Those permissions are refused in this version.
 - Show or store a `Secret<T>`. The specification forbids it (`M21`), and the compiler does not support `Secret<T>` yet.
 

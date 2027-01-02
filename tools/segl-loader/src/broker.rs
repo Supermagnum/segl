@@ -307,13 +307,13 @@ impl Broker {
             READ => at.is_some_and(|i| self.plan.areas[i].read),
             _ => at.is_some_and(|i| self.plan.areas[i].write),
         };
-        if !allowed {
-            return Err(DENIED);
-        }
         if self.used.requests >= MAX_REQUESTS {
             return Err(LIMIT);
         }
         self.used.requests += 1;
+        if !allowed {
+            return Err(DENIED);
+        }
         let writes = matches!(h.op, CREATE | REPLACE);
         if writes && self.used.writes >= MAX_WRITES {
             return Err(LIMIT);
@@ -452,11 +452,12 @@ impl Broker {
             None => (None, name),
         };
         let dir = parent.as_ref().map_or(dir, |p| p.as_raw_fd());
-        match Self::look(dir, last) {
+        let mode = match Self::look(dir, last) {
             Ok(_) if !replace => return Err(EXISTS),
-            Ok(_) | Err(NOT_FOUND) => {}
+            Ok((_, st)) => Some(st.access()),
+            Err(NOT_FOUND) => None,
             Err(e) => return Err(e),
-        }
+        };
         let mut tries = 0;
         let (f, temp) = loop {
             self.serial += 1;
@@ -472,6 +473,9 @@ impl Broker {
             while !rest.is_empty() {
                 let n = sys::write_some(f.as_raw_fd(), rest)?;
                 rest = &rest[n..];
+            }
+            if let Some(m) = mode {
+                sys::set_mode(f.as_raw_fd(), m)?;
             }
             sys::flush(f.as_raw_fd())?;
             sys::rename(dir, &temp, &cstr(last), !replace)

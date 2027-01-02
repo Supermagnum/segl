@@ -139,11 +139,22 @@ pub fn command(args: &[String]) -> i32 {
         let sig = read_limited(Path::new(&format!("{policy}.sig")), MAX_ENTRY).map_err(|_| refused(Error::Policy))?;
         let k = read_limited(Path::new(root), PAIR_FILE).map_err(refused)?;
         let registry = Registry::embedded().map_err(refused)?;
-        load_bytes_with(
+        let r = load_bytes_with(
             VerifyInput { container: &container, policy: &p, policy_sig: &sig, root_key: &k, target: None, kind: BuildKind::Test, registry: &registry },
             &areas,
             &|| eprintln!("{}", segl_loader::ROLLBACK),
-        )
+        );
+        r.map_err(|e| match e {
+            Refusal::Verify { text, exit } => {
+                let why = match text.as_str() {
+                    "L-SIG" => crate::openpgp::explain(&Error::Sig, &container, &sig),
+                    "L-POLICY" => crate::openpgp::explain(&Error::Policy, &container, &sig),
+                    _ => None,
+                };
+                Refusal::Verify { text: why.map_or(text.clone(), |w| format!("{text}\n{w}")), exit }
+            }
+            e => e,
+        })
     })();
     match r {
         Ok(o) => {

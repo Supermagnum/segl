@@ -193,6 +193,7 @@ fn child_run() {
     let gs: Vec<Grant> = std::env::var("SEGL_IO_GRANTS")
         .unwrap()
         .split(',')
+        .filter(|g| !g.is_empty())
         .map(grant)
         .collect();
     let mut areas = vec![];
@@ -665,7 +666,7 @@ assert(code(Storage.read(\"data\", \"a\", 5, 1s)) == Unavailable)",
 fn io_runtime_follows_the_unsafe_rule() {
     let dir = root().join("tools/segl-rt");
     let t = Tmp::main("", "");
-    for cfg in ["--cfg tasks --cfg io", "--cfg tasks --cfg io --cfg count"] {
+    for cfg in ["--cfg tasks --cfg io", "--cfg tasks --cfg io --cfg count", "--cfg io", "--cfg io --cfg count", "--cfg text", "--cfg tasks --cfg text"] {
         let o = Command::new("cargo")
             .env("CARGO_TARGET_DIR", t.0.join("clippy"))
             .env("RUSTFLAGS", cfg)
@@ -731,4 +732,68 @@ fn notes_example_runs_with_the_test_policy() {
             );
         }
     }
+}
+
+#[test]
+fn j53_runtime_follows_what_the_program_uses() {
+    let has = |b: &[u8]| b.windows(5).any(|w| w == b"Segl\0");
+    let text = "let s := String.from(42)\nassert(s.len() == 2)";
+    let io = "assert(Console.write(\"x\", 1s).is_ok())";
+    let w = "requires console.write";
+    let t = Tmp::main("", text);
+    assert!(!t.prog().needs_tasks() && !has(&t.build()));
+    assert!(t.run("", b"").is_none_or(|r| r.0 == 0));
+    let t = Tmp::main(w, &format!("{text}\n{io}"));
+    assert!(!t.prog().needs_tasks() && !has(&t.build()));
+    assert!(t.run("console.write", b"").is_none_or(|r| r.1 == "| x\n"));
+    let t = Tmp::main(w, &format!("let _ := Instant.now()\n{io}"));
+    assert!(t.prog().needs_tasks() && has(&t.build()));
+    assert!(t.run("console.write", b"").is_none_or(|r| r.1 == "| x\n"));
+    let t = Tmp::main("", &format!("let _ := Instant.now()\n{text}"));
+    assert!(has(&t.build()));
+    assert!(t.run("", b"").is_none_or(|r| r.0 == 0));
+}
+
+/// Links each runtime with a stand-in for generated code that tries `clone`.
+#[test]
+fn run16_basic_and_broker_runtimes_cannot_create_threads() {
+    let t = Tmp::main("", "");
+    let run = |c: &mut Command| {
+        let o = c.current_dir(&t.0).output().unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    fs::write(t.0.join("p.s"), ".intel_syntax noprefix\n.text\n.globl segl_start\nsegl_start:\nmov eax, 56\nmov edi, 0x50f00\nlea rsi, [rip+top]\nxor edx, edx\nxor r10d, r10d\nxor r8d, r8d\nsyscall\ntest rax, rax\njnz 1f\nmov eax, 60\nxor edi, edi\nsyscall\n1:\nxor eax, eax\nret\n.bss\n.balign 16\n.skip 4096\ntop:\n.skip 16\n.section .note.GNU-stack,\"\",@progbits\n").unwrap();
+    run(Command::new("as").args(["p.s", "-o", "p.o"]));
+    for (cfg, grants) in [(&[][..], ""), (&["--cfg", "text"], ""), (&["--cfg", "io"], "console.write")] {
+        run(Command::new("rustc")
+            .args(["--crate-type", "lib", "--edition", "2021", "--emit", "obj", "-C", "panic=abort"])
+            .args(["-C", "opt-level=2", "-C", "relocation-model=pic", "-o", "rt.o"])
+            .args(cfg)
+            .arg(root().join("tools/segl-rt/src/lib.rs")));
+        let exe = t.dir().join("first_program");
+        run(Command::new("ld")
+            .args(["-pie", "--no-dynamic-linker", "-static", "-e", "_start", "rt.o", "p.o", "-o"])
+            .arg(&exe));
+        let o = child(&t.0, grants, b"");
+        let err = String::from_utf8_lossy(&o.stderr);
+        if err.contains("NOT RUN") {
+            let _ = writeln!(std::io::stderr(), "{err}");
+            return;
+        }
+        assert_eq!(fs::read_to_string(t.0.join("code")).unwrap(), "5", "{err}");
+    }
+}
+
+#[test]
+fn run17_fault_report_is_shown_without_permissions() {
+    let t = Tmp::main("", "assert(false)");
+    t.build();
+    let o = child(&t.0, "", b"");
+    let err = String::from_utf8_lossy(&o.stderr);
+    if err.contains("NOT RUN") {
+        let _ = writeln!(std::io::stderr(), "{err}");
+        return;
+    }
+    assert_eq!(fs::read_to_string(t.0.join("code")).unwrap(), "1");
+    assert!(err.starts_with("| F-") && err.contains("First_Program"), "{err}");
 }
