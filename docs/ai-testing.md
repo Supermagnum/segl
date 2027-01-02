@@ -34,7 +34,7 @@ Measuring is done by the test system from outside. Do not add a language functio
 
 ### Tests for Segl programs
 
-The `M18` files in `tests/run` cover the first five rows in short form, and `VEC-12` covers `clear`. `clear` keeps its buffer until the `Vec` is dropped. The test runtime counts allocations and fails when any are left. The other rows are plans.
+The `M18` files in `tests/run` cover the first five rows in short form, and `VEC-12` covers `clear`. `clear` keeps its buffer until the `Vec` is dropped. The test runtime and the interpreter count allocations and fail when any are left. `drops_run_in_reverse_order` in `tools/segl-compiler/tests/recheck.rs` records the order of drops. The other rows are plans.
 
 | Test | Steps | Expected result |
 |---|---|---|

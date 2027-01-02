@@ -1,0 +1,740 @@
+//! A second check on finished SIR. It shares no analysis with the ownership
+//! checker or the first SIR check. A failure is a defect in the compiler.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use crate::error::Error;
+use crate::sir::*;
+use crate::sircheck::INTERNAL;
+
+const LEAK: &str = "an owned value was not dropped or moved";
+const USED: &str = "a value is used after it was moved or dropped, or before it was set";
+const STALE: &str = "a reference is used after its value ended";
+const COPY: &str = "an owned value is copied";
+const ORDER: &str = "an operation has no check before it";
+const BAD: &str = "malformed SIR";
+
+type R<T> = Result<T, &'static str>;
+
+fn must(ok: bool, m: &'static str) -> R<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(m)
+    }
+}
+
+pub fn recheck(prog: &Program) -> Result<(), Vec<Error>> {
+    for f in &prog.functions {
+        if let Err((m, p)) = function(prog, f) {
+            return Err(vec![Error::new(
+                INTERNAL,
+                format!("second check in {}: {m}", f.name),
+                prog.path.clone(),
+                p.line,
+                p.column,
+            )]);
+        }
+    }
+    Ok(())
+}
+
+const LIVE: u8 = 1;
+const GONE: u8 = 2;
+
+/// What a reference held in a slot may point to.
+#[derive(Clone, Default, PartialEq)]
+struct Held {
+    /// Local slots.
+    slots: BTreeSet<usize>,
+    /// Parameters whose target it may point to.
+    params: BTreeSet<usize>,
+    stale: bool,
+}
+
+impl Held {
+    fn add(&mut self, o: &Held) {
+        self.slots.extend(&o.slots);
+        self.params.extend(&o.params);
+        self.stale |= o.stale;
+    }
+}
+
+/// A fact that holds on every path to this point.
+#[derive(Clone, PartialEq)]
+enum Fact {
+    Overflow(Arith, IntK, Op, Op),
+    NonZero(Op),
+    Range(Op, i128, i128),
+    /// The flag is true when the length cannot change while the slot lives.
+    Bounds(Op, Place, bool),
+    Differ(Place, Place),
+}
+
+fn touches(o: &Op, s: usize) -> bool {
+    match o {
+        Op::Const(_) => false,
+        Op::Load(p) | Op::Move(p) => p.slot == s,
+    }
+}
+
+impl Fact {
+    fn about(&self, s: usize) -> bool {
+        match self {
+            Fact::Overflow(_, _, a, b) => touches(a, s) || touches(b, s),
+            Fact::NonZero(a) | Fact::Range(a, _, _) => touches(a, s),
+            Fact::Bounds(a, p, _) => touches(a, s) || p.slot == s,
+            Fact::Differ(a, b) => a.slot == s || b.slot == s,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq)]
+struct St {
+    slot: Vec<u8>,
+    /// Parts taken out of a slot.
+    parts: BTreeMap<usize, Vec<Vec<Proj>>>,
+    held: BTreeMap<usize, Held>,
+    facts: Vec<Fact>,
+}
+
+impl St {
+    fn join(&mut self, o: &St) -> bool {
+        let before = self.clone();
+        for (a, b) in self.slot.iter_mut().zip(&o.slot) {
+            *a |= *b;
+        }
+        for (s, ps) in &o.parts {
+            let e = self.parts.entry(*s).or_default();
+            for p in ps {
+                if !e.contains(p) {
+                    e.push(p.clone());
+                }
+            }
+        }
+        for (s, h) in &o.held {
+            self.held.entry(*s).or_default().add(h);
+        }
+        self.facts.retain(|x| o.facts.contains(x));
+        *self != before
+    }
+    fn held(&self, s: usize) -> Held {
+        self.held.get(&s).cloned().unwrap_or_default()
+    }
+    fn forget(&mut self, s: usize) {
+        self.facts.retain(|x| !x.about(s));
+    }
+    /// Contents change. The length of an array stays.
+    fn change(&mut self, s: usize) {
+        self.facts.retain(|x| match x {
+            Fact::Bounds(a, _, true) => !touches(a, s),
+            Fact::Bounds(_, _, false)
+            | Fact::Overflow(..)
+            | Fact::NonZero(_)
+            | Fact::Range(..)
+            | Fact::Differ(..) => !x.about(s),
+        });
+    }
+    fn learn(&mut self, x: Fact) {
+        if !self.facts.contains(&x) {
+            self.facts.push(x);
+        }
+    }
+    fn knows(&self, x: &Fact) -> R<()> {
+        must(self.facts.contains(x), ORDER)
+    }
+    /// The value in `s` ends.
+    fn kill(&mut self, s: usize) {
+        self.slot[s] = GONE;
+        self.parts.remove(&s);
+        self.held.remove(&s);
+        self.forget(s);
+        for h in self.held.values_mut() {
+            if h.slots.remove(&s) {
+                h.stale = true;
+            }
+        }
+    }
+}
+
+fn overlap(a: &[Proj], b: &[Proj]) -> bool {
+    a.iter().zip(b).all(|(x, y)| x == y)
+}
+
+struct V<'a> {
+    prog: &'a Program,
+    f: &'a Function,
+    owns: Vec<bool>,
+    /// Whether errors stop the walk. They are ignored while states settle.
+    strict: bool,
+}
+
+fn function(prog: &Program, f: &Function) -> Result<(), (&'static str, Pos)> {
+    let at = |m| (m, f.pos);
+    if f.blocks.is_empty() || f.params > f.slots.len() {
+        return Err(at(BAD));
+    }
+    let mut v = V {
+        prog,
+        f,
+        owns: f.slots.iter().map(|s| prog.needs_drop(&s.ty)).collect(),
+        strict: false,
+    };
+    let mut st = St {
+        slot: vec![GONE; f.slots.len()],
+        parts: BTreeMap::new(),
+        held: BTreeMap::new(),
+        facts: vec![],
+    };
+    for i in 0..f.params {
+        st.slot[i] = LIVE;
+        if f.slots[i].ty.tracks() {
+            st.held.insert(
+                i,
+                Held {
+                    params: BTreeSet::from([i]),
+                    ..Held::default()
+                },
+            );
+        }
+    }
+    let mut entry: Vec<Option<St>> = vec![None; f.blocks.len()];
+    entry[0] = Some(st);
+    let mut todo = VecDeque::from([0usize]);
+    let mut steps = 0usize;
+    while let Some(b) = todo.pop_front() {
+        steps += 1;
+        if steps > 200 * f.blocks.len() + 10_000 {
+            return Err(at("the states do not settle"));
+        }
+        let Some(mut st) = entry[b].clone() else {
+            continue;
+        };
+        for (n, i) in f.blocks[b].insts.iter().enumerate() {
+            v.inst(b, n, &mut st).map_err(|m| (m, i.pos))?;
+        }
+        for (s, out) in v.next(b, st).map_err(at)? {
+            let changed = match &mut entry[s] {
+                Some(e) => e.join(&out),
+                e @ None => {
+                    *e = Some(out);
+                    true
+                }
+            };
+            if changed && !todo.contains(&s) {
+                todo.push_back(s);
+            }
+        }
+    }
+    v.strict = true;
+    for (b, e) in entry.into_iter().enumerate() {
+        if let Some(mut st) = e {
+            for (n, i) in f.blocks[b].insts.iter().enumerate() {
+                v.inst(b, n, &mut st).map_err(|m| (m, i.pos))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+impl V<'_> {
+    fn need(&self, ok: bool, m: &'static str) -> R<()> {
+        must(ok || !self.strict, m)
+    }
+    fn known(&self, st: &St, x: Fact) -> R<()> {
+        self.need(st.knows(&x).is_ok(), ORDER)
+    }
+    fn ty(&self, p: &Place) -> R<Ty> {
+        self.prog.place_ty(self.f, p).ok_or(BAD)
+    }
+    fn op_ty(&self, o: &Op) -> R<Ty> {
+        match o {
+            Op::Const(Const::Unit) => Ok(Ty::Unit),
+            Op::Const(Const::Bool(_)) => Ok(Ty::Bool),
+            Op::Const(Const::Int(_, t)) => Ok(t.clone()),
+            Op::Const(Const::Float(_, k)) => Ok(Ty::Float(*k)),
+            Op::Const(Const::Str(_)) => Ok(Ty::Str),
+            Op::Load(p) | Op::Move(p) => self.ty(p),
+        }
+    }
+
+    fn next(&self, b: usize, st: St) -> R<Vec<(usize, St)>> {
+        let insts = &self.f.blocks[b].insts;
+        let out = match &insts.last().ok_or(BAD)?.kind {
+            InstKind::Jump(t) => vec![(*t, st)],
+            InstKind::Branch { cond, yes, no } => {
+                let mut other = st.clone();
+                if insts.len() >= 2 {
+                    if let InstKind::Cmp {
+                        dst,
+                        op: Cmp::Eq,
+                        a: Op::Load(x),
+                        b: Op::Load(y),
+                    } = &insts[insts.len() - 2].kind
+                    {
+                        if *cond == Op::Load(dst.clone())
+                            && x.proj.is_empty()
+                            && y.proj.is_empty()
+                            && x != dst
+                            && y != dst
+                        {
+                            other.learn(Fact::Differ(x.clone(), y.clone()));
+                        }
+                    }
+                }
+                vec![(*yes, st), (*no, other)]
+            }
+            InstKind::Return(_) | InstKind::Fault(_) => vec![],
+            InstKind::Assign { .. }
+            | InstKind::Make { .. }
+            | InstKind::Borrow { .. }
+            | InstKind::Slice { .. }
+            | InstKind::Len { .. }
+            | InstKind::IsVariant { .. }
+            | InstKind::Arith { .. }
+            | InstKind::Float { .. }
+            | InstKind::Not { .. }
+            | InstKind::Cmp { .. }
+            | InstKind::Convert { .. }
+            | InstKind::Call { .. }
+            | InstKind::Drop { .. }
+            | InstKind::End { .. }
+            | InstKind::CheckRange { .. }
+            | InstKind::CheckOverflow { .. }
+            | InstKind::CheckDivZero { .. }
+            | InstKind::CheckBounds { .. }
+            | InstKind::Check { .. } => return Err(BAD),
+        };
+        must(out.iter().all(|o| o.0 < self.f.blocks.len()), BAD)?;
+        Ok(out)
+    }
+
+    /// Number of projections before the place leaves its own slot.
+    fn inside(&self, p: &Place) -> usize {
+        if self.f.slots[p.slot].ty.is_slice() {
+            return 0;
+        }
+        p.proj
+            .iter()
+            .position(|x| *x == Proj::Deref)
+            .unwrap_or(p.proj.len())
+    }
+
+    fn through(&self, p: &Place) -> bool {
+        (self.f.slots[p.slot].ty.is_slice() && !p.proj.is_empty()) || p.proj.contains(&Proj::Deref)
+    }
+
+    fn access(&self, st: &St, p: &Place, tag_only: bool) -> R<()> {
+        self.ty(p)?;
+        self.need(st.slot[p.slot] == LIVE, USED)?;
+        let k = self.inside(p);
+        if let Some(ps) = st.parts.get(&p.slot) {
+            let mine = &p.proj[..k];
+            for q in ps {
+                let hit = if tag_only {
+                    q.len() <= mine.len() && overlap(q, mine)
+                } else {
+                    overlap(q, mine)
+                };
+                self.need(!hit, USED)?;
+            }
+        }
+        if self.through(p) {
+            self.need(!st.held(p.slot).stale, STALE)?;
+        }
+        for (i, x) in p.proj.iter().enumerate() {
+            match x {
+                Proj::Index(n) => {
+                    self.need(st.slot[*n] == LIVE, USED)?;
+                    let base = Place {
+                        slot: p.slot,
+                        proj: p.proj[..i].to_vec(),
+                    };
+                    self.known(st, self.bounds(&Op::Load(Place::new(*n)), &base)?)?;
+                }
+                Proj::Deref | Proj::Field(_) | Proj::Variant(..) => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads an operand without taking it.
+    fn look(&self, st: &St, o: &Op) -> R<()> {
+        match o {
+            Op::Const(_) => Ok(()),
+            Op::Load(p) => {
+                self.access(st, p, false)?;
+                if self.ty(p)?.tracks() {
+                    self.need(!st.held(p.slot).stale, STALE)?;
+                }
+                Ok(())
+            }
+            Op::Move(_) => Err("an operand that is only read is moved"),
+        }
+    }
+
+    /// Takes an operand into a new owner and returns the references it carries.
+    fn take(&self, st: &mut St, o: &Op) -> R<Held> {
+        let p = match o {
+            Op::Const(_) => return Ok(Held::default()),
+            Op::Load(p) | Op::Move(p) => p,
+        };
+        self.access(st, p, false)?;
+        let t = self.ty(p)?;
+        let h = if t.tracks() {
+            st.held(p.slot)
+        } else {
+            Held::default()
+        };
+        self.need(!h.stale, STALE)?;
+        match o {
+            Op::Move(_) => {
+                if p.proj.is_empty() {
+                    st.kill(p.slot);
+                } else {
+                    must(
+                        p.proj.iter().all(|x| match x {
+                            Proj::Field(_) | Proj::Variant(..) => true,
+                            Proj::Deref | Proj::Index(_) => false,
+                        }),
+                        "a value is moved out of an element or a reference",
+                    )?;
+                    st.parts.entry(p.slot).or_default().push(p.proj.clone());
+                    st.forget(p.slot);
+                    for x in st.held.values_mut() {
+                        if x.slots.remove(&p.slot) {
+                            x.stale = true;
+                        }
+                    }
+                }
+            }
+            Op::Load(_) | Op::Const(_) => must(!self.prog.needs_drop(&t), COPY)?,
+        }
+        Ok(h)
+    }
+
+    fn define(&self, st: &mut St, d: &Place, h: Held) -> R<()> {
+        must(d.proj.is_empty() && d.slot < st.slot.len(), BAD)?;
+        let s = d.slot;
+        if self.owns[s] {
+            self.need(st.slot[s] == GONE, LEAK)?;
+        }
+        st.forget(s);
+        st.parts.remove(&s);
+        st.slot[s] = LIVE;
+        if h == Held::default() {
+            st.held.remove(&s);
+        } else {
+            st.held.insert(s, h);
+        }
+        Ok(())
+    }
+
+    fn point(&self, st: &St, p: &Place) -> R<Held> {
+        self.access(st, p, false)?;
+        let t = self.ty(p)?;
+        if self.through(p) || t.is_slice() {
+            let h = st.held(p.slot);
+            self.need(!h.stale, STALE)?;
+            return Ok(h);
+        }
+        let mut h = if t.tracks() {
+            st.held(p.slot)
+        } else {
+            Held::default()
+        };
+        h.slots.insert(p.slot);
+        Ok(h)
+    }
+
+    fn bounds(&self, i: &Op, p: &Place) -> R<Fact> {
+        let fixed = match self.ty(p)? {
+            Ty::Array(..) => true,
+            // A slice in its own slot keeps its length until that slot is written.
+            Ty::Slice(_) | Ty::SliceMut(_) => p.proj.is_empty(),
+            Ty::Unit
+            | Ty::Bool
+            | Ty::Int(_)
+            | Ty::Float(_)
+            | Ty::Def(_)
+            | Ty::Tuple(_)
+            | Ty::Option(_)
+            | Ty::Result(..)
+            | Ty::Ref(..)
+            | Ty::Vec(_)
+            | Ty::Str
+            | Ty::String
+            | Ty::RangeError
+            | Ty::Unknown => false,
+        };
+        Ok(Fact::Bounds(i.clone(), p.clone(), fixed))
+    }
+
+    fn inst(&self, b: usize, n: usize, st: &mut St) -> R<()> {
+        let insts = &self.f.blocks[b].insts;
+        match &insts[n].kind {
+            InstKind::Assign { dst, src } => {
+                let h = self.take(st, src)?;
+                if dst.proj.is_empty() {
+                    return self.define(st, dst, h);
+                }
+                self.access(st, dst, false)?;
+                st.change(dst.slot);
+                if self.through(dst) {
+                    for s in st.held(dst.slot).slots {
+                        st.change(s);
+                    }
+                }
+                if h != Held::default() {
+                    st.held.entry(dst.slot).or_default().add(&h);
+                }
+            }
+            InstKind::Make { dst, fields, .. } => {
+                let mut h = Held::default();
+                for o in fields {
+                    h.add(&self.take(st, o)?);
+                }
+                self.define(st, dst, h)?;
+            }
+            InstKind::Borrow { dst, place, .. } => {
+                let h = self.point(st, place)?;
+                self.define(st, dst, h)?;
+            }
+            InstKind::Slice { dst, place, lo, hi } => {
+                self.look(st, lo)?;
+                self.look(st, hi)?;
+                self.known(st, self.bounds(lo, place)?)?;
+                self.known(st, self.bounds(hi, place)?)?;
+                let h = self.point(st, place)?;
+                self.define(st, dst, h)?;
+            }
+            InstKind::Len { dst, place } => {
+                self.access(st, place, false)?;
+                if self.ty(place)?.tracks() {
+                    self.need(!st.held(place.slot).stale, STALE)?;
+                }
+                self.define(st, dst, Held::default())?;
+            }
+            InstKind::IsVariant { dst, place, .. } => {
+                self.access(st, place, true)?;
+                self.define(st, dst, Held::default())?;
+            }
+            InstKind::Arith {
+                dst,
+                op,
+                mode,
+                kind,
+                a,
+                b: y,
+            } => {
+                self.look(st, a)?;
+                self.look(st, y)?;
+                let (div, over) = nature(*op);
+                if div {
+                    self.known(st, Fact::NonZero(y.clone()))?;
+                }
+                let ranged = match mode {
+                    Mode::Trap => {
+                        if over {
+                            self.known(st, Fact::Overflow(*op, *kind, a.clone(), y.clone()))?;
+                        }
+                        true
+                    }
+                    Mode::Wrap => true,
+                    Mode::Checked => false,
+                };
+                if ranged {
+                    let (lo, hi) = self.prog.bounds(&self.ty(dst)?).ok_or(BAD)?;
+                    if (lo, hi) != (kind.min(), kind.max()) {
+                        let after = match insts.get(n + 1).map(|i| &i.kind) {
+                            Some(InstKind::CheckRange {
+                                val: Op::Load(p),
+                                lo: l,
+                                hi: u,
+                            }) => p == dst && *l >= lo && *u <= hi,
+                            Some(_) | None => false,
+                        };
+                        // The counter of a `for` loop steps only while it differs
+                        // from the upper bound, which has the same type.
+                        let step = *op == Arith::Add
+                            && *a == Op::Load(dst.clone())
+                            && matches!(y, Op::Const(Const::Int(c, _)) if *c == kind.enc(1))
+                            && st.facts.iter().any(|x| match x {
+                                Fact::Differ(p, q) => {
+                                    p == dst && self.ty(p).ok() == self.ty(q).ok()
+                                }
+                                Fact::Overflow(..)
+                                | Fact::NonZero(_)
+                                | Fact::Range(..)
+                                | Fact::Bounds(..) => false,
+                            });
+                        self.need(after || step, ORDER)?;
+                    }
+                }
+                self.define(st, dst, Held::default())?;
+            }
+            InstKind::Float {
+                dst, op, a, b: y, ..
+            } => {
+                self.look(st, a)?;
+                self.look(st, y)?;
+                match op {
+                    FloatOp::Div => self.known(st, Fact::NonZero(y.clone()))?,
+                    FloatOp::Add | FloatOp::Sub | FloatOp::Mul | FloatOp::Neg | FloatOp::Bits => {}
+                }
+                self.define(st, dst, Held::default())?;
+            }
+            InstKind::Not { dst, a } => {
+                self.look(st, a)?;
+                self.define(st, dst, Held::default())?;
+            }
+            InstKind::Cmp { dst, a, b: y, .. } => {
+                self.look(st, a)?;
+                self.look(st, y)?;
+                self.define(st, dst, Held::default())?;
+            }
+            InstKind::Convert { dst, a, checked } => {
+                self.look(st, a)?;
+                let (from, to) = (self.op_ty(a)?, self.ty(dst)?);
+                let mut carried = Vec::new();
+                if !*checked {
+                    match (self.prog.int_kind(&from), self.prog.int_kind(&to)) {
+                        (Some(fk), Some(tk)) => {
+                            let (lo, hi) = self.prog.bounds(&to).ok_or(BAD)?;
+                            let mut ok = self.prog.covers(&from, &to);
+                            for x in &st.facts {
+                                match x {
+                                    Fact::Range(o, l, u) => {
+                                        ok |= o == a
+                                            && fk.key(*l) >= tk.key(lo)
+                                            && fk.key(*u) <= tk.key(hi);
+                                    }
+                                    Fact::Bounds(o, p, fixed) => {
+                                        if o == a && to == Ty::Int(IntK::Usize) {
+                                            ok = true;
+                                            carried.push(Fact::Bounds(
+                                                Op::Load(dst.clone()),
+                                                p.clone(),
+                                                *fixed,
+                                            ));
+                                        }
+                                    }
+                                    Fact::Overflow(..) | Fact::NonZero(_) | Fact::Differ(..) => {}
+                                }
+                            }
+                            self.need(ok, ORDER)?;
+                        }
+                        (Some(_) | None, Some(_) | None) => {
+                            self.need(self.prog.float_lossless(&from, &to), ORDER)?;
+                        }
+                    }
+                }
+                self.define(st, dst, Held::default())?;
+                for x in carried {
+                    st.learn(x);
+                }
+            }
+            InstKind::Call { dst, callee, args } => {
+                let mut hs = Vec::new();
+                for o in args {
+                    hs.push(self.take(st, o)?);
+                }
+                let from = match callee {
+                    Callee::Fn(i) => {
+                        let g = self.prog.functions.get(*i).ok_or(BAD)?;
+                        must(g.params == args.len(), BAD)?;
+                        g.ret_from
+                    }
+                    Callee::Builtin(x) => match x {
+                        Builtin::VecGet | Builtin::StrAsStr => Some(0),
+                        Builtin::VecNew
+                        | Builtin::VecPush
+                        | Builtin::VecPop
+                        | Builtin::VecClear
+                        | Builtin::StrNew
+                        | Builtin::StrPush
+                        | Builtin::StrClear => None,
+                    },
+                };
+                for (o, h) in args.iter().zip(&hs) {
+                    if self.op_ty(o)?.has_mut_ref() {
+                        for s in &h.slots {
+                            st.change(*s);
+                        }
+                    }
+                }
+                let t = self.ty(dst)?;
+                let h = match from {
+                    Some(i) if t.tracks() => hs.get(i).cloned().ok_or(BAD)?,
+                    Some(_) | None => {
+                        must(!t.has_ref(), "a returned reference has no source")?;
+                        Held::default()
+                    }
+                };
+                self.define(st, dst, h)?;
+            }
+            InstKind::Drop { slot } => {
+                must(*slot < st.slot.len(), BAD)?;
+                st.kill(*slot);
+            }
+            InstKind::End { slot } => {
+                must(*slot < st.slot.len(), BAD)?;
+                if self.owns[*slot] {
+                    self.need(st.slot[*slot] == GONE, LEAK)?;
+                }
+                st.kill(*slot);
+            }
+            InstKind::CheckRange { val, lo, hi } => {
+                self.look(st, val)?;
+                st.learn(Fact::Range(val.clone(), *lo, *hi));
+            }
+            InstKind::CheckOverflow { op, kind, a, b: y } => {
+                self.look(st, a)?;
+                self.look(st, y)?;
+                if nature(*op).0 {
+                    self.known(st, Fact::NonZero(y.clone()))?;
+                }
+                st.learn(Fact::Overflow(*op, *kind, a.clone(), y.clone()));
+            }
+            InstKind::CheckDivZero { val } => {
+                self.look(st, val)?;
+                st.learn(Fact::NonZero(val.clone()));
+            }
+            InstKind::CheckBounds { idx, place } => {
+                self.look(st, idx)?;
+                self.access(st, place, false)?;
+                st.learn(self.bounds(idx, place)?);
+            }
+            InstKind::Check { val, .. } | InstKind::Branch { cond: val, .. } => {
+                self.look(st, val)?;
+            }
+            InstKind::Return(o) => {
+                let h = self.take(st, o)?;
+                self.need(
+                    h.slots.is_empty(),
+                    "a reference to a local value is returned",
+                )?;
+                self.need(
+                    h.params.iter().all(|p| Some(*p) == self.f.ret_from),
+                    "a returned reference comes from another parameter",
+                )?;
+                for (s, own) in self.owns.iter().enumerate() {
+                    if *own {
+                        self.need(st.slot[s] == GONE, LEAK)?;
+                    }
+                }
+            }
+            InstKind::Jump(_) | InstKind::Fault(_) => {}
+        }
+        Ok(())
+    }
+}
+
+/// Whether the operation divides and whether it can overflow.
+fn nature(op: Arith) -> (bool, bool) {
+    match op {
+        Arith::Add | Arith::Sub | Arith::Mul | Arith::Shl | Arith::Shr => (false, true),
+        Arith::Div | Arith::Rem => (true, true),
+        Arith::And | Arith::Or | Arith::Xor => (false, false),
+    }
+}

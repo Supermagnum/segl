@@ -15,16 +15,18 @@ pub mod native;
 mod own;
 mod parse;
 mod project;
+mod recheck;
 pub mod sir;
 mod sircheck;
 
 pub use ast::File;
 pub use check::{check_path, check_previous, Checked};
 pub use error::Error;
-pub use interp::{run_main, run_one, run_sir, End, TestResult};
+pub use interp::{run_main, run_one, run_sir, trace, End, TestResult, Trace};
 pub use own::check_own;
 pub use parse::{parse_bytes, ParseOk};
 pub use project::new_project;
+pub use recheck::recheck;
 pub use sir::{Function, InstKind, Program};
 pub use sircheck::{check_sir, INTERNAL};
 
@@ -65,6 +67,7 @@ pub fn compile(path: &Path) -> Result<Checked, Vec<Error>> {
     let c = check_path(path)?;
     check_sir(&c.program)?;
     on_big_stack(|| check_own(&c.program))?;
+    on_big_stack(|| recheck(&c.program))?;
     Ok(c)
 }
 

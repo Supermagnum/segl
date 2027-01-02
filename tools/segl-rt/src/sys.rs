@@ -168,6 +168,17 @@ unsafe extern "C" fn segl_rt_fault(p: *const u8, len: usize) -> ! {
     crate::fault(unsafe { bytes(p, len) })
 }
 
+/// Writes the name of a dropped variable. Only the test runtime has this.
+///
+/// # Safety
+/// `p` must point to `len` bytes of constant text.
+#[cfg(count)]
+#[no_mangle]
+unsafe extern "C" fn segl_rt_trace(p: *const u8, len: usize) {
+    // SAFETY: generated code passes constant text.
+    crate::report(unsafe { bytes(p, len) })
+}
+
 /// # Safety
 /// Both ranges must be readable.
 #[no_mangle]

@@ -26,11 +26,51 @@ enum Val {
     Bool(bool),
     Int(i128),
     Float(u64, FloatK),
-    Str(Vec<u8>),
-    List(Vec<Val>),
+    Str(Buf<u8>),
+    List(Buf<Val>),
     Enum(usize, Vec<Val>),
     Ref(Addr),
     Slice(Addr, usize, usize),
+}
+
+/// Contents of a string or a list, and the allocation that holds them.
+#[derive(Clone, Debug)]
+struct Buf<T> {
+    items: Vec<T>,
+    /// 0 when nothing is allocated.
+    id: usize,
+}
+
+impl<T> From<Vec<T>> for Buf<T> {
+    fn from(items: Vec<T>) -> Self {
+        Buf { items, id: 0 }
+    }
+}
+impl<T: PartialEq> PartialEq for Buf<T> {
+    fn eq(&self, o: &Self) -> bool {
+        self.items == o.items
+    }
+}
+impl<T> std::ops::Deref for Buf<T> {
+    type Target = Vec<T>;
+    fn deref(&self) -> &Vec<T> {
+        &self.items
+    }
+}
+impl<T> std::ops::DerefMut for Buf<T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        &mut self.items
+    }
+}
+
+/// What a run did with memory. Only tests ask for the list of drops.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Trace {
+    /// Names of the variables that were dropped, in order.
+    pub drops: Vec<String>,
+    pub allocations: usize,
+    /// Allocations still held.
+    pub live: usize,
 }
 
 impl PartialEq for Val {
@@ -78,6 +118,9 @@ struct Frame {
 struct M<'a> {
     prog: &'a Program,
     frames: Vec<Frame>,
+    trace: Trace,
+    record: bool,
+    live: std::collections::HashSet<usize>,
 }
 
 pub fn run_sir(prog: &Program) -> Result<Vec<TestResult>, Vec<Error>> {
@@ -141,16 +184,51 @@ pub fn run_main(prog: &Program) -> Result<End, Vec<Error>> {
 }
 
 fn run(prog: &Program, i: usize) -> Result<Result<Val, String>, Vec<Error>> {
+    run_with(prog, i, false).map(|x| x.0)
+}
+
+/// Runs one function without parameters and records its drops and allocations.
+pub fn trace(prog: &Program, i: usize) -> Result<Trace, Vec<Error>> {
+    if prog.functions.get(i).is_none_or(|f| f.params != 0) {
+        return Err(vec![Error::new(
+            INTERNAL,
+            "no such entry",
+            prog.path.clone(),
+            1,
+            1,
+        )]);
+    }
+    run_with(prog, i, true).map(|x| x.1)
+}
+
+type Ran = (Result<Val, String>, Trace);
+
+fn run_with(prog: &Program, i: usize, record: bool) -> Result<Ran, Vec<Error>> {
     let mut m = M {
         prog,
         frames: vec![],
+        trace: Trace::default(),
+        record,
+        live: Default::default(),
     };
     m.push(i, vec![], None);
-    match m.exec() {
-        Ok(v) => Ok(Ok(v)),
-        Err(Stop::Fault(f, p)) => Ok(Err(prog.fault_text(f, p))),
-        Err(Stop::Bug(b)) => Err(vec![Error::new(INTERNAL, b, prog.path.clone(), 1, 1)]),
-    }
+    let end = match m.exec() {
+        Ok(v) => m.free(&v).and_then(|()| {
+            if m.live.is_empty() {
+                Ok(v)
+            } else {
+                bug("memory was not freed")
+            }
+        }),
+        e @ Err(_) => e,
+    };
+    m.trace.live = m.live.len();
+    let end = match end {
+        Ok(v) => Ok(v),
+        Err(Stop::Fault(f, p)) => Err(prog.fault_text(f, p)),
+        Err(Stop::Bug(b)) => return Err(vec![Error::new(INTERNAL, b, prog.path.clone(), 1, 1)]),
+    };
+    Ok((end, m.trace))
 }
 
 fn int(v: &Val) -> R<i128> {
@@ -168,8 +246,8 @@ fn boolean(v: &Val) -> R<bool> {
 /// True when the value holds heap memory.
 fn owns(v: &Val) -> bool {
     match v {
-        Val::Str(s) => !s.is_empty(),
-        Val::List(l) => !l.is_empty(),
+        Val::Str(s) => s.id != 0,
+        Val::List(l) => l.id != 0 || l.iter().any(owns),
         Val::Enum(_, l) => l.iter().any(owns),
         _ => false,
     }
@@ -204,7 +282,8 @@ impl M<'_> {
             .ok_or(Stop::Bug("dangling reference"))?;
         for &i in &a.path {
             v = match v {
-                Val::List(l) | Val::Enum(_, l) => l.get(i).ok_or(Stop::Bug("bad path"))?,
+                Val::List(l) => l.get(i).ok_or(Stop::Bug("bad path"))?,
+                Val::Enum(_, l) => l.get(i).ok_or(Stop::Bug("bad path"))?,
                 _ => return bug("bad path"),
             };
         }
@@ -218,7 +297,8 @@ impl M<'_> {
             .ok_or(Stop::Bug("dangling reference"))?;
         for &i in &a.path {
             v = match v {
-                Val::List(l) | Val::Enum(_, l) => l.get_mut(i).ok_or(Stop::Bug("bad path"))?,
+                Val::List(l) => l.get_mut(i).ok_or(Stop::Bug("bad path"))?,
+                Val::Enum(_, l) => l.get_mut(i).ok_or(Stop::Bug("bad path"))?,
                 _ => return bug("bad path"),
             };
         }
@@ -278,10 +358,37 @@ impl M<'_> {
     fn overwrite(&mut self, p: &Place, v: Val) -> R<()> {
         let a = self.addr(p)?;
         let old = std::mem::replace(self.get_mut(&a)?, v);
-        if p.proj.is_empty() && owns(&old) && self.prog.needs_drop(&self.ty(p)?) {
-            return bug("memory was overwritten without drop");
+        if p.proj.is_empty() {
+            if owns(&old) {
+                return bug("memory was overwritten without drop");
+            }
+            return Ok(());
+        }
+        self.free(&old)
+    }
+    fn alloc(&mut self) -> usize {
+        self.trace.allocations += 1;
+        self.live.insert(self.trace.allocations);
+        self.trace.allocations
+    }
+    fn free_id(&mut self, id: usize) -> R<()> {
+        if id != 0 && !self.live.remove(&id) {
+            return bug("memory freed twice");
         }
         Ok(())
+    }
+    fn free(&mut self, v: &Val) -> R<()> {
+        match v {
+            Val::Str(s) => self.free_id(s.id),
+            Val::List(l) => {
+                for x in l.iter() {
+                    self.free(x)?;
+                }
+                self.free_id(l.id)
+            }
+            Val::Enum(_, l) => l.iter().try_for_each(|x| self.free(x)),
+            _ => Ok(()),
+        }
     }
     fn too_long(&self, b: Builtin, vs: &[Val]) -> R<bool> {
         let [Val::Ref(a), x] = vs else {
@@ -299,7 +406,7 @@ impl M<'_> {
             Op::Const(Const::Bool(b)) => Val::Bool(*b),
             Op::Const(Const::Int(i, _)) => Val::Int(*i),
             Op::Const(Const::Float(v, k)) => Val::Float(*v, *k),
-            Op::Const(Const::Str(s)) => Val::Str(s.clone().into_bytes()),
+            Op::Const(Const::Str(s)) => Val::Str(s.clone().into_bytes().into()),
             Op::Load(p) => self.read(p)?.clone(),
             Op::Move(p) => {
                 let a = self.addr(p)?;
@@ -380,7 +487,7 @@ impl M<'_> {
                     }
                     let v = match variant {
                         Some(t) => Val::Enum(*t, vs),
-                        None => Val::List(vs),
+                        None => Val::List(vs.into()),
                     };
                     self.overwrite(dst, v)?;
                 }
@@ -474,7 +581,7 @@ impl M<'_> {
                             let o = match (&x, &y) {
                                 (Val::Int(p), Val::Int(q)) => p.cmp(q),
                                 (Val::Bool(p), Val::Bool(q)) => p.cmp(q),
-                                (Val::Str(p), Val::Str(q)) => p.cmp(q),
+                                (Val::Str(p), Val::Str(q)) => p.items.cmp(&q.items),
                                 _ => return bug("cannot order these values"),
                             };
                             match op {
@@ -563,8 +670,20 @@ impl M<'_> {
                         }
                     }
                 }
-                InstKind::Drop { slot } | InstKind::End { slot } => {
-                    self.frames.last_mut().unwrap().slots[*slot] = Val::Gone;
+                InstKind::Drop { slot } => {
+                    let fr = self.frames.last_mut().unwrap();
+                    let old = std::mem::replace(&mut fr.slots[*slot], Val::Gone);
+                    let s = &prog.functions[fr.f].slots[*slot];
+                    if self.record && !s.temp && old != Val::Gone {
+                        self.trace.drops.push(s.name.clone());
+                    }
+                    self.free(&old)?;
+                }
+                InstKind::End { slot } => {
+                    let fr = self.frames.last_mut().unwrap();
+                    if owns(&std::mem::replace(&mut fr.slots[*slot], Val::Gone)) {
+                        return bug("memory was not freed");
+                    }
                 }
                 InstKind::CheckRange { val, lo, hi } => {
                     let x = self.num(val)?;
@@ -609,13 +728,17 @@ impl M<'_> {
                 InstKind::Return(o) => {
                     let v = self.op(o)?;
                     let done = self.frames.pop().unwrap();
-                    for (x, s) in done.slots.iter().zip(&prog.functions[done.f].slots) {
-                        if owns(x) && prog.needs_drop(&s.ty) {
+                    for x in &done.slots {
+                        if owns(x) {
                             return bug("memory was not freed");
                         }
                     }
                     match done.ret {
-                        Some(a) => *self.get_mut(&a)? = v,
+                        Some(a) => {
+                            if owns(&std::mem::replace(self.get_mut(&a)?, v)) {
+                                return bug("memory was overwritten without drop");
+                            }
+                        }
                         None => return Ok(v),
                     }
                 }
@@ -626,8 +749,8 @@ impl M<'_> {
 
     fn builtin(&mut self, b: Builtin, mut vs: Vec<Val>) -> R<Val> {
         match b {
-            Builtin::VecNew => return Ok(Val::List(vec![])),
-            Builtin::StrNew => return Ok(Val::Str(vec![])),
+            Builtin::VecNew => return Ok(Val::List(vec![].into())),
+            Builtin::StrNew => return Ok(Val::Str(vec![].into())),
             _ => {}
         }
         let arg = if vs.len() > 1 {
@@ -638,9 +761,17 @@ impl M<'_> {
         let Some(Val::Ref(a)) = vs.pop() else {
             return bug("expected a reference");
         };
+        let grows = match (b, self.get(&a)?, &arg) {
+            (Builtin::VecPush, Val::List(l), _) => l.id == 0,
+            (Builtin::StrPush, Val::Str(s), Val::Str(x)) => s.id == 0 && !x.is_empty(),
+            _ => false,
+        };
+        let id = if grows { self.alloc() } else { 0 };
+        let mut gone = Vec::new();
         let target = self.get_mut(&a)?;
-        Ok(match (b, target, arg) {
+        let out = match (b, target, arg) {
             (Builtin::VecPush, Val::List(l), x) => {
+                l.id += id;
                 l.push(x);
                 Val::Unit
             }
@@ -655,19 +786,24 @@ impl M<'_> {
                 }
             }
             (Builtin::VecClear, Val::List(l), _) => {
-                l.clear();
+                gone = std::mem::take(&mut l.items);
                 Val::Unit
             }
             (Builtin::StrPush, Val::Str(s), Val::Str(x)) => {
-                s.extend(x);
+                s.id += id;
+                s.extend(x.items);
                 Val::Unit
             }
-            (Builtin::StrAsStr, Val::Str(s), _) => Val::Str(s.clone()),
+            (Builtin::StrAsStr, Val::Str(s), _) => Val::Str(s.items.clone().into()),
             (Builtin::StrClear, Val::Str(s), _) => {
                 s.clear();
                 Val::Unit
             }
             _ => return bug("bad built-in call"),
-        })
+        };
+        for x in &gone {
+            self.free(x)?;
+        }
+        Ok(out)
     }
 }

@@ -551,6 +551,16 @@ pub struct Function {
     pub slots: Vec<Slot>,
     pub blocks: Vec<Block>,
     pub pos: Pos,
+    /// Where unreachable code follows. Only the ownership checker reads this.
+    pub dead: Vec<Dead>,
+}
+
+/// The unreachable block `to` follows the code before instruction `at` of block `from`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Dead {
+    pub from: usize,
+    pub at: usize,
+    pub to: usize,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -738,7 +748,16 @@ impl Builtin {
         ][self as usize]
     }
     pub fn returns_ref(self) -> bool {
-        matches!(self, Builtin::VecGet | Builtin::StrAsStr)
+        match self {
+            Builtin::VecGet | Builtin::StrAsStr => true,
+            Builtin::VecNew
+            | Builtin::VecPush
+            | Builtin::VecPop
+            | Builtin::VecClear
+            | Builtin::StrNew
+            | Builtin::StrPush
+            | Builtin::StrClear => false,
+        }
     }
 }
 
@@ -874,7 +893,17 @@ impl InstKind {
             | Cmp { dst, .. }
             | Convert { dst, .. }
             | Call { dst, .. } => Some(dst),
-            _ => None,
+            Drop { .. }
+            | End { .. }
+            | CheckRange { .. }
+            | CheckOverflow { .. }
+            | CheckDivZero { .. }
+            | CheckBounds { .. }
+            | Check { .. }
+            | Jump(_)
+            | Branch { .. }
+            | Return(_)
+            | Fault(_) => None,
         }
     }
     pub fn ops(&self) -> Vec<&Op> {
@@ -893,7 +922,13 @@ impl InstKind {
             CheckBounds { idx, .. } => vec![idx],
             Branch { cond, .. } => vec![cond],
             Return(o) => vec![o],
-            _ => vec![],
+            Borrow { .. }
+            | Len { .. }
+            | IsVariant { .. }
+            | Drop { .. }
+            | End { .. }
+            | Jump(_)
+            | Fault(_) => vec![],
         }
     }
     pub fn inspected(&self) -> Option<&Place> {
@@ -904,21 +939,78 @@ impl InstKind {
             | Len { place, .. }
             | IsVariant { place, .. }
             | CheckBounds { place, .. } => Some(place),
-            _ => None,
+            Assign { .. }
+            | Make { .. }
+            | Arith { .. }
+            | Float { .. }
+            | Not { .. }
+            | Cmp { .. }
+            | Convert { .. }
+            | Call { .. }
+            | Drop { .. }
+            | End { .. }
+            | CheckRange { .. }
+            | CheckOverflow { .. }
+            | CheckDivZero { .. }
+            | Check { .. }
+            | Jump(_)
+            | Branch { .. }
+            | Return(_)
+            | Fault(_) => None,
         }
     }
     pub fn succ(&self) -> Vec<usize> {
+        use InstKind::*;
         match self {
-            InstKind::Jump(b) => vec![*b],
-            InstKind::Branch { yes, no, .. } => vec![*yes, *no],
-            _ => vec![],
+            Jump(b) => vec![*b],
+            Branch { yes, no, .. } => vec![*yes, *no],
+            Assign { .. }
+            | Make { .. }
+            | Borrow { .. }
+            | Slice { .. }
+            | Len { .. }
+            | IsVariant { .. }
+            | Arith { .. }
+            | Float { .. }
+            | Not { .. }
+            | Cmp { .. }
+            | Convert { .. }
+            | Call { .. }
+            | Drop { .. }
+            | End { .. }
+            | CheckRange { .. }
+            | CheckOverflow { .. }
+            | CheckDivZero { .. }
+            | CheckBounds { .. }
+            | Check { .. }
+            | Return(_)
+            | Fault(_) => vec![],
         }
     }
     pub fn is_term(&self) -> bool {
-        matches!(
-            self,
-            InstKind::Jump(_) | InstKind::Branch { .. } | InstKind::Return(_) | InstKind::Fault(_)
-        )
+        use InstKind::*;
+        match self {
+            Jump(_) | Branch { .. } | Return(_) | Fault(_) => true,
+            Assign { .. }
+            | Make { .. }
+            | Borrow { .. }
+            | Slice { .. }
+            | Len { .. }
+            | IsVariant { .. }
+            | Arith { .. }
+            | Float { .. }
+            | Not { .. }
+            | Cmp { .. }
+            | Convert { .. }
+            | Call { .. }
+            | Drop { .. }
+            | End { .. }
+            | CheckRange { .. }
+            | CheckOverflow { .. }
+            | CheckDivZero { .. }
+            | CheckBounds { .. }
+            | Check { .. } => false,
+        }
     }
 }
 

@@ -6,7 +6,28 @@ This document is for a person who reviews how `seglc` 0.10.0 enforces `M1` to `M
 
 Source files are in `tools/segl-compiler/src`. Test files named after a rule are in `tests/compile-pass`, `tests/compile-fail` and `tests/run`. `tools/segl-compiler/tests/suite.rs` runs all of them, and `tools/segl-compiler/tests/own.rs` runs the ownership ones.
 
-`compile` in `lib.rs` runs three steps. `check.rs` and `lower.rs` check types and produce SIR. `sircheck.rs` checks that the SIR is well formed. `own.rs` checks ownership on the SIR.
+`compile` in `lib.rs` runs four steps. `check.rs` and `lower.rs` check types and produce SIR. `sircheck.rs` checks that the SIR is well formed. `own.rs` checks ownership on the SIR. `recheck.rs` then checks the finished SIR again.
+
+## Second check
+
+`recheck.rs` has its own analysis. It uses the SIR data types and the type helpers in `sir.rs`, but no code from `own.rs` or `sircheck.rs` apart from the name of the internal error. On every reachable path it requires that:
+
+- each value that owns heap memory is dropped or moved before it is overwritten or the function returns, and is never copied
+- no value, and no part taken out of a temporary, is used after it was moved or dropped
+- no reference is used after the slot it points to ended or was moved, and no reference to a local slot is returned
+- each overflow, division, bounds and range check comes before the operation it protects, and still holds there
+
+A failure is an internal error (exit code 5). `native::build` runs the check again before it writes anything. `tests/recheck.rs` holds faulty SIR for each of these rules.
+
+What the second check does not cover:
+
+- It does not check `M2`, so two conflicting `&mut` references are refused only by `own.rs`.
+- It follows values that own heap memory. A wrong copy of a record without heap memory passes.
+- A second `drop` of the same slot is allowed, because lowering emits `drop` after conditional moves and both backends ignore a drop of an empty slot.
+- It trusts `ret_from` and does not look at whether contract and `assert` checks were emitted. For a `new` type the range check comes directly after the arithmetic that produced the value.
+- The step of a `for` loop over a range type needs no range check when the counter is known to differ from the upper bound.
+- It does not walk unreachable code, which is never run. Generic bodies checked alone skip it.
+- The same AI tool wrote both checks, so they may share wrong assumptions.
 
 ## What is hard to check
 
@@ -14,8 +35,8 @@ Source files are in `tools/segl-compiler/src`. Test files named after a rule are
 - **Reborrows in loops.** One instruction has one loan for all turns of a loop. `C::settle` approximates which reborrow is inside which. This is the most intricate part.
 - **Temporaries.** Partial moves out of temporaries, and hidden borrows for comparisons and patterns, rely on conventions in `lower.rs`.
 - **Exemptions for invariants.** `C::inst` skips instructions that touch a temporary named `invariant` and the borrows passed to invariant functions.
-- **Catch-all matches.** `InstKind::ops`, `dst` and `inspected` and the last arm of `C::inst` accept new instructions without complaint.
-- **Built-ins.** `Builtin::returns_ref` is a hand-written list.
+- **Exhaustive matches.** `InstKind::ops`, `dst`, `inspected`, `succ` and `is_term`, `Builtin::returns_ref`, `own.rs` and `recheck.rs` name every instruction, so a new one is a compile error. A reviewer still has to see that each new instruction went into the right arm. `sircheck.rs`, `lower.rs` and `codegen.rs` still use `if let` and catch-all arms.
+- **Built-ins.** `Builtin::returns_ref` is written by hand. `recheck.rs` has a second hand-written list.
 - **Backends.** A correct checker does not show that `codegen.rs` and `tools/segl-rt` keep the same guarantees. The tests compare results and count leaks.
 - **Test origin.** Most tests were written together with the checker, with an AI tool. There has been no fuzzing of the checker.
 
@@ -43,7 +64,7 @@ A reference MUST NOT outlive the value it points to.
 
 - Enforced by: `C::inst` (the `Drop` and `End` arm) in `own.rs`. `L::release`, `L::release_temps`, `L::release_scopes` and `L::close` in `lower.rs` emit those instructions.
 - Tests: `M3-1`, `M3-10` to `M3-47`.
-- Known weakness: The check works only where lowering emits `drop` or `end`. No separate pass proves that every slot is ended on every path. The reported position is the latest store position and can be imprecise.
+- Known weakness: Both checks work only where lowering emits `drop` or `end`. `recheck.rs` proves that every slot with heap memory is dropped or moved. No pass proves that other slots are ended on every path. The reported position is the latest store position and can be imprecise.
 
 ### M4
 
@@ -58,8 +79,8 @@ Lifetimes are inferred. A function that returns a reference derives it from `sel
 Values are dropped in reverse order of declaration at the end of their block.
 
 - Enforced by: `L::close` and `L::release_scopes` in `lower.rs`. `drop_at` in `codegen.rs` frees the memory.
-- Tests: `M5-10` to `M5-16`. Also `run_files_agree` and `the_test_runtime_finds_leaks` in `tests/native.rs` for leaks.
-- Known weakness: No test observes the order of drops. The `M5` tests only show that programs are accepted. Order cannot be observed from Segl today because there are no user destructors. A fault ends the process without dropping.
+- Tests: `M5-10` to `M5-16`. `drops_run_in_reverse_order` in `tests/recheck.rs` records the order in the interpreter and in the test runtime. Also `run_files_agree` and `the_test_runtime_finds_leaks` in `tests/native.rs` for leaks.
+- Known weakness: One test observes the order of drops, for named variables only. The native record lists every `drop` instruction of a named variable, also after a move. The order inside a record is not tested. Order cannot be observed from Segl today because there are no user destructors. A fault ends the process without dropping.
 
 ### M6
 
@@ -75,7 +96,7 @@ Array and slice access is always checked.
 
 - Enforced by: `L::inspect`, `L::for_stmt`, `L::each` and `L::expr` in `lower.rs` emit `check_bounds`. `C::place` in `sircheck.rs` requires a check for each index. `exec` in `interp.rs` and `inst` in `codegen.rs` run it.
 - Tests: `M7-1`. Also other tests that expect `F-BOUNDS` in `tests/run`.
-- Known weakness: Only one test is named after this rule. `sircheck.rs` collects checks over the whole function, so it is weaker than a proof on every path. `Vec.get` is checked inside each backend.
+- Known weakness: Only one test is named after this rule. `sircheck.rs` collects checks over the whole function. `recheck.rs` requires the check on every path. `Vec.get` is checked inside each backend.
 
 ### M8
 
@@ -163,7 +184,7 @@ A moved value is not dropped again. Drop runs only for a value that still owns i
 
 - Enforced by: `put` in `codegen.rs` zeroes moved memory and `drop_at` ignores zeros. `op` and `exec` in `interp.rs` mark moved values as gone.
 - Tests: `M18-19` to `M18-34`, `M18-41` to `M18-48`. Also `run_files_agree` in `tests/native.rs`.
-- Known weakness: The interpreter does not count allocations, so it cannot find leaks. Only the native test runtime does.
+- Known weakness: The interpreter and the native test runtime both count allocations. An empty `Vec` or `String` has no allocation, so only `recheck.rs` notices when it is lost. The shipped runtime does not count.
 
 ### M19
 
@@ -201,9 +222,9 @@ A method that takes `&self` may be called through a `&mut` reference. During tha
 
 Ownership is checked on SIR, along every possible path through a function.
 
-- Enforced by: `compile` in `lib.rs` calls `check_own`. `check_fn` in `own.rs` walks every reachable block. `Cx::check_alone` in `generic.rs` checks generic bodies.
+- Enforced by: `compile` in `lib.rs` calls `check_own`. `check_fn` in `own.rs` walks every reachable block and then each unreachable region. `Cx::check_alone` in `generic.rs` checks generic bodies.
 - Tests: `M23-1`, `M23-10` to `M23-22`.
-- Known weakness: Unreachable blocks are type-checked but not ownership-checked. They are not run. Only the first error in a function is reported. Generic bodies checked alone skip `sircheck.rs`, although every real copy goes through it.
+- Known weakness: Unreachable code is checked from the state just before the code left its block (`Function::dead`). Where several exits lead there, their states are joined. A jump from unreachable code back into live code is not followed. Unreachable code is not run. Only the first error in a function is reported. Generic bodies checked alone skip `sircheck.rs`, although every real copy goes through it.
 
 ### M24
 
@@ -211,7 +232,7 @@ A reference is in use from the instruction that creates it to its last possible 
 
 - Enforced by: The liveness loop in `check_fn`, with `uses`, `defines` and `C::active` in `own.rs`.
 - Tests: `M24-1`, `M24-10` to `M24-29`, `M24-90` to `M24-92`.
-- Known weakness: Liveness depends on `InstKind::ops`, `dst` and `inspected` in `sir.rs`, which end in a catch-all arm. A new instruction that is forgotten there would silently shorten lifetimes.
+- Known weakness: Liveness depends on `InstKind::ops`, `dst` and `inspected` in `sir.rs`, which name every instruction. An operand left out of the right arm would still shorten lifetimes.
 
 ### M25
 
@@ -235,7 +256,7 @@ A value that is moved on any path counts as moved where the paths meet. Using it
 
 - Enforced by: `State::merge` and `C::access_as` in `own.rs`.
 - Tests: `M27-1`, `M27-10` to `M27-15`.
-- Known weakness: Moves are tracked per whole slot. Partial moves out of temporaries are not tracked (see `M28`).
+- Known weakness: `own.rs` tracks moves per whole slot. Only `recheck.rs` tracks partial moves out of temporaries (see `M28`).
 
 ### M28
 
@@ -243,7 +264,7 @@ Moving a single field out of a record is not allowed in version 1. Such a move i
 
 - Enforced by: `C::read_op`, `split` and `Loc::overlaps` in `own.rs`.
 - Tests: `M28-1` to `M28-2`, `M28-10` to `M28-34`.
-- Known weakness: A partial move is allowed out of a temporary slot, which is how `match` and `let` patterns take values apart. Correctness rests on lowering never moving the same part twice. `own.rs` does not check that.
+- Known weakness: A partial move is allowed out of a temporary slot, which is how `match` and `let` patterns take values apart. `own.rs` does not check that a part is moved once. `recheck.rs` refuses a second use, as an internal error.
 
 ### M29
 
@@ -275,7 +296,7 @@ If the compiler cannot prove that a use is safe under `M1` to `M31`, it refuses 
 
 - Enforced by: `check_fn` gives up after 1000 rounds. `C::settle` and `C::access_as` refuse tangled reborrows. `Cx::resolve_inner` refuses references to values that hold references.
 - Tests: `M32-1`, `M32-10` to `M32-13`, `M32-20` to `M32-30`, `M32-40` to `M32-45`.
-- Known weakness: This rule cannot be proved by tests. The fallback arm of `C::inst` only reads operands and carries no loans. The limit of 1000 rounds has no test. Several `M32` tests check refusals in the type checker.
+- Known weakness: This rule cannot be proved by tests. The last arm of `C::inst` lists the instructions that only read operands and carry no loans. The limit of 1000 rounds has no test. Several `M32` tests check refusals in the type checker.
 
 ## Related rules
 

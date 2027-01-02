@@ -92,9 +92,18 @@ impl Drop for Scratch {
 }
 
 fn link(prog: &Program, entries: &[Entry], runtime: &[u8]) -> Result<Vec<u8>, Vec<Error>> {
+    let b = backend("linux-x86_64").ok_or_else(|| one(prog, INTERNAL, "no backend"))?;
+    link_with(&*b, prog, entries, runtime)
+}
+
+fn link_with(
+    b: &dyn Backend,
+    prog: &Program,
+    entries: &[Entry],
+    runtime: &[u8],
+) -> Result<Vec<u8>, Vec<Error>> {
     crate::check_sir(prog)?;
     let internal = |m: String| one(prog, INTERNAL, m);
-    let b = backend("linux-x86_64").ok_or_else(|| internal("no backend".into()))?;
     let obj = crate::on_big_stack(|| {
         b.object(prog, entries).map_err(|m| {
             if let Some(e) = limit_error(prog, &m) {
@@ -149,14 +158,23 @@ fn link(prog: &Program, entries: &[Entry], runtime: &[u8]) -> Result<Vec<u8>, Ve
 /// Links a program whose first argument selects one of `entries`.
 /// Its runtime counts allocations and fails when any are left at the end.
 pub fn link_tests(prog: &Program, entries: &[Entry], out: &Path) -> Result<(), Vec<Error>> {
-    let bytes = link(prog, entries, COUNTING)?;
+    write_test(prog, &link(prog, entries, COUNTING)?, out)
+}
+
+/// Like `link_tests`, and writes the name of each dropped variable to standard error.
+pub fn link_traced(prog: &Program, entries: &[Entry], out: &Path) -> Result<(), Vec<Error>> {
+    let bytes = link_with(&crate::codegen::Traced, prog, entries, COUNTING)?;
+    write_test(prog, &bytes, out)
+}
+
+fn write_test(prog: &Program, bytes: &[u8], out: &Path) -> Result<(), Vec<Error>> {
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o700)
         .open(out)
         .map_err(|e| one(prog, INTERNAL, e.to_string()))?;
-    f.write_all(&bytes)
+    f.write_all(bytes)
         .map_err(|e| one(prog, INTERNAL, e.to_string()))
 }
 
@@ -202,6 +220,8 @@ pub fn build(c: &Checked) -> Result<PathBuf, Vec<Error>> {
         cranelift: b.name().rsplit(' ').next().unwrap_or("").into(),
     };
     rec.text().map_err(|m| one(prog, "", m))?;
+    crate::check_sir(prog)?;
+    crate::on_big_stack(|| crate::recheck(prog))?;
     let bytes = link(prog, &[Entry(main)], RUNTIME)?;
     rec.program_sha256 = build_record::hex(&build_record::sha256(&bytes));
     let text = rec.text().map_err(|m| one(prog, "", m))?;

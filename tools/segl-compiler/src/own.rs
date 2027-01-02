@@ -118,7 +118,7 @@ fn split(f: &Function, p: &Place, whole: bool) -> (bool, Vec<(usize, usize)>) {
         match x {
             Proj::Field(i) => path.push((0, *i)),
             Proj::Variant(v, i) => path.push((v + 1, *i)),
-            _ => break,
+            Proj::Index(_) | Proj::Deref => break,
         }
     }
     (through, path)
@@ -159,68 +159,6 @@ struct C<'a> {
 
 fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
     let nb = f.blocks.len();
-    // Reachable blocks in reverse postorder.
-    let mut order = Vec::new();
-    let mut seen = vec![false; nb];
-    let mut stack = vec![(0usize, 0usize)];
-    seen[0] = true;
-    while let Some((b, i)) = stack.pop() {
-        let succ = f.blocks[b]
-            .insts
-            .last()
-            .map(|x| x.kind.succ())
-            .unwrap_or_default();
-        if i < succ.len() {
-            stack.push((b, i + 1));
-            let s = succ[i];
-            if !seen[s] {
-                seen[s] = true;
-                stack.push((s, 0));
-            }
-        } else {
-            order.push(b);
-        }
-    }
-    order.reverse();
-
-    // Liveness.
-    let step = |k: &InstKind, live: &mut BTreeSet<usize>| {
-        if let Some(d) = defines(k) {
-            live.remove(&d);
-        }
-        for u in uses(k) {
-            if f.slots[u].ty.tracks() {
-                live.insert(u);
-            }
-        }
-    };
-    let mut live_in: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); nb];
-    let out_of = |b: usize, live_in: &Vec<BTreeSet<usize>>| -> BTreeSet<usize> {
-        let mut l = BTreeSet::new();
-        if let Some(t) = f.blocks[b].insts.last() {
-            for s in t.kind.succ() {
-                l.extend(live_in[s].iter().copied());
-            }
-        }
-        l
-    };
-    loop {
-        let mut changed = false;
-        for &b in order.iter().rev() {
-            let mut l = out_of(b, &live_in);
-            for i in f.blocks[b].insts.iter().rev() {
-                step(&i.kind, &mut l);
-            }
-            if l != live_in[b] {
-                live_in[b] = l;
-                changed = true;
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-
     let mut internal = BTreeSet::new();
     for b in &f.blocks {
         for i in &b.insts {
@@ -261,8 +199,127 @@ fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
             start.holds.insert(i, BTreeSet::from([id]));
         }
     }
+    let mut outside = vec![false; nb];
+    let mut entry = region(&mut c, 0, start, &outside)?;
+    for d in &f.dead {
+        if d.to >= nb || d.from >= nb || d.at > f.blocks[d.from].insts.len() {
+            return Err(("E0302", "unreachable code cannot be checked".into(), f.pos));
+        }
+    }
+    // Unreachable code starts with the state before the code left its block.
+    // Each region is checked alone, so that it cannot change the live code.
+    for d in &f.dead {
+        if entry[d.to].is_some() {
+            continue;
+        }
+        let mut st: Option<State> = None;
+        for x in f.dead.iter().filter(|x| x.to == d.to) {
+            let Some(mut s) = entry[x.from].clone() else {
+                continue;
+            };
+            for (n, i) in f.blocks[x.from].insts[..x.at].iter().enumerate() {
+                c.inst((x.from, n), i, &mut s, &BTreeSet::new());
+            }
+            match &mut st {
+                Some(e) => {
+                    e.merge(&s);
+                }
+                None => st = Some(s),
+            }
+        }
+        let Some(st) = st else { continue };
+        for (o, e) in outside.iter_mut().zip(&entry) {
+            *o = e.is_some();
+        }
+        for (e, n) in entry.iter_mut().zip(region(&mut c, d.to, st, &outside)?) {
+            if n.is_some() {
+                *e = n;
+            }
+        }
+    }
+    // The first error met along the paths is reported. Later ones often follow from it.
+    match c.errs.into_iter().next() {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+fn region(
+    c: &mut C,
+    root: usize,
+    start: State,
+    outside: &[bool],
+) -> Result<Vec<Option<State>>, Fail> {
+    let f = c.f;
+    let nb = f.blocks.len();
+    let next = |b: usize| -> Vec<usize> {
+        let mut s = f.blocks[b]
+            .insts
+            .last()
+            .map(|x| x.kind.succ())
+            .unwrap_or_default();
+        s.retain(|x| !outside[*x]);
+        s
+    };
+    c.report = false;
+    // Reachable blocks in reverse postorder.
+    let mut order = Vec::new();
+    let mut seen = outside.to_vec();
+    let mut stack = vec![(root, 0usize)];
+    seen[root] = true;
+    while let Some((b, i)) = stack.pop() {
+        let succ = next(b);
+        if i < succ.len() {
+            stack.push((b, i + 1));
+            let s = succ[i];
+            if !seen[s] {
+                seen[s] = true;
+                stack.push((s, 0));
+            }
+        } else {
+            order.push(b);
+        }
+    }
+    order.reverse();
+
+    // Liveness.
+    let step = |k: &InstKind, live: &mut BTreeSet<usize>| {
+        if let Some(d) = defines(k) {
+            live.remove(&d);
+        }
+        for u in uses(k) {
+            if f.slots[u].ty.tracks() {
+                live.insert(u);
+            }
+        }
+    };
+    let mut live_in: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); nb];
+    let out_of = |b: usize, live_in: &Vec<BTreeSet<usize>>| -> BTreeSet<usize> {
+        let mut l = BTreeSet::new();
+        for s in next(b) {
+            l.extend(live_in[s].iter().copied());
+        }
+        l
+    };
+    loop {
+        let mut changed = false;
+        for &b in order.iter().rev() {
+            let mut l = out_of(b, &live_in);
+            for i in f.blocks[b].insts.iter().rev() {
+                step(&i.kind, &mut l);
+            }
+            if l != live_in[b] {
+                live_in[b] = l;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+
     let mut entry: Vec<Option<State>> = vec![None; nb];
-    entry[0] = Some(start);
+    entry[root] = Some(start);
     let mut rounds = 0;
     loop {
         rounds += 1;
@@ -281,12 +338,7 @@ fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
             for (n, i) in f.blocks[b].insts.iter().enumerate() {
                 c.inst((b, n), i, &mut st, &BTreeSet::new());
             }
-            for s in f.blocks[b]
-                .insts
-                .last()
-                .map(|x| x.kind.succ())
-                .unwrap_or_default()
-            {
+            for s in next(b) {
                 match &mut entry[s] {
                     Some(e) => changed |= e.merge(&st),
                     e @ None => {
@@ -308,7 +360,7 @@ fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
         rank[b] = r;
     }
     let mut first: Vec<Option<State>> = vec![None; nb];
-    first[0] = entry[0].clone();
+    first[root] = entry[root].clone();
     for &b in &order {
         let Some(mut st) = first[b].clone() else {
             continue;
@@ -316,12 +368,7 @@ fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
         for (n, i) in f.blocks[b].insts.iter().enumerate() {
             c.inst((b, n), i, &mut st, &BTreeSet::new());
         }
-        for s in f.blocks[b]
-            .insts
-            .last()
-            .map(|x| x.kind.succ())
-            .unwrap_or_default()
-        {
+        for s in next(b) {
             if rank[s] > rank[b] {
                 match &mut first[s] {
                     Some(e) => {
@@ -353,11 +400,8 @@ fn check_fn(prog: &Program, f: &Function) -> Result<(), Fail> {
             }
         }
     }
-    // The first error met along the paths is reported. Later ones often follow from it.
-    match c.errs.into_iter().next() {
-        Some(e) => Err(e),
-        None => Ok(()),
-    }
+    c.report = false;
+    Ok(entry)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -567,8 +611,14 @@ impl C<'_> {
 
     fn carried(&self, st: &State, o: &Op) -> BTreeSet<usize> {
         match o.place() {
-            Some(p) if self.prog.place_ty(self.f, p).is_some_and(|t| t.tracks()) => st.of(p.slot),
-            _ => BTreeSet::new(),
+            Some(p) => {
+                if self.prog.place_ty(self.f, p).is_some_and(|t| t.tracks()) {
+                    st.of(p.slot)
+                } else {
+                    BTreeSet::new()
+                }
+            }
+            None => BTreeSet::new(),
         }
     }
 
@@ -576,11 +626,10 @@ impl C<'_> {
         match o {
             Op::Load(p) => self.access_as(st, p, Acc::Read, act, pos, p.proj.is_empty()),
             Op::Move(p) => {
-                let partial = p
-                    .proj
-                    .iter()
-                    .any(|x| !matches!(x, Proj::Variant(..) | Proj::Field(_)))
-                    || (!p.proj.is_empty() && !self.f.slots[p.slot].temp);
+                let partial = p.proj.iter().any(|x| match x {
+                    Proj::Variant(..) | Proj::Field(_) => false,
+                    Proj::Deref | Proj::Index(_) => true,
+                }) || (!p.proj.is_empty() && !self.f.slots[p.slot].temp);
                 if partial {
                     self.fail(
                         "E0301",
@@ -745,7 +794,7 @@ impl C<'_> {
                     for l in self.carried(st, o) {
                         let ok = match (&self.loans[l].loc.root, self.f.ret_from) {
                             (Root::Param(p), Some(q)) => *p == q,
-                            _ => false,
+                            (Root::Param(_), None) | (Root::Slot(_), Some(_) | None) => false,
                         };
                         if !ok {
                             let w = o
@@ -762,7 +811,18 @@ impl C<'_> {
                 }
                 return;
             }
-            k => {
+            k @ (InstKind::Arith { .. }
+            | InstKind::Float { .. }
+            | InstKind::Not { .. }
+            | InstKind::Cmp { .. }
+            | InstKind::Convert { .. }
+            | InstKind::CheckRange { .. }
+            | InstKind::CheckOverflow { .. }
+            | InstKind::CheckDivZero { .. }
+            | InstKind::Check { .. }
+            | InstKind::Jump(_)
+            | InstKind::Branch { .. }
+            | InstKind::Fault(_)) => {
                 for o in k.ops() {
                     self.read_op(st, o, &act, pos);
                 }

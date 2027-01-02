@@ -121,6 +121,7 @@ Changes to sections 9 to 12 need approval from two maintainers (`Z3`).
 | B41 | Generic `impl` blocks and methods for generic records and enums, with the limits of `V128`. Generic traits stay unsupported. Answers `Q41`. | `T38` | Used |
 | B42 | Compiler limits have codes `E1001` to `E1006` and refused packing has `E1101` to `E1105`. Answers `Q42`. | 14.3, 14.6 | Used |
 | B43 | `segl new` is now `seglc new` and is built. | 14.5 `J1` | Used |
+| B44 | The ownership checker has no catch-all arms, checks unreachable code and is followed by a second, separate check on finished SIR. | `docs/ownership-review.md` | Used |
 
 ## Open questions
 
@@ -326,6 +327,9 @@ These choices were easy to change later and did not weaken a security rule. Each
 | V131 | Methods with their own type parameters and `impl Copy` for a generic type are not supported yet. | Provisional |
 | V132 | Compiler limits use `E1001` to `E1006` and refused packing uses `E1101` to `E1105`. Other errors without a code, and refusals before the tool knows it packs a program, stay without one. | Provisional |
 | V133 | `seglc new` writes version `0.1.0`, `profile server`, target `linux-x86_64` and empty `tests/` and `assets/` folders. It leaves out `segl.lock`, which `J19` refuses. | Provisional |
+| V134 | Unreachable code is ownership-checked from the state just before `return`, `break` or `continue`, or from the head of a `loop` without `break`. Several exits are joined. | Provisional |
+| V135 | A failure of the second SIR check is an internal error with exit code 5. A repeated `drop` of an emptied slot is allowed. | Provisional |
+| V136 | The interpreter counts one allocation for each `Vec` or `String` buffer from its first growth until it is freed. A leak is an internal error. | Provisional |
 
 ## Crates used by the compiler
 

@@ -33,7 +33,22 @@ impl Backend for Cranelift {
         "linux-x86_64"
     }
     fn object(&self, prog: &Program, entries: &[Entry]) -> Result<Vec<u8>, String> {
-        generate(prog, entries)
+        generate(prog, entries, false)
+    }
+}
+
+/// Records drops. Only tests link its output.
+pub(crate) struct Traced;
+
+impl Backend for Traced {
+    fn name(&self) -> &'static str {
+        Cranelift.name()
+    }
+    fn target(&self) -> &'static str {
+        Cranelift.target()
+    }
+    fn object(&self, prog: &Program, entries: &[Entry]) -> Result<Vec<u8>, String> {
+        generate(prog, entries, true)
     }
 }
 
@@ -72,7 +87,7 @@ fn sig(m: &ObjectModule, n: usize, ret: bool) -> Signature {
     s
 }
 
-fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
+fn generate(prog: &Program, entries: &[Entry], trace: bool) -> R<Vec<u8>> {
     let mut fl = settings::builder();
     for (k, v) in [
         ("is_pic", "true"),
@@ -105,6 +120,14 @@ fn generate(prog: &Program, entries: &[Entry]) -> R<Vec<u8>> {
     ] {
         let s = sig(&m, a, r);
         rt.insert(n, m.declare_function(n, Linkage::Import, &s).map_err(e)?);
+    }
+    if trace {
+        let s = sig(&m, 2, false);
+        rt.insert(
+            "segl_rt_trace",
+            m.declare_function("segl_rt_trace", Linkage::Import, &s)
+                .map_err(e)?,
+        );
     }
     let depth = m
         .declare_data("segl_depth", Linkage::Local, true, false)
@@ -1605,7 +1628,15 @@ impl<'p> C<'_, 'p, '_> {
                 self.store(depth, dp, 0);
             }
             InstKind::Drop { slot } | InstKind::End { slot } => {
-                let t = &self.func().slots[*slot].ty;
+                let sl = &self.func().slots[*slot];
+                let t = &sl.ty;
+                if !sl.temp && self.g.rt.contains_key("segl_rt_trace") {
+                    let text = format!("{}\n", sl.name);
+                    let d = self.g.bytes(text.as_bytes())?;
+                    let p = self.global(d);
+                    let n = self.k(text.len() as i128);
+                    self.rt("segl_rt_trace", &[p, n]);
+                }
                 if self.g.prog.needs_drop(t) {
                     let a = self.slot(*slot);
                     self.drop_at(t, a)?;

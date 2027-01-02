@@ -106,7 +106,7 @@ The draft now applies the owner's language, platform, sealing and test-signing d
 | minor | 14.4 | GPU links are background. | Leave for later. | open | |
 | major | 14.6 | Built programs could not be packed. | Build record and packing by `segl-test`. | partly closed | `B33`. Services, release programs and `segl run` wait. |
 | major | 5.2 | Floats, `Duration` and generics had syntax but few rules. | Define them. | partly closed | `T28` to `T38`. `Instant` and generic traits are open. |
-| major | 6.1 | The ownership checker has had no independent review. | Human review. | open | `docs/ownership-review.md` |
+| major | 6.1 | The ownership checker and the second SIR check have had no independent review. | Human review. | open | `docs/ownership-review.md` |
 | minor | 14.3 | Compiler limits and refused packing have no error codes. | Owner decision. | closed | `E1001` to `E1105`, `B42` |
 
 ## Rules without a test

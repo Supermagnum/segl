@@ -57,6 +57,8 @@ struct L<'a> {
     extend: bool,
     inv_fields: Vec<(String, Place, Ty)>,
     probed: Vec<(*const Expr, Option<Ty>)>,
+    /// Places where the code left its block, for checking unreachable code.
+    left: Vec<(usize, usize)>,
 }
 
 pub fn function(cx: &mut Cx, i: usize) -> R<Function> {
@@ -120,6 +122,7 @@ pub fn stub(sig: &Sig) -> Function {
             }],
         }],
         pos,
+        dead: vec![],
     }
 }
 
@@ -166,6 +169,7 @@ impl<'a> L<'a> {
                 slots: vec![],
                 blocks: vec![Block { insts: vec![] }],
                 pos,
+                dead: vec![],
             },
             cur: 0,
             dead: false,
@@ -183,6 +187,7 @@ impl<'a> L<'a> {
             extend: false,
             inv_fields: vec![],
             probed: vec![],
+            left: vec![],
         }
     }
 
@@ -218,6 +223,10 @@ impl<'a> L<'a> {
             format!("expected {}, found {}", self.tn(want), self.tn(got)),
             pos,
         )
+    }
+    fn leave(&mut self) {
+        self.left
+            .push((self.cur, self.f.blocks[self.cur].insts.len()));
     }
     fn emit(&mut self, kind: InstKind, pos: Pos) {
         self.f.blocks[self.cur].insts.push(Inst { kind, pos });
@@ -737,6 +746,7 @@ impl<'a> L<'a> {
             },
             pos,
         );
+        self.leave();
         match self.exit {
             Some((b, _)) => {
                 // Parameters stay alive for post and invariant checks.
@@ -774,13 +784,21 @@ impl<'a> L<'a> {
                 // Unreachable code is still checked, in a block nothing jumps to.
                 gone = true;
                 let nb = self.new_block();
+                if self.left.is_empty() {
+                    self.leave();
+                }
+                for (from, at) in std::mem::take(&mut self.left) {
+                    self.f.dead.push(Dead { from, at, to: nb });
+                }
                 self.start(nb);
             }
             last = stmt_pos(s);
+            self.left.clear();
             self.stmt(s)?;
         }
         if gone {
             if !self.dead {
+                self.leave();
                 self.emit(InstKind::Fault(Fault::Assert), last);
             }
             self.dead = true;
@@ -906,6 +924,7 @@ impl<'a> L<'a> {
                     lp.cont
                 };
                 let d = lp.depth;
+                self.leave();
                 self.release_scopes(d, pos);
                 self.goto(target, pos);
             }
@@ -940,6 +959,9 @@ impl<'a> L<'a> {
                 self.goto(head, pos);
                 self.start(head);
                 let brk = self.loop_body(body, done, head, pos)?;
+                if !brk {
+                    self.left.push((head, 0));
+                }
                 self.start(done);
                 self.dead = !brk;
             }
@@ -2772,6 +2794,7 @@ impl<'a> L<'a> {
         self.branch(Op::Load(c), yes, no, pos);
         self.start(no);
         let saved = self.temps.clone();
+        let left = self.left.len();
         let fields = match &t {
             Ty::Result(_, e) => vec![self.take(p.with(Proj::Variant(1, 0)), e)],
             _ => vec![],
@@ -2779,6 +2802,7 @@ impl<'a> L<'a> {
         let (o, _) = self.make(ret, Some(1), fields, pos);
         self.do_return(o, pos)?;
         self.temps = saved;
+        self.left.truncate(left);
         self.start(yes);
         Ok((self.take(p.with(Proj::Variant(0, 0)), &inner), inner))
     }
